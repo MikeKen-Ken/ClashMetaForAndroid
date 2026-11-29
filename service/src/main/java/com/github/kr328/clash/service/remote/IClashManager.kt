@@ -14,6 +14,7 @@ interface IClashManager {
     fun queryConfiguration(): UiConfiguration
     fun queryProviders(): ProviderList
     fun queryRuntimeYamlByProfile(profilePath: String): String
+    fun writeRuntimeYamlByProfile(profilePath: String, outputPath: String): Boolean
 
     fun patchSelector(group: String, name: String): Boolean
     fun clearManualSelectionForGroup(group: String): Boolean

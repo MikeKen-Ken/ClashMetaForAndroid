@@ -2,9 +2,9 @@ package config
 
 import (
 	"encoding/json"
-	"io"
 	"os"
 	"strings"
+	"sync"
 
 	"cfa/native/tunnel"
 
@@ -22,7 +22,10 @@ const (
 const defaultPersistOverride = `{}`
 const defaultSessionOverride = `{}`
 
-var sessionOverride = defaultSessionOverride
+var (
+	sessionOverrideMu sync.RWMutex
+	sessionOverride   = defaultSessionOverride
+)
 
 // sessionOverrideLogLevel is used to apply log-level from session override immediately
 type sessionOverrideLogLevel struct {
@@ -36,19 +39,17 @@ func overridePersistPath() string {
 func ReadOverride(slot OverrideSlot) string {
 	switch slot {
 	case OverrideSlotPersist:
-		file, err := os.OpenFile(overridePersistPath(), os.O_RDONLY, 0600)
-		if err != nil {
-			return defaultPersistOverride
-		}
-
-		buf, err := io.ReadAll(file)
+		buf, err := os.ReadFile(overridePersistPath())
 		if err != nil {
 			return defaultPersistOverride
 		}
 
 		return string(buf)
 	case OverrideSlotSession:
-		return sessionOverride
+		sessionOverrideMu.RLock()
+		content := sessionOverride
+		sessionOverrideMu.RUnlock()
+		return content
 	}
 
 	return ""
@@ -57,14 +58,11 @@ func ReadOverride(slot OverrideSlot) string {
 func WriteOverride(slot OverrideSlot, content string) {
 	switch slot {
 	case OverrideSlotPersist:
-		file, err := os.OpenFile(overridePersistPath(), os.O_WRONLY|os.O_TRUNC|os.O_CREATE, 0600)
-		if err != nil {
-			return
-		}
-
-		_, err = file.Write([]byte(content))
+		_ = os.WriteFile(overridePersistPath(), []byte(content), 0600)
 	case OverrideSlotSession:
+		sessionOverrideMu.Lock()
 		sessionOverride = content
+		sessionOverrideMu.Unlock()
 		applyAutoDelayFromSession(content)
 		// Apply log-level immediately so changing level in UI takes effect without reloading config
 		var o sessionOverrideLogLevel
@@ -82,7 +80,9 @@ func ClearOverride(slot OverrideSlot) {
 	case OverrideSlotPersist:
 		_ = os.Remove(overridePersistPath())
 	case OverrideSlotSession:
+		sessionOverrideMu.Lock()
 		sessionOverride = defaultSessionOverride
+		sessionOverrideMu.Unlock()
 		tunnel.SetAutoDelayDetection(false, 5)
 	}
 }

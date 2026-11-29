@@ -28,6 +28,18 @@ class ProfileWorker : BaseService() {
 
     private val jobs = mutableListOf<Job>()
 
+    private fun enqueueJob(job: Job) {
+        synchronized(jobs) {
+            jobs.add(job)
+        }
+    }
+
+    private fun dequeueJob(): Job? {
+        synchronized(jobs) {
+            return jobs.removeFirstOrNull()
+        }
+    }
+
     override fun onCreate() {
         super.onCreate()
 
@@ -39,7 +51,7 @@ class ProfileWorker : BaseService() {
             delay(TimeUnit.SECONDS.toMillis(10))
 
             while (true) {
-                jobs.removeFirstOrNull()?.join() ?: break
+                dequeueJob()?.join() ?: break
             }
 
             stopSelf()
@@ -62,7 +74,7 @@ class ProfileWorker : BaseService() {
                         run(it)
                     }
 
-                    jobs.add(job)
+                    enqueueJob(job)
                 }
             }
             Intents.ACTION_PROFILE_SCHEDULE_UPDATES -> {
@@ -72,7 +84,7 @@ class ProfileWorker : BaseService() {
                     delay(TimeUnit.SECONDS.toMillis(30))
                 }
 
-                jobs.add(job)
+                enqueueJob(job)
             }
         }
 

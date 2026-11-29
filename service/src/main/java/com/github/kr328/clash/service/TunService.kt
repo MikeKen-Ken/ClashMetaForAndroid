@@ -24,6 +24,7 @@ class TunService : VpnService(), CoroutineScope by CoroutineScope(Dispatchers.De
         get() = this
 
     private var reason: String? = null
+    private var selfStarted: Boolean = false
 
     private val runtime = clashRuntime {
         val store = ServiceStore(self)
@@ -91,6 +92,7 @@ class TunService : VpnService(), CoroutineScope by CoroutineScope(Dispatchers.De
         if (StatusProvider.serviceRunning)
             return stopSelf()
 
+        selfStarted = true
         StatusProvider.serviceRunning = true
 
         // Reset traffic statistics when starting TunService
@@ -110,15 +112,17 @@ class TunService : VpnService(), CoroutineScope by CoroutineScope(Dispatchers.De
     }
 
     override fun onDestroy() {
-        TunModule.requestStop()
+        if (selfStarted) {
+            TunModule.requestStop()
 
-        StatusProvider.serviceRunning = false
+            StatusProvider.serviceRunning = false
 
-        sendClashStopped(reason)
+            sendClashStopped(reason)
 
-        cancelAndJoinBlocking()
+            cancelAndJoinBlocking()
 
-        Log.i("TunService destroyed: ${reason ?: "successfully"}")
+            Log.i("TunService destroyed: ${reason ?: "successfully"}")
+        }
 
         super.onDestroy()
     }

@@ -36,6 +36,9 @@ class ProxyView(
     }
 
     var state: ProxyViewState? = null
+    private val pinIconDrawable by lazy {
+        context.getDrawableCompat(R.drawable.ic_outline_label)?.mutate()
+    }
     constructor(context: Context) : this(context, ProxyViewConfig(context, 2))
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         val state = state ?: return super.onMeasure(widthMeasureSpec, heightMeasureSpec)
@@ -258,8 +261,8 @@ class ProxyView(
 
             if (state.isManualSelection) {
                 val iconSize = (state.config.textSize * 1.5f).toInt().coerceIn(18, 28)
-                context.getDrawableCompat(R.drawable.ic_outline_label)?.let { icon ->
-                    DrawableCompat.setTint(icon.mutate(), state.controls)
+                pinIconDrawable?.let { icon ->
+                    DrawableCompat.setTint(icon, state.controls)
                     val iconLeft = titleX.toInt()
                     val iconTop = (titleY - iconSize / 2f).toInt()
                     icon.setBounds(iconLeft, iconTop, iconLeft + iconSize, iconTop + iconSize)

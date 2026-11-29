@@ -40,11 +40,19 @@ class ProxyPageAdapter(
         links: Map<String, ProxyState>,
         delayTimeoutMs: Int,
     ) {
+        val existingByName = withContext(Dispatchers.Main) {
+            adapters[position].snapshotStatesByName()
+        }
         val states = withContext(Dispatchers.Default) {
             proxies.map {
                 val link = if (it.type.group) links[it.name] else null
-
-                ProxyViewState(config, it, parent, link)
+                val reused = existingByName[it.name]
+                if (reused != null) {
+                    reused.updateSource(it, parent, link)
+                    reused
+                } else {
+                    ProxyViewState(config, it, parent, link)
+                }
             }
         }
 

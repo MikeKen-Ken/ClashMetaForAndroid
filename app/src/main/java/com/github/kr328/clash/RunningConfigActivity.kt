@@ -15,6 +15,7 @@ import com.google.zxing.MultiFormatWriter
 import com.github.kr328.clash.util.withClash
 import com.github.kr328.clash.util.withProfile
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.selects.select
@@ -71,7 +72,17 @@ class RunningConfigActivity : BaseActivity<RunningConfigDesign>() {
             return if (profileYaml.isBlank()) getString(R.string.running_config_empty) else profileYaml
         }
 
-        val runtimeYaml = withClash { queryRuntimeYamlByProfile(configFile.parentFile.absolutePath) }
+        val exportFile = File(cacheDir, "running-config-export.yaml")
+        val runtimeYaml = try {
+            val wrote = withClash {
+                writeRuntimeYamlByProfile(configFile.parentFile.absolutePath, exportFile.absolutePath)
+            }
+            if (wrote) withContext(Dispatchers.IO) { exportFile.readText(Charsets.UTF_8) } else ""
+        } finally {
+            withContext(NonCancellable + Dispatchers.IO) {
+                exportFile.delete()
+            }
+        }
         currentRuntimeYaml = runtimeYaml
         val display = if (runtimeYaml.isBlank()) profileYaml else runtimeYaml
         return if (display.isBlank()) getString(R.string.running_config_empty) else display

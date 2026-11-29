@@ -22,12 +22,24 @@ JavaVM *global_java_vm() {
 }
 
 char *jni_get_string(JNIEnv *env, jstring str) {
-    jbyteArray array = (*env)->CallObjectMethod(env, str, m_get_bytes);
-    int length = (*env)->GetArrayLength(env, array);
+    if (str == NULL) {
+        return NULL;
+    }
 
+    jbyteArray array = (*env)->CallObjectMethod(env, str, m_get_bytes);
+    if (array == NULL) {
+        return NULL;
+    }
+
+    int length = (*env)->GetArrayLength(env, array);
     char *content = (char *) malloc(length + 1);
+    if (content == NULL) {
+        (*env)->DeleteLocalRef(env, array);
+        return NULL;
+    }
 
     (*env)->GetByteArrayRegion(env, array, 0, length, (jbyte *) content);
+    (*env)->DeleteLocalRef(env, array);
 
     content[length] = 0;
 
@@ -35,12 +47,22 @@ char *jni_get_string(JNIEnv *env, jstring str) {
 }
 
 jstring jni_new_string(JNIEnv *env, const char *str) {
-    int length = strlen(str);
+    if (str == NULL) {
+        return NULL;
+    }
+
+    int length = (int) strlen(str);
     jbyteArray array = (*env)->NewByteArray(env, length);
+    if (array == NULL) {
+        return NULL;
+    }
 
     (*env)->SetByteArrayRegion(env, array, 0, length, (const jbyte *) str);
 
-    return (jstring) (*env)->NewObject(env, c_string, m_new_string, array);
+    jstring result = (jstring) (*env)->NewObject(env, c_string, m_new_string, array);
+    (*env)->DeleteLocalRef(env, array);
+
+    return result;
 }
 
 int jni_catch_exception(JNIEnv *env) {

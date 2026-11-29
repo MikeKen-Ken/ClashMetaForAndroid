@@ -60,6 +60,7 @@ class LogsActivity : BaseActivity<LogsDesign>() {
                             }
                         }
                         LogsDesign.Request.StartLogcat -> {
+                            PanelMemory.noteUserBack()
                             startActivity(LogcatActivity::class.intent)
                             finish()
                         }

@@ -24,6 +24,32 @@ object LiquidGlass {
     private const val BLUR_FILL_BOT = 0.46f
     private const val EDGE = 0.62f
 
+    private val clipPath = Path()
+    private val clipRect = RectF()
+    private val srcRect = Rect()
+    private val dstRect = Rect()
+    private val screenLoc = IntArray(2)
+    private val fillColors: IntArray by lazy {
+        val base = Color.rgb(245, 245, 245)
+        val r = Color.red(base)
+        val g = Color.green(base)
+        val b = Color.blue(base)
+        intArrayOf(
+            Color.argb((BLUR_FILL_TOP * 255).toInt(), r, g, b),
+            Color.argb((BLUR_FILL_MID * 255).toInt(), r, g, b),
+            Color.argb((BLUR_FILL_BOT * 255).toInt(), r, g, b),
+        )
+    }
+    private val fillStops = floatArrayOf(0f, 0.42f, 1f)
+    private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val edgePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+    }
+    private val bitmapPaint = Paint(Paint.FILTER_BITMAP_FLAG)
+    private var lastGradientW = -1
+    private var lastGradientH = -1
+    private var lastGradient: LinearGradient? = null
+
     fun attach(view: View, cornerRadiusPx: Float = 0f) {
         view.background = ChromeDrawable(view, cornerRadiusPx)
         view.alpha = 1f
@@ -38,14 +64,15 @@ object LiquidGlass {
         val clipped = cornerRadiusPx > 0f
         if (clipped) {
             canvas.save()
-            val path = Path()
-            path.addRoundRect(
-                RectF(0f, 0f, width.toFloat(), height.toFloat()),
+            clipPath.reset()
+            clipRect.set(0f, 0f, width.toFloat(), height.toFloat())
+            clipPath.addRoundRect(
+                clipRect,
                 cornerRadiusPx,
                 cornerRadiusPx,
                 Path.Direction.CW,
             )
-            canvas.clipPath(path)
+            canvas.clipPath(clipPath)
         }
 
         val frost = UiBackground.frostedCover(view.context)
@@ -53,29 +80,24 @@ object LiquidGlass {
             drawFrostedWallpaper(view, canvas, frost, width, height)
         }
 
-        val base = Color.rgb(245, 245, 245)
-        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            shader = LinearGradient(
+        if (lastGradient == null || lastGradientW != width || lastGradientH != height) {
+            lastGradientW = width
+            lastGradientH = height
+            lastGradient = LinearGradient(
                 0f,
                 0f,
                 width.toFloat(),
                 height.toFloat(),
-                intArrayOf(
-                    Color.argb((BLUR_FILL_TOP * 255).toInt(), Color.red(base), Color.green(base), Color.blue(base)),
-                    Color.argb((BLUR_FILL_MID * 255).toInt(), Color.red(base), Color.green(base), Color.blue(base)),
-                    Color.argb((BLUR_FILL_BOT * 255).toInt(), Color.red(base), Color.green(base), Color.blue(base)),
-                ),
-                floatArrayOf(0f, 0.42f, 1f),
+                fillColors,
+                fillStops,
                 Shader.TileMode.CLAMP,
             )
         }
-        canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), paint)
+        fillPaint.shader = lastGradient
+        canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), fillPaint)
 
-        val edgePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            style = Paint.Style.STROKE
-            strokeWidth = view.resources.displayMetrics.density
-            color = Color.argb((EDGE * 255).toInt(), 255, 255, 255)
-        }
+        edgePaint.strokeWidth = view.resources.displayMetrics.density
+        edgePaint.color = Color.argb((EDGE * 255).toInt(), 255, 255, 255)
         val inset = edgePaint.strokeWidth / 2f
         if (clipped) {
             canvas.drawRoundRect(
@@ -112,8 +134,7 @@ object LiquidGlass {
         val screen = view.resources.displayMetrics
         val screenW = screen.widthPixels.coerceAtLeast(1)
         val screenH = screen.heightPixels.coerceAtLeast(1)
-        val loc = IntArray(2)
-        view.getLocationOnScreen(loc)
+        view.getLocationOnScreen(screenLoc)
 
         val bw = frost.width.toFloat()
         val bh = frost.height.toFloat()
@@ -123,29 +144,29 @@ object LiquidGlass {
         val offsetX = (screenW - displayW) / 2f
         val offsetY = (screenH - displayH) / 2f
 
-        val srcLeft = ((loc[0] - offsetX) / scale).coerceIn(0f, bw)
-        val srcTop = ((loc[1] - offsetY) / scale).coerceIn(0f, bh)
-        val srcRight = ((loc[0] + width - offsetX) / scale).coerceIn(srcLeft + 1f, bw)
-        val srcBottom = ((loc[1] + height - offsetY) / scale).coerceIn(srcTop + 1f, bh)
+        val srcLeft = ((screenLoc[0] - offsetX) / scale).coerceIn(0f, bw)
+        val srcTop = ((screenLoc[1] - offsetY) / scale).coerceIn(0f, bh)
+        val srcRight = ((screenLoc[0] + width - offsetX) / scale).coerceIn(srcLeft + 1f, bw)
+        val srcBottom = ((screenLoc[1] + height - offsetY) / scale).coerceIn(srcTop + 1f, bh)
 
-        val src = Rect(srcLeft.toInt(), srcTop.toInt(), srcRight.toInt(), srcBottom.toInt())
-        val dst = Rect(0, 0, width, height)
-        canvas.drawBitmap(frost, src, dst, Paint(Paint.FILTER_BITMAP_FLAG))
+        srcRect.set(srcLeft.toInt(), srcTop.toInt(), srcRight.toInt(), srcBottom.toInt())
+        dstRect.set(0, 0, width, height)
+        canvas.drawBitmap(frost, srcRect, dstRect, bitmapPaint)
     }
 
     private class ChromeDrawable(
         private val view: View,
         private val cornerRadiusPx: Float,
     ) : Drawable() {
+        private val surfacePaint = Paint(Paint.ANTI_ALIAS_FLAG)
+
         override fun draw(canvas: Canvas) {
             if (UiBackground.exists(view.context)) {
                 LiquidGlass.draw(view, canvas, cornerRadiusPx)
             } else if (cornerRadiusPx > 0f) {
-                val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                    color = view.context.resolveThemedColor(
-                        com.google.android.material.R.attr.colorSurface,
-                    )
-                }
+                surfacePaint.color = view.context.resolveThemedColor(
+                    com.google.android.material.R.attr.colorSurface,
+                )
                 canvas.drawRoundRect(
                     0f,
                     0f,
@@ -153,7 +174,7 @@ object LiquidGlass {
                     bounds.height().toFloat(),
                     cornerRadiusPx,
                     cornerRadiusPx,
-                    paint,
+                    surfacePaint,
                 )
             } else {
                 canvas.drawColor(view.context.resolveThemedColor(android.R.attr.windowBackground))

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync"
 
 	"github.com/dlclark/regexp2"
 
@@ -23,7 +24,7 @@ var processors = []processor{
 	patchExternalController, // must before patchOverride, so we only apply ExternalController in Override settings
 	patchOverride,
 	patchTemporaryRules,   // must run before direct/global mode replaces the rule list
-	patchDirectGlobalMode, // after patchOverride: force rule mode + override rules when session mode is direct/global/offline
+	patchDirectGlobalFromSession,
 	patchProxyAdsBlock,
 	patchProxyGroupTimeout,
 	patchGeneral,
@@ -34,6 +35,8 @@ var processors = []processor{
 	patchProviders,
 	validConfig,
 }
+
+var processMu sync.Mutex
 
 type processor func(cfg *config.RawConfig, profileDir string) error
 
@@ -111,15 +114,12 @@ func patchOverride(cfg *config.RawConfig, _ string) error {
 	if err := decodeFilteredOverride(ReadOverride(OverrideSlotPersist), cfg); err != nil {
 		log.Warnln("Apply persist override: %s", err.Error())
 	}
-	if err := decodeFilteredOverride(prepareSessionOverrideForDecode(ReadOverride(OverrideSlotSession)), cfg); err != nil {
+	filteredSession, _ := prepareSessionOverrideForDecode(ReadOverride(OverrideSlotSession))
+	if err := decodeFilteredOverride(filteredSession, cfg); err != nil {
 		log.Warnln("Apply session override: %s", err.Error())
 	}
-
 	return nil
 }
-
-// 核心 TunnelMode 不识别 offline/script 等扩展 UI 模式；解码前剥离 mode 字段并暂存。
-var sessionExtendedUiMode string
 
 const extendedUiModeOffline = "offline"
 
@@ -132,37 +132,66 @@ func isExtendedUiMode(mode string) bool {
 	}
 }
 
-func prepareSessionOverrideForDecode(content string) string {
-	sessionExtendedUiMode = ""
+func prepareSessionOverrideForDecode(content string) (string, string) {
 	trimmed := strings.TrimSpace(content)
 	if trimmed == "" || trimmed == "{}" {
-		return content
+		return content, ""
 	}
 
 	var payload map[string]any
 	if err := json.Unmarshal([]byte(trimmed), &payload); err != nil {
-		return content
+		return content, ""
 	}
 
+	extendedMode := ""
 	if raw, ok := payload["mode"]; ok {
 		if mode, ok := raw.(string); ok && isExtendedUiMode(mode) {
-			sessionExtendedUiMode = strings.ToLower(strings.TrimSpace(mode))
+			extendedMode = strings.ToLower(strings.TrimSpace(mode))
 			delete(payload, "mode")
 		}
 	}
 
 	filtered, err := json.Marshal(payload)
 	if err != nil {
-		return content
+		return content, extendedMode
 	}
-	return string(filtered)
+	return string(filtered), extendedMode
+}
+
+func resolveDirectTarget(cfg *config.RawConfig) string {
+	targets := knownTemporaryRuleTargets(cfg)
+	if _, ok := targets["Direct"]; ok {
+		return "Direct"
+	}
+	return "DIRECT"
+}
+
+func resolveGlobalTarget(cfg *config.RawConfig) string {
+	targets := knownTemporaryRuleTargets(cfg)
+	if _, ok := targets["Auto"]; ok {
+		return "Auto"
+	}
+	for _, g := range cfg.ProxyGroup {
+		if name, ok := g["name"].(string); ok {
+			name = strings.TrimSpace(name)
+			if name != "" {
+				return name
+			}
+		}
+	}
+	return "DIRECT"
+}
+
+func patchDirectGlobalFromSession(cfg *config.RawConfig, _ string) error {
+	_, extendedMode := prepareSessionOverrideForDecode(ReadOverride(OverrideSlotSession))
+	return patchDirectGlobalMode(cfg, extendedMode)
 }
 
 // patchDirectGlobalMode: when session mode is direct/global/offline, force mode=rule and override rules
-// so that traffic uses MATCH,Direct / MATCH,Auto / MATCH,REJECT（与脚本输出组名、电脑端 enhance 一致）。
+// so that traffic uses MATCH,Direct / MATCH,Auto / MATCH,REJECT (falling back when Direct/Auto groups are absent).
 // 不修改 dns.nameserver / nameserver，保留配置原有 DNS。
-func patchDirectGlobalMode(cfg *config.RawConfig, _ string) error {
-	if sessionExtendedUiMode == extendedUiModeOffline {
+func patchDirectGlobalMode(cfg *config.RawConfig, extendedMode string) error {
+	if extendedMode == extendedUiModeOffline {
 		cfg.Mode = T.Rule
 		cfg.Rule = []string{"MATCH,REJECT"}
 		cfg.DNS.NameServerPolicy = nil
@@ -173,12 +202,12 @@ func patchDirectGlobalMode(cfg *config.RawConfig, _ string) error {
 	switch cfg.Mode {
 	case T.Direct:
 		cfg.Mode = T.Rule
-		cfg.Rule = []string{"MATCH,Direct"}
+		cfg.Rule = []string{"MATCH," + resolveDirectTarget(cfg)}
 		cfg.DNS.NameServerPolicy = nil
 		log.Infoln("Applied direct mode overrides (rules)")
 	case T.Global:
 		cfg.Mode = T.Rule
-		cfg.Rule = []string{"MATCH,Auto"}
+		cfg.Rule = []string{"MATCH," + resolveGlobalTarget(cfg)}
 		cfg.DNS.NameServerPolicy = nil
 		log.Infoln("Applied global mode overrides (rules)")
 	default:
@@ -539,6 +568,9 @@ func validConfig(cfg *config.RawConfig, _ string) error {
 }
 
 func process(cfg *config.RawConfig, profileDir string) error {
+	processMu.Lock()
+	defer processMu.Unlock()
+
 	for _, p := range processors {
 		if err := p(cfg, profileDir); err != nil {
 			return err

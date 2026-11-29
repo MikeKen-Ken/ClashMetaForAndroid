@@ -1,7 +1,7 @@
 package main
 
 /*
-#cgo LDFLAGS: -llog
+#cgo LDFLAGS: -llog -Wl,-z,max-page-size=16384
 
 #include "bridge.h"
 */
@@ -38,6 +38,7 @@ func coreInit(home, versionName, gitVersion C.c_string, sdkVersion C.int) {
 
 //export reset
 func reset() {
+	unsubscribeHealthCheck()
 	config.LoadDefault()
 	tunnel.ResetStatistic()
 	tunnel.CloseAllConnections()

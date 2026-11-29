@@ -26,6 +26,10 @@ func init() {
 		defer log.UnSubscribe(sub)
 
 		for msg := range sub {
+			if msg.LogLevel < log.Level() {
+				continue
+			}
+
 			cPayload := C.CString(msg.Payload)
 
 			switch msg.LogLevel {
@@ -55,10 +59,7 @@ func stopLogcatLocked() {
 		close(logcatDone)
 		logcatDone = nil
 	}
-	if logcatRemote != nil {
-		C.release_object(logcatRemote)
-		logcatRemote = nil
-	}
+	logcatRemote = nil
 }
 
 //export subscribeLogcat
@@ -77,11 +78,11 @@ func subscribeLogcat(remote unsafe.Pointer) {
 		defer func() {
 			logcatMu.Lock()
 			if logcatRemote == remote {
-				C.release_object(remote)
 				logcatRemote = nil
 				logcatDone = nil
 			}
 			logcatMu.Unlock()
+			C.release_object(remote)
 		}()
 
 		for {
@@ -122,29 +123,43 @@ func unsubscribeLogcat() {
 }
 
 var (
-	healthCheckMu       sync.Mutex
+	healthCheckMu       sync.RWMutex
 	healthCheckCallback unsafe.Pointer
 )
+
+func unsubscribeHealthCheck() {
+	delegate.SetHealthCheckNotifyFunc(nil)
+
+	healthCheckMu.Lock()
+	old := healthCheckCallback
+	healthCheckCallback = nil
+	healthCheckMu.Unlock()
+
+	if old != nil {
+		C.release_object(old)
+	}
+}
 
 //export subscribeHealthCheck
 func subscribeHealthCheck(remote unsafe.Pointer) {
 	healthCheckMu.Lock()
-	if healthCheckCallback != nil {
-		C.release_object(healthCheckCallback)
-	}
+	old := healthCheckCallback
 	healthCheckCallback = remote
 	healthCheckMu.Unlock()
+
+	if old != nil {
+		C.release_object(old)
+	}
 
 	log.Infoln("[APP] Health check callback registered")
 
 	delegate.SetHealthCheckNotifyFunc(func(payload string) {
-		healthCheckMu.Lock()
+		healthCheckMu.RLock()
 		cb := healthCheckCallback
-		healthCheckMu.Unlock()
-		if cb == nil {
-			return
+		if cb != nil {
+			cPayload := C.CString(payload)
+			C.health_check_triggered(cb, cPayload)
 		}
-		cPayload := C.CString(payload)
-		C.health_check_triggered(cb, cPayload)
+		healthCheckMu.RUnlock()
 	})
 }
