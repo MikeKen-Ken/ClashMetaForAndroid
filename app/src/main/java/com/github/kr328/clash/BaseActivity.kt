@@ -131,7 +131,12 @@ abstract class BaseActivity<D : Design<*>> : AppCompatActivity(),
             userNavigatedBack = PanelMemory.userNavigatedBack(),
         )
         if (reopen != null) {
-            if (panelDecisionPosted) return
+            if (panelDecisionPosted) {
+                panelDecisionPosted = false
+                window.decorView.alpha = 1f
+                uiStore.lastPanel = panel.storageId
+                return
+            }
             panelDecisionPosted = true
             window.decorView.alpha = 0f
             startActivity(
@@ -153,6 +158,7 @@ abstract class BaseActivity<D : Design<*>> : AppCompatActivity(),
 
     override fun onStop() {
         super.onStop()
+        panelDecisionPosted = false
         activityStarted = false
         Remote.broadcasts.removeObserver(this)
         events.trySend(Event.ActivityStop)

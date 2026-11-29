@@ -63,6 +63,17 @@ class ClashManager(private val context: Context) : IClashManager,
         return Clash.queryRuntimeYamlByProfile(File(profilePath))
     }
 
+    override fun writeRuntimeYamlByProfile(profilePath: String, outputPath: String): Boolean {
+        val yaml = Clash.queryRuntimeYamlByProfile(File(profilePath))
+        if (yaml.isBlank()) {
+            return false
+        }
+        val outFile = File(outputPath)
+        outFile.parentFile?.mkdirs()
+        outFile.writeText(yaml, Charsets.UTF_8)
+        return true
+    }
+
     override fun queryOverride(slot: Clash.OverrideSlot): ConfigurationOverride {
         return Clash.queryOverride(slot)
     }

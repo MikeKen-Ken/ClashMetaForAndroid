@@ -27,19 +27,19 @@ class ProfileReceiver : BroadcastReceiver() {
         when (intent.action) {
             Intent.ACTION_BOOT_COMPLETED, Intent.ACTION_MY_PACKAGE_REPLACED,
             Intent.ACTION_TIMEZONE_CHANGED, Intent.ACTION_TIME_CHANGED -> {
+                val pending = goAsync()
                 Global.launch {
-                    reset()
-
-                    val service = Intent(Intents.ACTION_PROFILE_SCHEDULE_UPDATES)
-                        .setComponent(ProfileWorker::class.componentName)
-
-                    context.startForegroundServiceCompat(service)
+                    try {
+                        reset()
+                        rescheduleAll(context)
+                    } finally {
+                        pending.finish()
+                    }
                 }
             }
             Intents.ACTION_PROFILE_REQUEST_UPDATE -> {
                 val redirect = intent.setComponent(ProfileWorker::class.componentName)
-
-                context.startForegroundServiceCompat(redirect)
+                startWorkerSafely(context, redirect)
             }
         }
     }
@@ -91,13 +91,21 @@ class ProfileReceiver : BroadcastReceiver() {
                 .lastModified()
 
             // file not existed
-            if (last < 0)
+            if (last <= 0L)
                 return
 
             val interval = (imported.interval - (current - last)).coerceAtLeast(0)
 
             context.getSystemService<AlarmManager>()
                 ?.set(AlarmManager.RTC, current + interval, intent)
+        }
+
+        private fun startWorkerSafely(context: Context, intent: Intent) {
+            try {
+                context.startForegroundServiceCompat(intent)
+            } catch (e: Exception) {
+                Log.w("Unable to start ProfileWorker from background: ${e.message}")
+            }
         }
 
         private suspend fun reset() = lock.withLock {

@@ -1,5 +1,7 @@
 package com.github.kr328.clash.design.component
 
+import java.util.concurrent.ConcurrentHashMap
+
 /**
  * Country filter for the proxy panel. Matches the desktop proxy page:
  * a leading region emoji wins, otherwise the first Chinese keyword hit.
@@ -161,11 +163,22 @@ object ProxyRegion {
     )
 
     private val FLAGS = RULES.map { it.flag }
+    private val resolveCache = ConcurrentHashMap<String, String>()
 
     fun label(flag: String): String? = LABELS[flag]
 
     /** Empty string when the name has no known country. */
     fun resolve(proxyName: String): String {
+        resolveCache[proxyName]?.let { return it }
+        val resolved = computeResolve(proxyName)
+        if (resolveCache.size >= 8192) {
+            resolveCache.clear()
+        }
+        resolveCache.putIfAbsent(proxyName, resolved)
+        return resolved
+    }
+
+    private fun computeResolve(proxyName: String): String {
         val trimmed = proxyName.trim()
         for (flag in FLAGS) {
             if (trimmed.startsWith(flag)) return flag

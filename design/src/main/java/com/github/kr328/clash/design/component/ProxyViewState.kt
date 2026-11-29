@@ -11,10 +11,18 @@ import kotlin.math.max
 
 class ProxyViewState(
     val config: ProxyViewConfig,
-    val proxy: Proxy,
-    private val parent: ProxyState,
-    private val link: ProxyState?
+    var proxy: Proxy,
+    private var parent: ProxyState,
+    private var link: ProxyState?
 ) {
+    fun updateSource(proxy: Proxy, parent: ProxyState, link: ProxyState?) {
+        this.proxy = proxy
+        this.parent = parent
+        if (this.link !== link) {
+            this.link = link
+            this.linkNow = null
+        }
+    }
     val paint = Paint()
     val rect = Rect()
     val path = Path()
@@ -76,8 +84,8 @@ class ProxyViewState(
                 delayTimeout = true
             }
 
-            // 嵌套组没有可探测的延迟：不显示"超时"，避免把可用的分组画成 T
-            if (proxy.type.group && !isUsableProxyDelay(proxy.delay)) {
+            // 嵌套组与内置出站没有可探测的延迟：不显示"超时"，避免把可用的分组或 DIRECT 画成 T
+            if (proxy.isAlwaysAvailable() && !isUsableProxyDelay(proxy.delay)) {
                 delayText = ""
                 delayTimeout = false
             }

@@ -12,7 +12,9 @@ import com.github.kr328.clash.runtimeyaml.RuntimeYamlWebDav
 import com.github.kr328.clash.service.model.Profile
 import com.github.kr328.clash.util.withClash
 import com.github.kr328.clash.util.withProfile
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.selects.select
@@ -107,17 +109,31 @@ class ProfilesActivity : BaseActivity<ProfilesDesign>() {
             return
         }
 
+        val exportFile = File(cacheDir, "runtime-yaml-export.yaml")
         try {
             val activeProfile = withProfile { queryActive() }
                 ?: error(getString(R.string.running_config_no_active_profile))
             val profileDirectory = File(filesDir, "imported/${activeProfile.uuid}")
-            val yaml = withClash { queryRuntimeYamlByProfile(profileDirectory.absolutePath) }
-                .takeIf(String::isNotBlank)
-                ?: error(getString(R.string.runtime_yaml_not_available))
-            RuntimeYamlWebDav.upload(uiStore, yaml.toByteArray(Charsets.UTF_8))
+            val wrote = withClash {
+                writeRuntimeYamlByProfile(profileDirectory.absolutePath, exportFile.absolutePath)
+            }
+            if (!wrote) {
+                error(getString(R.string.runtime_yaml_not_available))
+            }
+            val bytes = withContext(Dispatchers.IO) { exportFile.readBytes() }
+            if (bytes.isEmpty()) {
+                error(getString(R.string.runtime_yaml_not_available))
+            }
+            RuntimeYamlWebDav.upload(uiStore, bytes)
             design.showToast(R.string.runtime_yaml_exported, ToastDuration.Long)
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             design.showExceptionToast(e)
+        } finally {
+            withContext(NonCancellable + Dispatchers.IO) {
+                exportFile.delete()
+            }
         }
     }
 
@@ -143,6 +159,8 @@ class ProfilesActivity : BaseActivity<ProfilesDesign>() {
             }
             design.fetch()
             design.showToast(R.string.runtime_yaml_imported, ToastDuration.Long)
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             design.showExceptionToast(e)
         }

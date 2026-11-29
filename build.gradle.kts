@@ -35,7 +35,7 @@ subprojects {
         val localProperties = Properties()
         val localPropertiesFile = rootProject.file("local.properties")
         if (localPropertiesFile.exists()) {
-            localProperties.load(localPropertiesFile.inputStream())
+            localPropertiesFile.inputStream().use(localProperties::load)
         } else {
             return null
         }
@@ -177,7 +177,7 @@ subprojects {
 
         buildFeatures.apply {
             dataBinding {
-                isEnabled = name != "hideapi"
+                isEnabled = name == "app" || name == "design"
             }
         }
 
@@ -212,7 +212,9 @@ tasks.wrapper {
         val sha256 = URL("$distributionUrl.sha256").openStream()
             .use { it.reader().readText().trim() }
 
-        file("gradle/wrapper/gradle-wrapper.properties")
-            .appendText("distributionSha256Sum=$sha256")
+        val props = file("gradle/wrapper/gradle-wrapper.properties")
+        if (!props.readText().contains("distributionSha256Sum=")) {
+            props.appendText("\ndistributionSha256Sum=$sha256\n")
+        }
     }
 }

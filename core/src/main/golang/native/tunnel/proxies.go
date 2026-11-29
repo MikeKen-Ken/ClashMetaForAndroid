@@ -6,6 +6,7 @@ import (
 
 	"cfa/native/connectivity"
 	"github.com/dlclark/regexp2"
+	"github.com/metacubex/mihomo/adapter"
 	"github.com/metacubex/mihomo/adapter/outboundgroup"
 	C "github.com/metacubex/mihomo/constant"
 	"github.com/metacubex/mihomo/constant/provider"
@@ -205,6 +206,7 @@ func PatchSelector(selector, name string) bool {
 
 	if err := s.Set(name); err != nil {
 		log.Warnln("Patch selector `%s`: %s", selector, err.Error())
+		return false
 	}
 
 	log.Infoln("Patch selector %s -> %s", selector, name)
@@ -285,6 +287,17 @@ func collectProviders(providers []provider.ProxyProvider, uiSubtitlePattern *reg
 
 func latestProxyDelayForURL(proxy C.Proxy, testURL string) uint16 {
 	const unavailableDelay = uint16(0xffff)
+
+	if concrete, ok := proxy.(*adapter.Proxy); ok {
+		if !concrete.AliveForTestUrl(testURL) {
+			return unavailableDelay
+		}
+		delay := concrete.LastDelayForTestUrl(testURL)
+		if delay == 0 {
+			return unavailableDelay
+		}
+		return delay
+	}
 
 	var latest C.DelayHistory
 	latestAlive := false

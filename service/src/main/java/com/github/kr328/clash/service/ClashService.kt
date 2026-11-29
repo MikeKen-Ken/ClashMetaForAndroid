@@ -21,6 +21,7 @@ class ClashService : BaseService() {
         get() = this
 
     private var reason: String? = null
+    private var selfStarted: Boolean = false
 
     private val runtime = clashRuntime {
         val store = ServiceStore(self)
@@ -77,6 +78,7 @@ class ClashService : BaseService() {
         if (StatusProvider.serviceRunning)
             return stopSelf()
 
+        selfStarted = true
         StatusProvider.serviceRunning = true
 
         // Reset traffic statistics when starting ClashService
@@ -100,13 +102,15 @@ class ClashService : BaseService() {
     }
 
     override fun onDestroy() {
-        StatusProvider.serviceRunning = false
+        if (selfStarted) {
+            StatusProvider.serviceRunning = false
 
-        sendClashStopped(reason)
+            sendClashStopped(reason)
 
-        cancelAndJoinBlocking()
+            cancelAndJoinBlocking()
 
-        Log.i("ClashService destroyed: ${reason ?: "successfully"}")
+            Log.i("ClashService destroyed: ${reason ?: "successfully"}")
+        }
 
         super.onDestroy()
     }

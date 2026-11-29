@@ -586,11 +586,16 @@ static int call_tun_interface_query_socket_uid_impl(void *tun_interface, int pro
 
     ATTACH_JNI();
 
-    return (*env)->CallIntMethod(env, (jobject) tun_interface,
-                                 (jmethodID) m_tun_interface_query_socket_uid,
-                                 (jint) protocol,
-                                 (jstring) new_string(source),
-                                 (jstring) new_string(target));
+    jstring jsource = new_string(source);
+    jstring jtarget = new_string(target);
+    int uid = (*env)->CallIntMethod(env, (jobject) tun_interface,
+                                    (jmethodID) m_tun_interface_query_socket_uid,
+                                    (jint) protocol,
+                                    jsource,
+                                    jtarget);
+    if (jsource != NULL) (*env)->DeleteLocalRef(env, jsource);
+    if (jtarget != NULL) (*env)->DeleteLocalRef(env, jtarget);
+    return uid;
 }
 
 static void call_completable_complete_impl(void *completable, const char *exception) {
@@ -604,17 +609,20 @@ static void call_completable_complete_impl(void *completable, const char *except
                                   (jmethodID) m_completable_complete,
                                   (jobject) o_unit);
     } else {
+        jstring jmsg = new_string(exception);
         jthrowable _exception = (jthrowable)
                 (*env)->NewObject(env,
                                   (jclass) c_clash_exception,
                                   (jmethodID) m_clash_exception,
-                                  (jstring) new_string(exception)
+                                  jmsg
                 );
 
         (*env)->CallBooleanMethod(env,
                                   (jobject) completable,
                                   (jmethodID) m_completable_complete_exceptionally,
                                   (jobject) _exception);
+        if (jmsg != NULL) (*env)->DeleteLocalRef(env, jmsg);
+        if (_exception != NULL) (*env)->DeleteLocalRef(env, _exception);
     }
 }
 
@@ -625,22 +633,27 @@ static void call_completable_complete_string_impl(void *completable, const char 
     ATTACH_JNI();
 
     if (exception == NULL) {
+        jstring jresult = new_string(result);
         (*env)->CallBooleanMethod(env,
                                   (jobject) completable,
                                   (jmethodID) m_completable_complete,
-                                  (jobject) new_string(result));
+                                  (jobject) jresult);
+        if (jresult != NULL) (*env)->DeleteLocalRef(env, jresult);
     } else {
+        jstring jmsg = new_string(exception);
         jthrowable _exception = (jthrowable)
                 (*env)->NewObject(env,
                                   (jclass) c_clash_exception,
                                   (jmethodID) m_clash_exception,
-                                  (jstring) new_string(exception)
+                                  jmsg
                 );
 
         (*env)->CallBooleanMethod(env,
                                   (jobject) completable,
                                   (jmethodID) m_completable_complete_exceptionally,
                                   (jobject) _exception);
+        if (jmsg != NULL) (*env)->DeleteLocalRef(env, jmsg);
+        if (_exception != NULL) (*env)->DeleteLocalRef(env, _exception);
     }
 }
 
@@ -654,7 +667,8 @@ static void call_fetch_callback_report_impl(void *fetch_callback, const char *st
     (*env)->CallVoidMethod(env,
                            (jobject) fetch_callback,
                            (jmethodID) m_fetch_callback_report,
-                           (jstring) _status_json);
+                           _status_json);
+    if (_status_json != NULL) (*env)->DeleteLocalRef(env, _status_json);
 }
 
 static void call_fetch_callback_complete_impl(void *fetch_callback, const char *error) {
@@ -670,7 +684,8 @@ static void call_fetch_callback_complete_impl(void *fetch_callback, const char *
     (*env)->CallVoidMethod(env,
                            (jobject) fetch_callback,
                            (jmethodID) m_fetch_callback_complete,
-                           (jstring) _error);
+                           _error);
+    if (_error != NULL) (*env)->DeleteLocalRef(env, _error);
 }
 
 static int call_logcat_interface_received_impl(void *callback, const char *payload) {
@@ -678,10 +693,12 @@ static int call_logcat_interface_received_impl(void *callback, const char *paylo
 
     ATTACH_JNI();
 
+    jstring jpayload = new_string(payload);
     (*env)->CallVoidMethod(env,
                            (jobject) callback,
                            (jmethodID) m_logcat_interface_received,
-                           (jstring) new_string(payload));
+                           jpayload);
+    if (jpayload != NULL) (*env)->DeleteLocalRef(env, jpayload);
 
     if (jni_catch_exception(env)) {
         return 1;
@@ -695,10 +712,12 @@ static void call_health_check_callback_on_triggered_impl(void *callback, const c
 
     ATTACH_JNI();
 
+    jstring jgroup = new_string(group_name);
     (*env)->CallVoidMethod(env,
                            (jobject) callback,
                            (jmethodID) m_health_check_callback_on_triggered,
-                           (jstring) new_string(group_name));
+                           jgroup);
+    if (jgroup != NULL) (*env)->DeleteLocalRef(env, jgroup);
 
     jni_catch_exception(env);
 }
@@ -708,7 +727,9 @@ static int open_content_impl(const char *url, char *error, int error_length) {
 
     ATTACH_JNI();
 
-    int fd = (*env)->CallStaticIntMethod(env, c_content, m_open, new_string(url));
+    jstring jurl = new_string(url);
+    int fd = (*env)->CallStaticIntMethod(env, c_content, m_open, jurl);
+    if (jurl != NULL) (*env)->DeleteLocalRef(env, jurl);
 
     if ((*env)->ExceptionCheck(env)) {
         jthrowable exception = (*env)->ExceptionOccurred(env);
@@ -721,13 +742,19 @@ static int open_content_impl(const char *url, char *error, int error_length) {
                 (jmethodID) m_get_message
         );
 
-        if (message == NULL) {
-            strncpy(error, "unknown", error_length - 1);
-        } else {
-            scoped_string _message = get_string(message);
+        if (error != NULL && error_length > 0) {
+            if (message == NULL) {
+                strncpy(error, "unknown", error_length - 1);
+            } else {
+                scoped_string _message = get_string(message);
 
-            strncpy(error, _message, error_length - 1);
+                strncpy(error, _message != NULL ? _message : "unknown", error_length - 1);
+            }
+            error[error_length - 1] = '\0';
         }
+
+        if (message != NULL) (*env)->DeleteLocalRef(env, message);
+        if (exception != NULL) (*env)->DeleteLocalRef(env, exception);
 
         return -1;
     }

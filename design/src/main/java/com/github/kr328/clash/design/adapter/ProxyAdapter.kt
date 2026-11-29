@@ -52,6 +52,11 @@ class ProxyAdapter(
         regionFilter = flag
     }
 
+    fun snapshotStatesByName(): Map<String, ProxyViewState> {
+        if (allStates.isEmpty()) return emptyMap()
+        return allStates.associateBy { it.proxy.name }
+    }
+
     fun updateStates(states: List<ProxyViewState>) {
         allStates = states
         updateVisibleStates()

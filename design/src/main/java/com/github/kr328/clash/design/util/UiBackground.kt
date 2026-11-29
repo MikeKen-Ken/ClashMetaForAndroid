@@ -58,6 +58,12 @@ object UiBackground {
     @Volatile
     private var cachedCoverId: String = ""
 
+    @Volatile
+    private var cachedManifest: WallpaperManifest? = null
+
+    @Volatile
+    private var legacyChecked: Boolean = false
+
     fun dir(context: Context): File = File(context.filesDir, DIR_NAME)
 
     fun file(context: Context): File = File(context.filesDir, FILE_NAME)
@@ -313,6 +319,7 @@ object UiBackground {
         cachedCover = null
         cachedFrost = null
         cachedCoverId = ""
+        cachedManifest = null
     }
 
     private fun isValidWallpaperImage(file: File): Boolean {
@@ -322,13 +329,25 @@ object UiBackground {
     }
 
     private fun loadManifest(context: Context): WallpaperManifest {
-        migrateLegacy(context)
-        val file = File(dir(context), MANIFEST_NAME)
-        if (!file.isFile) return WallpaperManifest()
-        return try {
-            json.decodeFromString(WallpaperManifest.serializer(), file.readText())
-        } catch (_: Exception) {
-            WallpaperManifest()
+        cachedManifest?.let { return it }
+        synchronized(this) {
+            cachedManifest?.let { return it }
+            if (!legacyChecked) {
+                legacyChecked = true
+                migrateLegacy(context)
+            }
+            val file = File(dir(context), MANIFEST_NAME)
+            val loaded = if (!file.isFile) {
+                WallpaperManifest()
+            } else {
+                try {
+                    json.decodeFromString(WallpaperManifest.serializer(), file.readText())
+                } catch (_: Exception) {
+                    WallpaperManifest()
+                }
+            }
+            cachedManifest = loaded
+            return loaded
         }
     }
 
@@ -337,6 +356,7 @@ object UiBackground {
         File(destDir, MANIFEST_NAME).writeText(
             json.encodeToString(WallpaperManifest.serializer(), manifest),
         )
+        cachedManifest = manifest
     }
 
     private fun resolveActive(manifest: WallpaperManifest): WallpaperItem {

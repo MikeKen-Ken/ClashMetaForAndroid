@@ -118,8 +118,10 @@ class NewProfileActivity : BaseActivity<NewProfileDesign>() {
                 .putExtra(Intents.EXTRA_AUTO_COMMIT, autoCommit)
         )
 
-        if (r.resultCode == Activity.RESULT_OK)
+        if (r.resultCode == Activity.RESULT_OK) {
+            PanelMemory.noteUserBack()
             finish()
+        }
     }
 
     private suspend fun ProfileProvider.External.get(): Pair<Uri, String?>? {

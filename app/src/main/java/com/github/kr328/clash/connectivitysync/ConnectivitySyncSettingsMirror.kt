@@ -19,8 +19,18 @@ import kotlinx.coroutines.launch
 object ConnectivitySyncSettingsMirror {
     private const val PUSH_INTERVAL_MS = 15_000L
 
+    private data class Snapshot(
+        val url: String,
+        val username: String,
+        val password: String,
+        val syncIntervalHours: Int,
+        val runtimeYamlIntervalHours: Int,
+    )
+
     private var visible = false
     private var job: Job? = null
+    @Volatile
+    private var lastPushed: Snapshot? = null
 
     fun onAppVisibleChanged(context: Context, visible: Boolean) {
         this.visible = visible
@@ -37,13 +47,22 @@ object ConnectivitySyncSettingsMirror {
 
     fun push(context: Context) {
         val ui = UiStore(context)
-        val service = ServiceStore(context)
-        service.publishConnectivitySyncSettings(
+        val current = Snapshot(
             url = ui.webdavUrl,
             username = ui.webdavUsername,
             password = ui.webdavPassword,
-            intervalHours = ui.connectivitySyncIntervalHours,
+            syncIntervalHours = ui.connectivitySyncIntervalHours,
+            runtimeYamlIntervalHours = ui.runtimeYamlAutoDownloadIntervalHours,
         )
-        service.publishRuntimeYamlAutoDownloadInterval(ui.runtimeYamlAutoDownloadIntervalHours)
+        if (current == lastPushed) return
+        val service = ServiceStore(context)
+        service.publishConnectivitySyncSettings(
+            url = current.url,
+            username = current.username,
+            password = current.password,
+            intervalHours = current.syncIntervalHours,
+        )
+        service.publishRuntimeYamlAutoDownloadInterval(current.runtimeYamlIntervalHours)
+        lastPushed = current
     }
 }
