@@ -484,6 +484,12 @@ class ConnectionsDesign(
     }
 
     private fun updateTabAndToolbarVisibility() {
+        val checkedId = when (tabMode) {
+            TabMode.Active -> R.id.tab_active_button
+            TabMode.Closed -> R.id.tab_closed_button
+            TabMode.Devices -> R.id.tab_device_button
+        }
+        binding.tabToggleGroup?.check(checkedId)
         binding.tabActiveButton?.isSelected = tabMode == TabMode.Active
         binding.tabClosedButton?.isSelected = tabMode == TabMode.Closed
         binding.tabDeviceButton?.isSelected = tabMode == TabMode.Devices

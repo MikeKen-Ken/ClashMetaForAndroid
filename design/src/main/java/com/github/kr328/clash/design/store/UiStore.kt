@@ -32,19 +32,7 @@ class UiStore(context: Context) {
         defaultValue = false
     )
 
-    /** 背景图遮罩强度（0–70），默认 40，与看板 Board background overlay 一致 */
-    var backgroundOverlayPercent: Int by store.int(
-        key = "background_overlay_percent",
-        defaultValue = 40
-    )
-
-    /** 有背景图时卡片表面不透明度（35–100），默认 100 */
-    var cardSurfaceOpacityPercent: Int by store.int(
-        key = "card_surface_opacity_percent",
-        defaultValue = 100
-    )
-
-    /** WebDAV 连接仅存本机，用于同步壁纸库。 */
+    /** WebDAV 同步连接配置。 */
     var webdavUrl: String by store.string(
         key = "webdav_url",
         defaultValue = ""

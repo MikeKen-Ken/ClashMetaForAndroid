@@ -6,7 +6,7 @@ import android.view.MotionEvent
 import android.widget.FrameLayout
 import androidx.annotation.AttrRes
 import androidx.annotation.StyleRes
-import com.github.kr328.clash.design.util.LiquidGlass
+import com.github.kr328.clash.design.util.resolveThemedColor
 
 class ActivityBarLayout @JvmOverloads constructor(
     context: Context,
@@ -15,7 +15,7 @@ class ActivityBarLayout @JvmOverloads constructor(
     @StyleRes defStyleRes: Int = 0
 ) : FrameLayout(context, attributeSet, defStyleAttr, defStyleRes) {
     init {
-        LiquidGlass.attach(this)
+        setBackgroundColor(context.resolveThemedColor(android.R.attr.windowBackground))
     }
 
     override fun dispatchTouchEvent(ev: MotionEvent?): Boolean {

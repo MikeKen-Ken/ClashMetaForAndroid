@@ -19,7 +19,7 @@ import com.github.kr328.clash.design.model.ProxyState
 import com.github.kr328.clash.design.store.UiStore
 import com.github.kr328.clash.design.util.applyFrom
 import com.github.kr328.clash.design.util.layoutInflater
-import com.github.kr328.clash.design.util.LiquidGlass
+import com.github.kr328.clash.design.util.resolveThemedColor
 import com.github.kr328.clash.design.util.root
 import com.google.android.material.tabs.TabLayoutMediator
 import kotlinx.coroutines.Dispatchers
@@ -138,9 +138,10 @@ class ProxyDesign(
         applyShowDetailButton()
 
         binding.activityBarLayout.applyFrom(context)
-        LiquidGlass.attach(binding.controlsBarLayout)
-        LiquidGlass.attach(binding.tabLayoutView)
-        LiquidGlass.attach(binding.elevationView)
+        val headerBg = context.resolveThemedColor(android.R.attr.windowBackground)
+        binding.controlsBarLayout.setBackgroundColor(headerBg)
+        binding.tabLayoutView.setBackgroundColor(headerBg)
+        binding.elevationView.setBackgroundColor(headerBg)
 
         if (groupNames.isEmpty()) {
             binding.emptyView.visibility = View.VISIBLE
