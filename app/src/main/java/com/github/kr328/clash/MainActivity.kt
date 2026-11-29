@@ -133,13 +133,14 @@ class MainActivity : BaseActivity<MainDesign>() {
     private suspend fun MainDesign.fetch() {
         setClashRunning(clashRunning)
 
-        val providers = withClash {
-            queryProviders()
+        val (providers, activeConnCount) = withClash {
+            queryProviders() to (if (clashRunning) queryConnections().connections.size else 0)
         }
 
         // 全局/直连在 core 侧通过规则覆盖实现，tunnel 查询到的 mode 恒为 rule；与代理页一致使用 UiStore
         setMode(uiStore.proxyUiMode)
         setHasProviders(providers.isNotEmpty())
+        setActiveConnectionsCount(activeConnCount)
 
         withProfile {
             setProfileName(queryActive()?.name)
@@ -147,9 +148,11 @@ class MainActivity : BaseActivity<MainDesign>() {
     }
 
     private suspend fun MainDesign.fetchTraffic() {
-        withClash {
-            setForwarded(queryTrafficTotal())
+        val (traffic, activeConnCount) = withClash {
+            queryTrafficTotal() to queryConnections().connections.size
         }
+        setForwarded(traffic)
+        setActiveConnectionsCount(activeConnCount)
     }
 
     /**

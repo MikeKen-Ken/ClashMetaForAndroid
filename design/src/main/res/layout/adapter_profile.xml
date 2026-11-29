@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<layout xmlns:android="http://schemas.android.com/apk/res/android">
+<layout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto">
     <data>
         <variable
             name="profile"
@@ -19,7 +20,7 @@
     </data>
 
     <RelativeLayout
-        android:elevation="5dp"
+        android:elevation="0dp"
         android:id="@+id/root_view"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
@@ -93,14 +94,15 @@
                 android:visibility="@{profile.expire==0 ? View.GONE : View.VISIBLE}"
                 android:text='@{profile.expire>0 ? I18nKt.toDateStr(profile.expire):""}'
                 android:textAppearance="@style/TextAppearance.MaterialComponents.Body1" />
-            <ProgressBar
-                style="?android:attr/progressBarStyleHorizontal"
+            <com.google.android.material.progressindicator.LinearProgressIndicator
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
                 android:max="1000"
                 android:visibility="@{profile.total &lt; 2 ? View.GONE : View.VISIBLE}"
                 android:progress="@{profile.total>1 ?I18nKt.toProgress ((profile.download+profile.upload)/(profile.total/1000)) :0}"
-                />
+                app:trackCornerRadius="4dp"
+                app:trackThickness="4dp" />
         </LinearLayout>
 
         <TextView
@@ -112,12 +114,6 @@
             android:layout_toStartOf="@id/menu_view"
             android:text="@{IntervalKt.elapsedIntervalString(currentTime.value - profile.updatedAt, context)}"
             android:textAppearance="@style/TextAppearance.MaterialComponents.Tooltip" />
-
-        <View
-            android:layout_width="2dp"
-            android:layout_height="match_parent"
-            android:layout_toStartOf="@id/menu_view"
-            android:background="@color/color_clash_dark" />
 
         <FrameLayout
             android:id="@+id/menu_view"

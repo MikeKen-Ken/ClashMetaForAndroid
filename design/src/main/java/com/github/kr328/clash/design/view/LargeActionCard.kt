@@ -4,10 +4,8 @@ import android.content.Context
 import android.graphics.drawable.Drawable
 import android.util.AttributeSet
 import androidx.annotation.AttrRes
-import androidx.core.graphics.ColorUtils
 import com.github.kr328.clash.design.R
 import com.github.kr328.clash.design.databinding.ComponentLargeActionLabelBinding
-import com.github.kr328.clash.design.store.UiStore
 import com.github.kr328.clash.design.util.*
 import com.google.android.material.card.MaterialCardView
 
@@ -59,14 +57,25 @@ class LargeActionCard @JvmOverloads constructor(
             }
         }
 
+        val cardAttrs = context.theme.obtainStyledAttributes(
+            attributeSet,
+            com.google.android.material.R.styleable.MaterialCardView,
+            defStyleAttr,
+            0,
+        )
+        val hasExplicitStroke = try {
+            cardAttrs.hasValue(com.google.android.material.R.styleable.MaterialCardView_strokeWidth)
+        } finally {
+            cardAttrs.recycle()
+        }
+
         minimumHeight = context.getPixels(R.dimen.large_action_card_min_height)
         radius = context.getPixels(R.dimen.large_action_card_radius).toFloat()
-        elevation = context.getPixels(R.dimen.large_action_card_elevation).toFloat()
-        val surface = context.resolveThemedColor(com.google.android.material.R.attr.colorSurface)
-        val alpha = UiBackground.cardSurfaceAlpha(
-            context,
-            UiStore(context).cardSurfaceOpacityPercent,
-        )
-        setCardBackgroundColor(ColorUtils.setAlphaComponent(surface, alpha))
+        cardElevation = context.getPixels(R.dimen.large_action_card_elevation).toFloat()
+        if (!hasExplicitStroke) {
+            strokeWidth = resources.displayMetrics.density.toInt().coerceAtLeast(1)
+        }
+        strokeColor = context.resolveThemedColor(R.attr.colorCardStroke)
+        setCardBackgroundColor(context.resolveThemedColor(com.google.android.material.R.attr.colorSurface))
     }
 }

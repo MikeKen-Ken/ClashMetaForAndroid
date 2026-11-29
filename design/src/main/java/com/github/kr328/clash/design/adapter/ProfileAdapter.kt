@@ -6,8 +6,6 @@ import androidx.recyclerview.widget.RecyclerView
 import com.github.kr328.clash.design.databinding.AdapterProfileBinding
 import com.github.kr328.clash.design.model.ProfilePageState
 import com.github.kr328.clash.design.ui.ObservableCurrentTime
-import com.github.kr328.clash.design.util.LiquidGlass
-import com.github.kr328.clash.design.util.UiBackground
 import com.github.kr328.clash.design.util.layoutInflater
 import com.github.kr328.clash.service.model.Profile
 
@@ -33,12 +31,6 @@ class ProfileAdapter(
                 .inflate(context.layoutInflater, parent, false)
                 .also { binding ->
                     binding.currentTime = currentTime
-                    if (UiBackground.exists(context)) {
-                        LiquidGlass.attach(
-                            binding.rootView,
-                            8f * context.resources.displayMetrics.density,
-                        )
-                    }
                 }
         )
     }

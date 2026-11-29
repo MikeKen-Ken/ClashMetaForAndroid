@@ -5,10 +5,8 @@ import android.view.View
 import com.github.kr328.clash.design.databinding.DesignSettingsCommonBinding
 import com.github.kr328.clash.design.model.Behavior
 import com.github.kr328.clash.design.model.DarkMode
-import com.github.kr328.clash.design.model.WallpaperPlaybackMode
 import com.github.kr328.clash.design.preference.*
 import com.github.kr328.clash.design.store.UiStore
-import com.github.kr328.clash.design.util.UiBackground
 import com.github.kr328.clash.design.util.applyFrom
 import com.github.kr328.clash.design.util.bindAppBarElevation
 import com.github.kr328.clash.design.util.layoutInflater
@@ -25,10 +23,6 @@ class AppSettingsDesign(
 ) : Design<AppSettingsDesign.Request>(context) {
     enum class Request {
         ReCreateAllActivities,
-        PickBackground,
-        ClearBackground,
-        UploadWallpapers,
-        DownloadWallpapers,
         PushConnectivitySyncSettings,
     }
 
@@ -84,105 +78,6 @@ class AppSettingsDesign(
                 }
             }
 
-            val hasBackground = UiBackground.exists(context)
-            val playbackHolder = PlaybackHolder(context)
-            val intervalHolder = IntervalHolder(context)
-
-            clickable(
-                title = R.string.background_image,
-                icon = R.drawable.ic_baseline_image,
-            ) {
-                summary = if (hasBackground) {
-                    context.getString(R.string.background_image_set, UiBackground.count(context))
-                } else {
-                    context.getString(R.string.background_image_none)
-                }
-                clicked {
-                    requests.trySend(Request.PickBackground)
-                }
-            }
-
-            clickable(
-                title = R.string.background_image_clear,
-                icon = R.drawable.ic_baseline_hide,
-                summary = R.string.background_image_clear_summary,
-            ) {
-                view.visibility = if (hasBackground) View.VISIBLE else View.GONE
-                clicked {
-                    requests.trySend(Request.ClearBackground)
-                }
-            }
-
-            selectableList(
-                value = playbackHolder::mode,
-                values = WallpaperPlaybackMode.values(),
-                valuesText = arrayOf(
-                    R.string.background_playback_fixed,
-                    R.string.background_playback_random,
-                ),
-                icon = R.drawable.ic_baseline_replay,
-                title = R.string.background_playback,
-            ) {
-                view.visibility = if (hasBackground) View.VISIBLE else View.GONE
-                listener = OnChangedListener {
-                    UiBackground.scheduleRotation(context)
-                    requests.trySend(Request.ReCreateAllActivities)
-                }
-            }
-
-            selectableList(
-                value = intervalHolder::seconds,
-                values = UiBackground.intervalOptions,
-                valuesText = arrayOf(
-                    R.string.background_interval_30s,
-                    R.string.background_interval_1m,
-                    R.string.background_interval_5m,
-                    R.string.background_interval_15m,
-                    R.string.background_interval_1h,
-                ),
-                title = R.string.background_interval,
-            ) {
-                view.visibility = if (hasBackground) View.VISIBLE else View.GONE
-                listener = OnChangedListener {
-                    UiBackground.scheduleRotation(context)
-                }
-            }
-
-            selectableList(
-                value = uiStore::backgroundOverlayPercent,
-                values = UiBackground.overlayPercents,
-                valuesText = arrayOf(
-                    R.string.background_overlay_none,
-                    R.string.background_overlay_light,
-                    R.string.background_overlay_medium,
-                    R.string.background_overlay_strong,
-                ),
-                icon = R.drawable.ic_baseline_brightness_4,
-                title = R.string.background_overlay,
-            ) {
-                view.visibility = if (hasBackground) View.VISIBLE else View.GONE
-                listener = OnChangedListener {
-                    requests.trySend(Request.ReCreateAllActivities)
-                }
-            }
-
-            selectableList(
-                value = uiStore::cardSurfaceOpacityPercent,
-                values = UiBackground.cardOpacityPercents,
-                valuesText = arrayOf(
-                    R.string.card_surface_opacity_100,
-                    R.string.card_surface_opacity_85,
-                    R.string.card_surface_opacity_70,
-                    R.string.card_surface_opacity_50,
-                ),
-                title = R.string.card_surface_opacity,
-            ) {
-                view.visibility = if (hasBackground) View.VISIBLE else View.GONE
-                listener = OnChangedListener {
-                    requests.trySend(Request.ReCreateAllActivities)
-                }
-            }
-
             category(R.string.webdav_sync)
 
             val pushSyncSettings: () -> Unit = {
@@ -218,26 +113,6 @@ class AppSettingsDesign(
                 onCommit = pushSyncSettings,
             )
 
-            clickable(
-                title = R.string.webdav_upload_wallpapers,
-                icon = R.drawable.ic_baseline_publish,
-                summary = R.string.webdav_upload_wallpapers_summary,
-            ) {
-                clicked {
-                    requests.trySend(Request.UploadWallpapers)
-                }
-            }
-
-            clickable(
-                title = R.string.webdav_download_wallpapers,
-                icon = R.drawable.ic_baseline_cloud_download,
-                summary = R.string.webdav_download_wallpapers_summary,
-            ) {
-                clicked {
-                    requests.trySend(Request.DownloadWallpapers)
-                }
-            }
-
             category(R.string.service)
 
             switch(
@@ -251,22 +126,6 @@ class AppSettingsDesign(
         }
 
         binding.content.addView(screen.root)
-    }
-
-    private class PlaybackHolder(private val context: Context) {
-        var mode: WallpaperPlaybackMode
-            get() = UiBackground.playbackMode(context)
-            set(value) {
-                UiBackground.setPlaybackMode(context, value)
-            }
-    }
-
-    private class IntervalHolder(private val context: Context) {
-        var seconds: Int
-            get() = UiBackground.intervalSeconds(context)
-            set(value) {
-                UiBackground.setIntervalSeconds(context, value)
-            }
     }
 
     companion object {

@@ -9,9 +9,6 @@ import android.view.View
 import androidx.core.graphics.drawable.DrawableCompat
 import com.github.kr328.clash.common.compat.getDrawableCompat
 import com.github.kr328.clash.design.R
-import com.github.kr328.clash.design.util.LiquidGlass
-import com.github.kr328.clash.design.util.UiBackground
-import com.github.kr328.clash.design.util.WallpaperReadability
 import kotlin.math.max
 
 /**
@@ -90,19 +87,14 @@ class ProxyView(
         val paint = state.paint
 
         paint.reset()
-
-        val glass = UiBackground.exists(context) && !state.isSelected
+        paint.isAntiAlias = true
         paint.color = state.background
         paint.style = Paint.Style.FILL
 
         // draw background
         canvas.apply {
             if (state.config.proxyLine==1) {
-                if (glass) {
-                    LiquidGlass.draw(this@ProxyView, this)
-                } else {
-                    drawRect(0f, 0f, width, height, paint)
-                }
+                drawRect(0f, 0f, width, height, paint)
             } else {
                 val path = state.path
 
@@ -118,21 +110,17 @@ class ProxyView(
                     Path.Direction.CW,
                 )
 
-                if (glass) {
-                    clipPath(path)
-                    LiquidGlass.draw(this@ProxyView, this)
-                } else {
-                    paint.setShadowLayer(
-                        state.config.cardRadius,
-                        state.config.cardOffset,
-                        state.config.cardOffset,
-                        state.config.shadow
-                    )
+                drawPath(path, paint)
 
+                if (!state.isSelected) {
+                    paint.style = Paint.Style.STROKE
+                    paint.strokeWidth = resources.displayMetrics.density
+                    paint.color = state.config.cardStrokeColor
                     drawPath(path, paint)
-
-                    clipPath(path)
+                    paint.style = Paint.Style.FILL
                 }
+
+                clipPath(path)
             }
         }
 
@@ -225,7 +213,6 @@ class ProxyView(
 
         paint.textSize = state.config.textSize
         paint.isAntiAlias = true
-        WallpaperReadability.applyCanvasTextContrast(context, paint, state.controls)
 
         val upperRowY = state.config.layoutPadding +
                 (height - state.config.layoutPadding * 2) / 3f - textOffset
@@ -235,9 +222,13 @@ class ProxyView(
         val titleY = if (state.config.showDetail) upperRowY else middleY
         val hasEffective = effectiveText.isNotEmpty() && effectiveCount > 0
 
-        // draw delay (red "T" when timeout, otherwise normal color)
+        // draw delay (timeout uses high-contrast red/coral depending on selection)
         canvas.apply {
-            paint.color = if (state.delayTimeout) state.config.delayTimeoutColor else state.controls
+            paint.color = if (state.delayTimeout) {
+                if (state.isSelected) state.config.selectedDelayTimeoutColor else state.config.delayTimeoutColor
+            } else {
+                state.controls
+            }
             val x = width - state.config.layoutPadding - state.config.contentPadding - delayWidth
             drawText(state.delayText, 0, delayCount, x, if (hasEffective) upperRowY else middleY, paint)
         }

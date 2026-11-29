@@ -43,7 +43,7 @@
                 <RelativeLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:paddingEnd="@dimen/item_tailing_margin">
+                    android:paddingEnd="8dp">
 
                     <include
                         layout="@layout/common_activity_bar"
@@ -59,7 +59,7 @@
                         android:layout_height="wrap_content"
                         android:layout_alignParentEnd="true"
                         android:layout_centerVertical="true"
-                        android:layout_marginStart="@dimen/item_tailing_margin"
+                        android:layout_marginStart="6dp"
                         android:gravity="center_vertical"
                         android:orientation="horizontal">
 
@@ -67,79 +67,80 @@
                             android:id="@+id/url_test_layout"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:layout_marginStart="@dimen/item_tailing_margin">
+                            android:layout_marginStart="4dp">
 
                             <ImageView
                                 android:id="@+id/url_test_view"
-                                android:layout_width="@dimen/item_tailing_component_size"
-                                android:layout_height="@dimen/item_tailing_component_size"
+                                android:layout_width="36dp"
+                                android:layout_height="36dp"
                                 android:layout_gravity="center"
                                 android:background="?attr/selectableItemBackgroundBorderless"
                                 android:clickable="true"
                                 android:contentDescription="@string/delay_test"
                                 android:focusable="true"
                                 android:onClick="@{() -> self.requestUrlTesting()}"
-                                android:padding="@dimen/toolbar_image_action_padding"
+                                android:padding="6dp"
                                 android:src="@drawable/ic_baseline_flash_on" />
 
                             <ProgressBar
                                 android:id="@+id/url_test_progress_view"
-                                android:layout_width="@dimen/item_tailing_component_size"
-                                android:layout_height="@dimen/item_tailing_component_size"
+                                android:layout_width="36dp"
+                                android:layout_height="36dp"
+                                android:padding="6dp"
                                 android:visibility="gone" />
                         </FrameLayout>
 
                         <ImageView
                             android:id="@+id/hide_unavailable_view"
-                            android:layout_width="@dimen/item_tailing_component_size"
-                            android:layout_height="@dimen/item_tailing_component_size"
-                            android:layout_marginStart="@dimen/item_tailing_margin"
+                            android:layout_width="36dp"
+                            android:layout_height="36dp"
+                            android:layout_marginStart="4dp"
                             android:alpha="0.55"
                             android:background="?attr/selectableItemBackgroundBorderless"
                             android:clickable="true"
                             android:contentDescription="@string/hide_unavailable_proxies"
                             android:focusable="true"
                             android:onClick="@{() -> self.toggleHideUnavailable()}"
-                            android:padding="@dimen/toolbar_image_action_padding"
+                            android:padding="6dp"
                             android:src="@drawable/ic_baseline_filter_alt" />
 
                         <ImageView
                             android:id="@+id/flush_fake_ip_view"
-                            android:layout_width="@dimen/item_tailing_component_size"
-                            android:layout_height="@dimen/item_tailing_component_size"
-                            android:layout_marginStart="@dimen/item_tailing_margin"
+                            android:layout_width="36dp"
+                            android:layout_height="36dp"
+                            android:layout_marginStart="4dp"
                             android:background="?attr/selectableItemBackgroundBorderless"
                             android:clickable="true"
                             android:contentDescription="@string/flush_fake_ip"
                             android:focusable="true"
                             android:onClick="@{() -> self.requestFlushFakeIpCache()}"
-                            android:padding="@dimen/toolbar_image_action_padding"
+                            android:padding="6dp"
                             android:src="@drawable/ic_baseline_clear_all" />
 
                         <ImageView
                             android:id="@+id/show_detail_view"
-                            android:layout_width="@dimen/item_tailing_component_size"
-                            android:layout_height="@dimen/item_tailing_component_size"
-                            android:layout_marginStart="@dimen/item_tailing_margin"
+                            android:layout_width="36dp"
+                            android:layout_height="36dp"
+                            android:layout_marginStart="4dp"
                             android:background="?attr/selectableItemBackgroundBorderless"
                             android:clickable="true"
                             android:contentDescription="@string/hide_proxy_detail"
                             android:focusable="true"
                             android:onClick="@{() -> self.toggleShowDetail()}"
-                            android:padding="@dimen/toolbar_image_action_padding"
+                            android:padding="6dp"
                             android:src="@drawable/ic_baseline_visibility" />
 
                         <ImageView
                             android:id="@+id/clear_connectivity_stats_view"
-                            android:layout_width="@dimen/item_tailing_component_size"
-                            android:layout_height="@dimen/item_tailing_component_size"
-                            android:layout_marginStart="@dimen/item_tailing_margin"
+                            android:layout_width="36dp"
+                            android:layout_height="36dp"
+                            android:layout_marginStart="4dp"
                             android:background="?attr/selectableItemBackgroundBorderless"
                             android:clickable="true"
                             android:contentDescription="@string/connectivity_stats_title"
                             android:focusable="true"
                             android:onClick="@{() -> self.requestClearConnectivityStats()}"
-                            android:padding="@dimen/toolbar_image_action_padding"
+                            android:padding="6dp"
                             android:src="@drawable/ic_baseline_delete" />
                     </LinearLayout>
 
