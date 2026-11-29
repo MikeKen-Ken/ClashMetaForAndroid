@@ -132,6 +132,8 @@ jobs:
 
       - name: Pre-release Build
         if: success()
+        env:
+          CGO_LDFLAGS: "-Wl,-z,max-page-size=16384"
         run: ./gradlew --no-daemon --no-build-cache app:assembleAlphaRelease
 
       # 删除旧 Prerelease-alpha 的 release 与 tag；后续由 action-gh-release 在当前 commit 重建 tag
