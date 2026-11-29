@@ -51,33 +51,36 @@ class ProxyViewState(
     private var lastFrameTime = System.currentTimeMillis()
 
     fun update(snap: Boolean): Boolean {
+        val curProxy = proxy
+        val curParent = parent
+        val curLink = link
         val frameTime = System.currentTimeMillis()
         var invalidate = false
 
-        if (proxy.type.group) {
-            title = proxy.name
+        if (curProxy.type.group) {
+            title = curProxy.name
 
-            if (link == null) {
-                subtitle = proxy.type.name
+            if (curLink == null) {
+                subtitle = curProxy.type.name
             } else {
-                if (linkNow !== link.now) {
-                    linkNow = link.now
+                if (linkNow !== curLink.now) {
+                    linkNow = curLink.now
 
                     subtitle = "%s(%s)".format(
-                        proxy.type.name,
-                        link.now.ifEmpty { "*" }
+                        curProxy.type.name,
+                        curLink.now.ifEmpty { "*" }
                     )
                 }
             }
         } else {
-            title = proxy.title
-            subtitle = proxy.subtitle
+            title = curProxy.title
+            subtitle = curProxy.subtitle
         }
 
-        if (delay != proxy.delay) {
-            delay = proxy.delay
-            if (isUsableProxyDelay(proxy.delay)) {
-                delayText = proxy.delay.toString()
+        if (delay != curProxy.delay) {
+            delay = curProxy.delay
+            if (isUsableProxyDelay(curProxy.delay)) {
+                delayText = curProxy.delay.toString()
                 delayTimeout = false
             } else {
                 delayText = "T"
@@ -85,26 +88,26 @@ class ProxyViewState(
             }
 
             // 嵌套组与内置出站没有可探测的延迟：不显示"超时"，避免把可用的分组或 DIRECT 画成 T
-            if (proxy.isAlwaysAvailable() && !isUsableProxyDelay(proxy.delay)) {
+            if (curProxy.isAlwaysAvailable() && !isUsableProxyDelay(curProxy.delay)) {
                 delayText = ""
                 delayTimeout = false
             }
         }
 
-        if (effectiveDelay != proxy.effectiveDelay) {
-            effectiveDelay = proxy.effectiveDelay
-            effectiveDelayText = if (proxy.effectiveDelay >= 0) {
-                proxy.effectiveDelay.toString()
+        if (effectiveDelay != curProxy.effectiveDelay) {
+            effectiveDelay = curProxy.effectiveDelay
+            effectiveDelayText = if (curProxy.effectiveDelay >= 0) {
+                curProxy.effectiveDelay.toString()
             } else {
                 ""
             }
         }
 
-        if (parentNow !== parent.now || parentNowIsManual != parent.nowIsManual) {
-            parentNow = parent.now
-            parentNowIsManual = parent.nowIsManual
+        if (parentNow !== curParent.now || parentNowIsManual != curParent.nowIsManual) {
+            parentNow = curParent.now
+            parentNowIsManual = curParent.nowIsManual
             // 始终高亮 core 的「当前节点」；仅当该节点为手动选择时显示手动标志
-            selected = proxy.name == parent.now
+            selected = curProxy.name == curParent.now
         }
 
         controls = if (selected) config.selectedControl else config.unselectedControl
