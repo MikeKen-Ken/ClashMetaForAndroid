@@ -1,7 +1,7 @@
 package main
 
 /*
-#cgo LDFLAGS: -llog -Wl,-z,max-page-size=16384
+#cgo LDFLAGS: -llog
 
 #include "bridge.h"
 */
