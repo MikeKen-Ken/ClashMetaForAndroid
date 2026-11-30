@@ -89,6 +89,7 @@
                         android:layout_weight="1" />
 
                     <ImageView
+                        android:id="@+id/running_config_view"
                         android:layout_width="44dp"
                         android:layout_height="44dp"
                         android:layout_marginStart="4dp"
@@ -101,6 +102,7 @@
                         android:src="@drawable/ic_baseline_assignment" />
 
                     <ImageView
+                        android:id="@+id/check_update_view"
                         android:layout_width="44dp"
                         android:layout_height="44dp"
                         android:layout_marginStart="4dp"
@@ -114,6 +116,7 @@
                 </LinearLayout>
 
                 <com.github.kr328.clash.design.view.LargeActionCard
+                    android:id="@+id/status_card"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginVertical="@dimen/main_card_margin_vertical"
@@ -275,6 +278,14 @@
                             app:icon="@drawable/ic_baseline_sync"
                             app:text="@string/providers" />
 
+                        <View
+                            android:layout_width="match_parent"
+                            android:layout_height="1dp"
+                            android:layout_marginStart="56dp"
+                            android:layout_marginEnd="16dp"
+                            android:background="?attr/colorCardStroke"
+                            android:visibility="@{clashRunning &amp;&amp; hasProviders ? View.VISIBLE : View.GONE}" />
+
                         <com.github.kr328.clash.design.view.LargeActionLabel
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
@@ -282,12 +293,26 @@
                             app:icon="@drawable/ic_outline_article"
                             app:text="@string/logs" />
 
+                        <View
+                            android:layout_width="match_parent"
+                            android:layout_height="1dp"
+                            android:layout_marginStart="56dp"
+                            android:layout_marginEnd="16dp"
+                            android:background="?attr/colorCardStroke" />
+
                         <com.github.kr328.clash.design.view.LargeActionLabel
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
                             android:onClick="@{() -> self.request(Request.OpenNetworkHealth)}"
                             app:icon="@drawable/ic_baseline_dns"
                             app:text="@string/network_health" />
+
+                        <View
+                            android:layout_width="match_parent"
+                            android:layout_height="1dp"
+                            android:layout_marginStart="56dp"
+                            android:layout_marginEnd="16dp"
+                            android:background="?attr/colorCardStroke" />
 
                         <com.github.kr328.clash.design.view.LargeActionLabel
                             android:layout_width="match_parent"
@@ -330,6 +355,13 @@
                             android:onClick="@{() -> self.request(Request.OpenNetwork)}"
                             app:icon="@drawable/ic_baseline_tune"
                             app:text="@string/network" />
+
+                        <View
+                            android:layout_width="match_parent"
+                            android:layout_height="1dp"
+                            android:layout_marginStart="56dp"
+                            android:layout_marginEnd="16dp"
+                            android:background="?attr/colorCardStroke" />
 
                         <com.github.kr328.clash.design.view.LargeActionLabel
                             android:layout_width="match_parent"

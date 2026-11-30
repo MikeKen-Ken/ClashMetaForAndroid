@@ -19,45 +19,56 @@
         <import type="com.github.kr328.clash.design.util.IntervalKt" />
     </data>
 
-    <RelativeLayout
-        android:elevation="0dp"
+    <com.google.android.material.card.MaterialCardView
         android:id="@+id/root_view"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginVertical="5dp"
         android:layout_marginHorizontal="@dimen/item_header_margin"
-        android:background="@drawable/bg_b"
         android:clickable="true"
         android:focusable="true"
+        android:foreground="?attr/selectableItemBackground"
         android:minHeight="@dimen/item_min_height"
         android:nextFocusRight="@id/menu_view"
-        android:onClick="@{clicked}">
+        android:onClick="@{clicked}"
+        app:cardBackgroundColor="?attr/colorSurface"
+        app:cardCornerRadius="@dimen/large_action_card_radius"
+        app:cardElevation="0dp"
+        app:strokeColor="?attr/colorCardStroke"
+        app:strokeWidth="1dp">
 
-        <RadioButton
-            android:id="@+id/icon_view"
-            android:layout_width="@dimen/item_header_component_size"
-            android:layout_height="@dimen/item_header_component_size"
-            android:layout_centerVertical="true"
-            android:layout_marginHorizontal="@dimen/item_header_margin"
-            android:checked="@{profile.active}"
-            android:clickable="false"
-            android:focusable="false"
-            android:gravity="center" />
-
-        <LinearLayout
-            android:layout_width="wrap_content"
+        <RelativeLayout
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_centerVertical="true"
-            android:layout_toStartOf="@id/elapsed_view"
-            android:layout_toEndOf="@id/icon_view"
-            android:orientation="vertical"
-            android:paddingVertical="@dimen/item_padding_vertical">
+            android:minHeight="@dimen/item_min_height">
 
-            <TextView
+            <RadioButton
+                android:id="@+id/icon_view"
+                android:layout_width="@dimen/item_header_component_size"
+                android:layout_height="@dimen/item_header_component_size"
+                android:layout_centerVertical="true"
+                android:layout_marginHorizontal="@dimen/item_header_margin"
+                android:checked="@{profile.active}"
+                android:clickable="false"
+                android:focusable="false"
+                android:gravity="center" />
+
+            <LinearLayout
+                android:id="@+id/content_column"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="@{profile.name}"
-                android:textAppearance="@style/TextAppearance.MaterialComponents.Body1" />
+                android:layout_centerVertical="true"
+                android:layout_toStartOf="@id/elapsed_view"
+                android:layout_toEndOf="@id/icon_view"
+                android:orientation="vertical"
+                android:paddingVertical="@dimen/item_padding_vertical">
+
+                <TextView
+                    android:id="@+id/title_view"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="@{profile.name}"
+                    android:textAppearance="@style/TextAppearance.MaterialComponents.Body1" />
 
             <TextView
                 android:layout_width="wrap_content"
@@ -105,6 +116,17 @@
                 app:trackThickness="4dp" />
         </LinearLayout>
 
+        <View
+            android:id="@+id/active_indicator"
+            android:layout_width="3dp"
+            android:layout_height="0dp"
+            android:layout_alignTop="@id/content_column"
+            android:layout_alignBottom="@id/content_column"
+            android:layout_alignParentStart="true"
+            android:layout_marginVertical="8dp"
+            android:background="?attr/colorPrimary"
+            android:visibility="@{profile.active ? View.VISIBLE : View.GONE}" />
+
         <TextView
             android:id="@+id/elapsed_view"
             android:layout_width="wrap_content"
@@ -133,5 +155,6 @@
                 android:layout_margin="@dimen/item_tailing_margin"
                 android:background="@drawable/ic_baseline_more_vert" />
         </FrameLayout>
-    </RelativeLayout>
+        </RelativeLayout>
+    </com.google.android.material.card.MaterialCardView>
 </layout>

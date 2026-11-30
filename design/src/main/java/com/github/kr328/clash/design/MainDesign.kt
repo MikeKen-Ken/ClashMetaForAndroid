@@ -3,6 +3,7 @@ package com.github.kr328.clash.design
 import android.content.Context
 import android.view.View
 import androidx.appcompat.app.AlertDialog
+import androidx.appcompat.widget.TooltipCompat
 import com.github.kr328.clash.core.model.TunnelState
 import com.github.kr328.clash.core.util.trafficTotal
 import com.github.kr328.clash.design.databinding.DesignAboutBinding
@@ -45,6 +46,8 @@ class MainDesign(context: Context) : Design<MainDesign.Request>(context) {
     suspend fun setClashRunning(running: Boolean) {
         withContext(Dispatchers.Main) {
             binding.clashRunning = running
+            val strokePx = context.resources.displayMetrics.density.toInt().coerceAtLeast(1)
+            binding.statusCard.strokeWidth = if (running) 0 else strokePx
         }
     }
 
@@ -96,6 +99,15 @@ class MainDesign(context: Context) : Design<MainDesign.Request>(context) {
 
         binding.colorClashStarted = context.resolveThemedColor(com.google.android.material.R.attr.colorPrimary)
         binding.colorClashStopped = context.resolveThemedColor(R.attr.colorClashStopped)
+
+        TooltipCompat.setTooltipText(
+            binding.runningConfigView,
+            context.getString(R.string.view_running_config),
+        )
+        TooltipCompat.setTooltipText(
+            binding.checkUpdateView,
+            context.getString(R.string.check_app_update),
+        )
     }
 
     fun request(request: Request) {

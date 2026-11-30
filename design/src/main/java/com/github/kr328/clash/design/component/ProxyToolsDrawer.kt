@@ -55,14 +55,14 @@ class ProxyToolsDrawer(
         val context = button.context
         val dialog = AppBottomSheetDialog(context)
         val binding = DialogProxyToolsBinding.inflate(context.layoutInflater)
-        bind(binding)
+        bind(binding, dialog)
         dialog.setOnDismissListener { modeGroup = null }
         dialog.setContentView(binding.root)
         dialog.show()
         dialog.behavior.isDraggable = false
     }
 
-    private fun bind(binding: DialogProxyToolsBinding) {
+    private fun bind(binding: DialogProxyToolsBinding, dialog: AppBottomSheetDialog) {
         checkMode(binding.modeToggleGroup, mode)
         when (uiStore.proxyDelayTestTimeoutMs) {
             250 -> binding.timeoutToggleGroup.check(R.id.timeout_250_btn)
@@ -132,6 +132,14 @@ class ProxyToolsDrawer(
             uiStore.proxyDelayTestConcurrency = concurrency
             onRequest(ProxyDesign.Request.PatchConcurrency(concurrency))
         }
+        binding.connectivityStatsBtn.setOnClickListener {
+            dialog.dismiss()
+            onRequest(ProxyDesign.Request.ClearConnectivityStats)
+        }
+        binding.flushFakeIpBtn.setOnClickListener {
+            dialog.dismiss()
+            onRequest(ProxyDesign.Request.FlushFakeIpCache)
+        }
     }
 
     private fun addAutoDelayRow(parent: LinearLayout) {
@@ -158,7 +166,8 @@ class ProxyToolsDrawer(
         }
         row.addView(label)
         row.addView(toggle)
-        parent.addView(row)
+        val insertIndex = (parent.childCount - 2).coerceAtLeast(0)
+        parent.addView(row, insertIndex)
     }
 
     private fun checkMode(group: MaterialButtonToggleGroup, mode: TunnelState.Mode?) {

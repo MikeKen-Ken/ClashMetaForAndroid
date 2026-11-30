@@ -3,7 +3,10 @@ package com.github.kr328.clash.design
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.text.Editable
+import android.text.TextWatcher
 import android.view.View
+import androidx.appcompat.widget.TooltipCompat
 import androidx.core.content.getSystemService
 import com.github.kr328.clash.core.model.Connection
 import com.github.kr328.clash.core.model.ConnectionsSnapshot
@@ -114,6 +117,7 @@ class ConnectionsDesign(
     private val closedEntries = mutableListOf<ClosedEntry>()
     private var closedPersistJob: Job? = null
     private var tabMode: TabMode = TabMode.Active
+    private var searchQuery: String = ""
     var mergeByDomain: Boolean = false
         set(value) {
             if (field == value) return
@@ -195,13 +199,44 @@ class ConnectionsDesign(
 
     private suspend fun refreshDisplayItems() {
         withContext(Dispatchers.Main) {
-            val items = when (tabMode) {
+            val rawItems = when (tabMode) {
                 TabMode.Active -> buildActiveDisplayItems()
                 TabMode.Closed -> buildClosedDisplayItems()
                 TabMode.Devices -> buildDeviceDisplayItems()
             }
+            val q = searchQuery
+            val items = if (q.isEmpty()) {
+                rawItems
+            } else {
+                rawItems.filter { matchesSearchQuery(it, q) }
+            }
             adapter.patchDataSet(adapter::displayItems, items, detectMove = true) { it.connection.id }
+            if (items.isEmpty()) {
+                binding.emptyView.setText(
+                    when {
+                        q.isNotEmpty() -> R.string.connections_empty_search
+                        tabMode == TabMode.Active -> R.string.connections_empty_active
+                        tabMode == TabMode.Closed -> R.string.connections_empty_closed
+                        else -> R.string.connections_empty_devices
+                    }
+                )
+                binding.emptyView.visibility = View.VISIBLE
+            } else {
+                binding.emptyView.visibility = View.GONE
+            }
         }
+    }
+
+    private fun matchesSearchQuery(item: ConnectionDisplayItem, query: String): Boolean {
+        val conn = item.connection
+        val meta = conn.metadata
+        return (meta?.host?.contains(query, ignoreCase = true) == true) ||
+            (meta?.process?.contains(query, ignoreCase = true) == true) ||
+            (meta?.sourceIP?.contains(query, ignoreCase = true) == true) ||
+            conn.chains.contains(query, ignoreCase = true) ||
+            conn.rule.contains(query, ignoreCase = true) ||
+            conn.rulePayload.contains(query, ignoreCase = true) ||
+            item.startTimeDisplayText.contains(query, ignoreCase = true)
     }
 
     private fun buildActiveDisplayItems(): List<ConnectionDisplayItem> =
@@ -372,7 +407,15 @@ class ConnectionsDesign(
     }
 
     fun onCloseAllConnectionsClick() {
-        requests.trySend(Request.CloseAllConnections)
+        if (activeCount <= 0) return
+        MaterialAlertDialogBuilder(context)
+            .setTitle(R.string.connections_close_all)
+            .setMessage(R.string.connections_close_all_confirm)
+            .setPositiveButton(R.string.connections_close_all) { _, _ ->
+                requests.trySend(Request.CloseAllConnections)
+            }
+            .setNegativeButton(R.string.cancel, null)
+            .show()
     }
 
     fun onCloseConnectionsExcludingDirectClick() {
@@ -510,37 +553,63 @@ class ConnectionsDesign(
         binding.activityBarLayout.applyFrom(context)
         binding.recyclerList.applyLinearAdapter(context, adapter)
         binding.sortOrderView.setOnClickListener { toggleSortOrder() }
+        TooltipCompat.setTooltipText(
+            binding.temporaryRulesView,
+            context.getString(R.string.temporary_rules),
+        )
+        TooltipCompat.setTooltipText(
+            binding.sortOrderView,
+            context.getString(R.string.connections_sort_order),
+        )
+        binding.searchInput.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = Unit
+            override fun afterTextChanged(s: Editable?) {
+                val trimmed = s?.toString()?.trim().orEmpty()
+                binding.searchClearView.visibility =
+                    if (s.isNullOrEmpty()) View.GONE else View.VISIBLE
+                if (searchQuery != trimmed) {
+                    searchQuery = trimmed
+                    launch { refreshDisplayItems() }
+                }
+            }
+        })
+        binding.searchClearView.setOnClickListener {
+            binding.searchInput.setText("")
+        }
         updateTabAndToolbarVisibility()
-        setupClosedLimitSpinner()
+        updateRetentionButtonText()
         binding.mergeByDomainButton?.text = context.getString(
             if (mergeByDomain) R.string.connections_cancel_merge else R.string.connections_merge_by_domain
         )
     }
 
-    private fun setupClosedLimitSpinner() {
-        val spinner = binding.retentionSpinner ?: return
-        val labels = closedLimitOptions.map { n ->
-            context.getString(when (n) {
-                1000 -> R.string.connections_limit_1000
-                5000 -> R.string.connections_limit_5000
-                10000 -> R.string.connections_limit_10000
-                20000 -> R.string.connections_limit_20000
-                else -> R.string.connections_limit_5000
-            })
-        }
-        val adapter = android.widget.ArrayAdapter(context, android.R.layout.simple_spinner_item, labels).apply {
-            setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
-        }
-        spinner.adapter = adapter
+    fun onRetentionButtonClick() {
+        val labels = closedLimitOptions.map { retentionLabel(it) }.toTypedArray()
         val currentIndex = closedLimitOptions.indexOf(closedLimit).coerceAtLeast(0)
-        spinner.setSelection(currentIndex)
-        spinner.onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
-            override fun onItemSelected(parent: android.widget.AdapterView<*>?, view: View?, position: Int, id: Long) {
-                closedLimit = closedLimitOptions.getOrNull(position) ?: return
+        MaterialAlertDialogBuilder(context)
+            .setSingleChoiceItems(labels, currentIndex) { dialog, which ->
+                closedLimit = closedLimitOptions.getOrNull(which) ?: closedLimit
+                updateRetentionButtonText()
+                dialog.dismiss()
             }
-            override fun onNothingSelected(parent: android.widget.AdapterView<*>?) {}
-        }
+            .setNegativeButton(R.string.cancel, null)
+            .show()
     }
+
+    private fun updateRetentionButtonText() {
+        binding.retentionButton.text = retentionLabel(closedLimit)
+    }
+
+    private fun retentionLabel(limit: Int): String = context.getString(
+        when (limit) {
+            1000 -> R.string.connections_limit_1000
+            5000 -> R.string.connections_limit_5000
+            10000 -> R.string.connections_limit_10000
+            20000 -> R.string.connections_limit_20000
+            else -> R.string.connections_limit_5000
+        }
+    )
 
     private fun toggleSortOrder() {
         sortNewestFirst = !sortNewestFirst

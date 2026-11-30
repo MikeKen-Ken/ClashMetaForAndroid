@@ -22,6 +22,9 @@
         <item name="colorControlDisabled">@color/color_light_control_disabled</item>
         <item name="colorCardStroke">@color/color_card_stroke_light</item>
         <item name="colorDelayTimeout">@color/color_delay_timeout_light</item>
+        <item name="colorDelayFast">@color/color_delay_fast_light</item>
+        <item name="colorDelayMedium">@color/color_delay_medium_light</item>
+        <item name="colorDelaySlow">@color/color_delay_slow_light</item>
 
         <item name="colorPrimaryDark">?attr/colorPrimary</item>
         <item name="colorSecondary">?attr/colorPrimary</item>
@@ -43,9 +46,14 @@
         <item name="colorPrimary">@color/color_clash_dark</item>
         <item name="colorOnPrimary">@android:color/white</item>
         <item name="colorSurface">@color/color_dark_surface</item>
+        <item name="colorOnSurface">#F1F5F9</item>
+        <item name="colorControlNormal">#F1F5F9</item>
         <item name="colorControlDisabled">@color/color_dark_control_disabled</item>
         <item name="colorCardStroke">@color/color_card_stroke_dark</item>
         <item name="colorDelayTimeout">@color/color_delay_timeout_dark</item>
+        <item name="colorDelayFast">@color/color_delay_fast_dark</item>
+        <item name="colorDelayMedium">@color/color_delay_medium_dark</item>
+        <item name="colorDelaySlow">@color/color_delay_slow_dark</item>
         <item name="android:windowBackground">@color/color_dark_background</item>
 
         <item name="colorPrimaryDark">?attr/colorPrimary</item>
@@ -81,6 +89,9 @@
         <item name="colorControlDisabled">@color/color_light_control_disabled</item>
         <item name="colorCardStroke">@color/color_card_stroke_light</item>
         <item name="colorDelayTimeout">@color/color_delay_timeout_light</item>
+        <item name="colorDelayFast">@color/color_delay_fast_light</item>
+        <item name="colorDelayMedium">@color/color_delay_medium_light</item>
+        <item name="colorDelaySlow">@color/color_delay_slow_light</item>
 
         <item name="colorPrimaryDark">?attr/colorPrimary</item>
         <item name="colorSecondary">?attr/colorPrimary</item>
@@ -100,9 +111,14 @@
         <item name="colorPrimary">@color/color_clash_dark</item>
         <item name="colorOnPrimary">@android:color/white</item>
         <item name="colorSurface">@color/color_dark_surface</item>
+        <item name="colorOnSurface">#F1F5F9</item>
+        <item name="colorControlNormal">#F1F5F9</item>
         <item name="colorControlDisabled">@color/color_dark_control_disabled</item>
         <item name="colorCardStroke">@color/color_card_stroke_dark</item>
         <item name="colorDelayTimeout">@color/color_delay_timeout_dark</item>
+        <item name="colorDelayFast">@color/color_delay_fast_dark</item>
+        <item name="colorDelayMedium">@color/color_delay_medium_dark</item>
+        <item name="colorDelaySlow">@color/color_delay_slow_dark</item>
 
         <item name="colorPrimaryDark">?attr/colorPrimary</item>
         <item name="colorSecondary">?attr/colorPrimary</item>
@@ -138,6 +154,9 @@
         <item name="colorControlDisabled">@color/color_light_control_disabled</item>
         <item name="colorCardStroke">@color/color_card_stroke_light</item>
         <item name="colorDelayTimeout">@color/color_delay_timeout_light</item>
+        <item name="colorDelayFast">@color/color_delay_fast_light</item>
+        <item name="colorDelayMedium">@color/color_delay_medium_light</item>
+        <item name="colorDelaySlow">@color/color_delay_slow_light</item>
 
         <item name="colorPrimaryDark">?attr/colorPrimary</item>
         <item name="colorSecondary">?attr/colorPrimary</item>
@@ -163,6 +182,9 @@
         <item name="colorControlDisabled">@color/color_dark_control_disabled</item>
         <item name="colorCardStroke">@color/color_card_stroke_dark</item>
         <item name="colorDelayTimeout">@color/color_delay_timeout_dark</item>
+        <item name="colorDelayFast">@color/color_delay_fast_dark</item>
+        <item name="colorDelayMedium">@color/color_delay_medium_dark</item>
+        <item name="colorDelaySlow">@color/color_delay_slow_dark</item>
 
         <item name="colorPrimaryDark">?attr/colorPrimary</item>
         <item name="colorSecondary">?attr/colorPrimary</item>

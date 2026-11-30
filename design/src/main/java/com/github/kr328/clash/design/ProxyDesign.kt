@@ -1,8 +1,13 @@
 package com.github.kr328.clash.design
 
 import android.content.Context
+import android.text.Editable
+import android.text.TextWatcher
 import android.view.View
+import android.view.inputmethod.InputMethodManager
 import android.widget.Toast
+import androidx.appcompat.widget.TooltipCompat
+import androidx.core.content.getSystemService
 import androidx.recyclerview.widget.RecyclerView
 import androidx.viewpager2.widget.ViewPager2
 import com.github.kr328.clash.core.model.Proxy
@@ -139,16 +144,45 @@ class ProxyDesign(
 
         binding.activityBarLayout.applyFrom(context)
         val headerBg = context.resolveThemedColor(android.R.attr.windowBackground)
+        binding.searchBarLayout.setBackgroundColor(headerBg)
         binding.controlsBarLayout.setBackgroundColor(headerBg)
         binding.tabLayoutView.setBackgroundColor(headerBg)
         binding.elevationView.setBackgroundColor(headerBg)
+
+        TooltipCompat.setTooltipText(binding.urlTestView, context.getString(R.string.delay_test))
+        TooltipCompat.setTooltipText(binding.searchView, context.getString(R.string.search))
+        TooltipCompat.setTooltipText(
+            binding.hideUnavailableView,
+            context.getString(R.string.hide_unavailable_proxies),
+        )
+        TooltipCompat.setTooltipText(
+            binding.showDetailView,
+            context.getString(R.string.hide_proxy_detail),
+        )
+
+        binding.searchInput.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = Unit
+            override fun afterTextChanged(s: Editable?) {
+                val query = s?.toString().orEmpty()
+                binding.searchClearView.visibility = if (query.isEmpty()) View.GONE else View.VISIBLE
+                if (groupNames.isNotEmpty()) {
+                    adapter.setSearchQuery(query)
+                }
+            }
+        })
+        binding.searchClearView.setOnClickListener {
+            binding.searchInput.setText("")
+        }
 
         if (groupNames.isEmpty()) {
             binding.emptyView.visibility = View.VISIBLE
             binding.scrollToCurrentFab.visibility = View.GONE
             binding.urlTestView.visibility = View.GONE
+            binding.searchView.visibility = View.GONE
             binding.hideUnavailableView.visibility = View.GONE
             binding.showDetailView.visibility = View.GONE
+            binding.searchBarLayout.visibility = View.GONE
             binding.controlsBarLayout.visibility = View.GONE
             binding.tabLayoutView.visibility = View.GONE
             binding.elevationView.visibility = View.GONE
@@ -220,6 +254,26 @@ class ProxyDesign(
 
     fun requestClearConnectivityStats() {
         requests.trySend(Request.ClearConnectivityStats)
+    }
+
+    fun toggleSearch() {
+        val visible = binding.searchBarLayout.visibility == View.VISIBLE
+        if (visible) {
+            binding.searchBarLayout.visibility = View.GONE
+            binding.searchView.alpha = 0.72f
+            binding.searchInput.setText("")
+            binding.searchInput.clearFocus()
+            context.getSystemService<InputMethodManager>()
+                ?.hideSoftInputFromWindow(binding.searchInput.windowToken, 0)
+        } else {
+            binding.searchBarLayout.visibility = View.VISIBLE
+            binding.searchView.alpha = 1f
+            binding.searchInput.requestFocus()
+            binding.searchInput.post {
+                context.getSystemService<InputMethodManager>()
+                    ?.showSoftInput(binding.searchInput, InputMethodManager.SHOW_IMPLICIT)
+            }
+        }
     }
 
     fun toggleShowDetail() {
