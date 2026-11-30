@@ -111,6 +111,7 @@ internal object ConnectivitySyncStatus {
                 stored.phase == ConnectivityMergeSnapshot.Phase.Running -> stored.copy(
                     phase = ConnectivityMergeSnapshot.Phase.Failed,
                     progress = 100,
+                    finishedAt = stored.finishedAt.takeIf { it > 0L } ?: System.currentTimeMillis(),
                     error = "Interrupted",
                 )
                 else -> stored

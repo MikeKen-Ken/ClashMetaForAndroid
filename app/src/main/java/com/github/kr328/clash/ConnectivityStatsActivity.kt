@@ -18,6 +18,7 @@ import com.github.kr328.clash.remote.StatusClient
 import com.github.kr328.clash.service.connectivitysync.ConnectivityStatsSync
 import com.github.kr328.clash.util.withClash
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -60,6 +61,7 @@ class ConnectivityStatsActivity : BaseActivity<ConnectivityStatsDesign>() {
             }
         }
 
+        var syncJob: Job? = null
         try {
         while (isActive) {
             select<Unit> {
@@ -77,43 +79,69 @@ class ConnectivityStatsActivity : BaseActivity<ConnectivityStatsDesign>() {
                     if (status.phase != ConnectivityMergeStatus.Phase.Running) {
                         design.setLastMergeAt(ConnectivitySyncSnapshots.lastSyncAt(this@ConnectivityStatsActivity))
                         design.replaceRows(loadRows())
+                        if (status.phase == ConnectivityMergeStatus.Phase.Success ||
+                            status.phase == ConnectivityMergeStatus.Phase.Partial
+                        ) {
+                            setResult(RESULT_OK)
+                        }
                     }
                 }
                 design.requests.onReceive { request ->
                     when (request) {
                         is ConnectivityStatsDesign.Request.ClearOne -> {
-                            withClash {
-                                resetConnectivityStatistics(request.name)
+                            if (syncJob?.isActive == true) return@onReceive
+                            try {
+                                withClash {
+                                    resetConnectivityStatistics(request.name)
+                                }
+                                design.replaceRows(loadRows())
+                                design.showNativeToast(getString(R.string.connectivity_stats_clear_one, request.name))
+                                setResult(RESULT_OK)
+                            } catch (error: Throwable) {
+                                if (error is CancellationException) throw error
+                                design.showNativeToast(error.message ?: error.javaClass.simpleName)
                             }
-                            design.replaceRows(loadRows())
-                            design.showNativeToast(getString(R.string.connectivity_stats_clear_one, request.name))
-                            setResult(RESULT_OK)
                         }
                         ConnectivityStatsDesign.Request.ClearAll -> {
+                            if (syncJob?.isActive == true) return@onReceive
                             AlertDialog.Builder(this@ConnectivityStatsActivity)
                                 .setMessage(R.string.connectivity_stats_clear_all_message)
                                 .setPositiveButton(R.string.connectivity_stats_clear) { _, _ ->
                                     launch {
-                                        withClash { clearAllConnectivityStatistics() }
-                                        design.replaceRows(loadRows())
-                                        design.showNativeToast(getString(R.string.connectivity_stats_cleared_all))
-                                        setResult(RESULT_OK)
+                                        try {
+                                            withClash { clearAllConnectivityStatistics() }
+                                            design.replaceRows(loadRows())
+                                            design.showNativeToast(getString(R.string.connectivity_stats_cleared_all))
+                                            setResult(RESULT_OK)
+                                        } catch (error: Throwable) {
+                                            if (error is CancellationException) throw error
+                                            design.showNativeToast(error.message ?: error.javaClass.simpleName)
+                                        }
                                     }
                                 }
                                 .setNegativeButton(R.string.cancel, null)
                                 .show()
                         }
                         ConnectivityStatsDesign.Request.Sync -> {
-                            mergeConnectivityStatistics(design)
+                            if (syncJob?.isActive == true) return@onReceive
+                            syncJob = launch {
+                                design.setSyncing(true)
+                                try {
+                                    mergeConnectivityStatistics(design)
+                                } finally {
+                                    design.setSyncing(false)
+                                }
+                            }
                         }
                         ConnectivityStatsDesign.Request.ChooseSyncInterval -> {
-                            chooseSyncInterval()
+                            chooseSyncInterval(design)
                         }
                     }
                 }
             }
         }
         } finally {
+            syncJob?.cancel()
             unregisterReceiver(statusReceiver)
             statusEvents.close()
         }
@@ -126,6 +154,7 @@ class ConnectivityStatsActivity : BaseActivity<ConnectivityStatsDesign>() {
             stored.copy(
                 phase = ConnectivityMergeStatus.Phase.Failed,
                 progress = 100,
+                finishedAt = stored.finishedAt.takeIf { it > 0L } ?: System.currentTimeMillis(),
                 error = stored.error ?: "Interrupted",
             )
         } else {
@@ -188,7 +217,7 @@ class ConnectivityStatsActivity : BaseActivity<ConnectivityStatsDesign>() {
         val lastSyncAt: Long = 0,
     )
 
-    private fun chooseSyncInterval() {
+    private fun chooseSyncInterval(design: ConnectivityStatsDesign) {
         val values = ConnectivityStatsSync.intervalOptions
         val labels = arrayOf(
             getString(R.string.connectivity_stats_interval_1h),
@@ -202,10 +231,11 @@ class ConnectivityStatsActivity : BaseActivity<ConnectivityStatsDesign>() {
         AlertDialog.Builder(this)
             .setTitle(R.string.connectivity_stats_sync_interval_title)
             .setSingleChoiceItems(labels, selected) { dialog, index ->
-                uiStore.connectivitySyncIntervalHours = values[index]
+                val hours = values[index]
+                uiStore.connectivitySyncIntervalHours = hours
                 ConnectivitySyncSettingsMirror.push(this)
+                design.setSyncIntervalHours(hours)
                 dialog.dismiss()
-                recreate()
             }
             .setNegativeButton(R.string.cancel, null)
             .show()

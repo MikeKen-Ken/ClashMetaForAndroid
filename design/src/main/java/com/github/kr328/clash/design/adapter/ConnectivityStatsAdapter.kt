@@ -8,6 +8,7 @@ import com.github.kr328.clash.design.databinding.AdapterConnectivityStatsBinding
 import com.github.kr328.clash.design.model.ConnectivityScoreRow
 import com.github.kr328.clash.design.util.layoutInflater
 import com.github.kr328.clash.design.util.patchDataSet
+import kotlin.math.roundToInt
 
 class ConnectivityStatsAdapter(
     private val context: Context,
@@ -49,7 +50,7 @@ class ConnectivityStatsAdapter(
             val success = formatCount(row.weightedSuccess)
             val failure = formatCount(row.weightedFailure)
             val delay = if (row.effectiveAvgDelayMs.isFinite()) {
-                "${row.effectiveAvgDelayMs.toInt()}ms"
+                "${row.effectiveAvgDelayMs.roundToInt()}ms"
             } else {
                 "—"
             }

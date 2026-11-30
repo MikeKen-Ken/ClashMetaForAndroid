@@ -21,6 +21,7 @@ class RuntimeYamlAutoDownloadPolicyTest {
         assertFalse(RuntimeYamlAutoDownloadPolicy.isDue(1, 1_000, 1_000 + hour - 1))
         assertTrue(RuntimeYamlAutoDownloadPolicy.isDue(1, 1_000, 1_000 + hour))
         assertFalse(RuntimeYamlAutoDownloadPolicy.isDue(6, 10_000, 9_000))
+        assertTrue(RuntimeYamlAutoDownloadPolicy.isDue(6, 1_000_000, 1_000_000 - 10L * 60L * 1000L))
     }
 
     @Test fun identicalTextSkipsAndAMissingSlotApplies() {

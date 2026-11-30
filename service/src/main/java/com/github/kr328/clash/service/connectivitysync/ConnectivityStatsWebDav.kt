@@ -10,17 +10,11 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import org.xmlpull.v1.XmlPullParser
 import java.io.ByteArrayOutputStream
 import java.io.StringReader
-import java.net.URLDecoder
 import java.util.concurrent.TimeUnit
 
 internal class ConnectivityStatsWebDav(private val settings: ConnectivitySyncSettings) {
-    private val http = OkHttpClient.Builder()
-        .connectTimeout(20, TimeUnit.SECONDS)
-        .readTimeout(60, TimeUnit.SECONDS)
-        .writeTimeout(60, TimeUnit.SECONDS)
-        .followRedirects(false)
-        .followSslRedirects(false)
-        .build()
+    private val http: OkHttpClient
+        get() = sharedHttp
 
     fun isConfigured(): Boolean = settings.url.isNotBlank() &&
         settings.username.isNotBlank() && settings.password.isNotBlank()
@@ -62,7 +56,6 @@ internal class ConnectivityStatsWebDav(private val settings: ConnectivitySyncSet
             if (parser.eventType == XmlPullParser.START_TAG && parser.name.equals("href", true)) {
                 val href = parser.nextText()
                 val name = Uri.parse(href).lastPathSegment
-                    ?.let { URLDecoder.decode(it, Charsets.UTF_8.name()) }
                 val ref = name?.let(::parseSnapshotFilename)
                 if (ref != null) {
                     refs += ref
@@ -132,6 +125,15 @@ internal class ConnectivityStatsWebDav(private val settings: ConnectivitySyncSet
         private const val MAX_SNAPSHOT_BYTES = 2 * 1024 * 1024
         private val JSON_MEDIA_TYPE = "application/json".toMediaType()
         private val XML_MEDIA_TYPE = "application/xml".toMediaType()
+        private val sharedHttp: OkHttpClient by lazy {
+            OkHttpClient.Builder()
+                .connectTimeout(20, TimeUnit.SECONDS)
+                .readTimeout(60, TimeUnit.SECONDS)
+                .writeTimeout(60, TimeUnit.SECONDS)
+                .followRedirects(false)
+                .followSslRedirects(false)
+                .build()
+        }
 
         fun isValidDeviceId(value: String): Boolean = value.length in 1..64 &&
             value.all { it in 'a'..'z' || it in 'A'..'Z' || it in '0'..'9' || it == '-' || it == '_' }

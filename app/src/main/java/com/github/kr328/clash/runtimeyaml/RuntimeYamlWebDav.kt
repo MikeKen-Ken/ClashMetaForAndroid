@@ -111,7 +111,9 @@ internal object RuntimeYamlWebDav {
             .header("Authorization", authorization(store))
             .method("MKCOL", ByteArray(0).toRequestBody(null))
             .build()
-        http.newCall(request).execute().use { }
+        http.newCall(request).execute().use { response ->
+            check(response.code in setOf(200, 201, 301, 405)) { "HTTP ${response.code}" }
+        }
     }
 
     private fun isNotFound(error: Throwable): Boolean {

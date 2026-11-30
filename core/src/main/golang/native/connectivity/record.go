@@ -7,7 +7,11 @@ import "time"
 // checks. Canceled/skipped tests are not observations. The v2 shared counters
 // stay additive, so every device's samples still contribute to the same score.
 func RecordDelayTestResult(proxyName string, delay int, timeoutMs int) {
-	if proxyName == "" || proxyName == "DIRECT" || proxyName == "REJECT" || delay == -2 || delay == -1 {
+	switch proxyName {
+	case "", "DIRECT", "REJECT", "REJECT-DROP", "PASS", "COMPATIBLE":
+		return
+	}
+	if delay == -2 || delay == -1 {
 		return
 	}
 	if timeoutMs <= 0 {
