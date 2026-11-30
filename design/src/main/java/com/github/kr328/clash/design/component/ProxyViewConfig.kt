@@ -24,6 +24,21 @@ class ProxyViewConfig(val context: Context, var proxyLine: Int) {
         context,
         R.color.color_delay_timeout_selected,
     )
+    val delayFastColor = context.resolveThemedColor(R.attr.colorDelayFast)
+    val selectedDelayFastColor = ContextCompat.getColor(
+        context,
+        R.color.color_delay_fast_selected,
+    )
+    val delayMediumColor = context.resolveThemedColor(R.attr.colorDelayMedium)
+    val selectedDelayMediumColor = ContextCompat.getColor(
+        context,
+        R.color.color_delay_medium_selected,
+    )
+    val delaySlowColor = context.resolveThemedColor(R.attr.colorDelaySlow)
+    val selectedDelaySlowColor = ContextCompat.getColor(
+        context,
+        R.color.color_delay_slow_selected,
+    )
     val cardStrokeColor = context.resolveThemedColor(R.attr.colorCardStroke)
     val unselectedBackground: Int
         get() = if (proxyLine == 1) Color.TRANSPARENT else colorSurface

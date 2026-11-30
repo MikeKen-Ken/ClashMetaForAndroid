@@ -222,15 +222,23 @@ class ProxyView(
         val titleY = if (state.config.showDetail) upperRowY else middleY
         val hasEffective = effectiveText.isNotEmpty() && effectiveCount > 0
 
-        // draw delay (timeout uses high-contrast red/coral depending on selection)
+        // draw delay (4-tier semantic color depending on tier and selection)
         canvas.apply {
-            paint.color = if (state.delayTimeout) {
-                if (state.isSelected) state.config.selectedDelayTimeoutColor else state.config.delayTimeoutColor
-            } else {
-                state.controls
+            paint.color = when (state.delayTier) {
+                ProxyViewState.DelayTier.Fast ->
+                    if (state.isSelected) state.config.selectedDelayFastColor else state.config.delayFastColor
+                ProxyViewState.DelayTier.Medium ->
+                    if (state.isSelected) state.config.selectedDelayMediumColor else state.config.delayMediumColor
+                ProxyViewState.DelayTier.Slow ->
+                    if (state.isSelected) state.config.selectedDelaySlowColor else state.config.delaySlowColor
+                ProxyViewState.DelayTier.Timeout ->
+                    if (state.isSelected) state.config.selectedDelayTimeoutColor else state.config.delayTimeoutColor
+                ProxyViewState.DelayTier.None -> state.controls
             }
+            paint.isFakeBoldText = state.delayTier != ProxyViewState.DelayTier.None
             val x = width - state.config.layoutPadding - state.config.contentPadding - delayWidth
             drawText(state.delayText, 0, delayCount, x, if (hasEffective) upperRowY else middleY, paint)
+            paint.isFakeBoldText = false
         }
         if (hasEffective) {
             paint.textSize = effectiveSize

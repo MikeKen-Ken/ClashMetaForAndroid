@@ -71,5 +71,6 @@ class LargeActionLabel @JvmOverloads constructor(
                 recycle()
             }
         }
+        binding.chevronView.visibility = View.VISIBLE
     }
 }

@@ -3,6 +3,7 @@ package com.github.kr328.clash.design.adapter
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import android.view.HapticFeedbackConstants
 import android.view.ViewGroup
 import androidx.recyclerview.widget.RecyclerView
 import com.github.kr328.clash.design.component.ProxyRegion
@@ -38,6 +39,7 @@ class ProxyAdapter(
     private var allStates: List<ProxyViewState> = emptyList()
     private var hideUnavailable: Boolean = false
     private var regionFilter: String = ""
+    private var searchQuery: String = ""
     private var delayTimeoutMs: Int = 5000
 
     /** Stores the group timeout without redrawing. Call before [updateStates]. */
@@ -50,6 +52,11 @@ class ProxyAdapter(
     /** Stores the filter without redrawing. Call before [updateStates]. */
     fun bindRegionFilter(flag: String) {
         regionFilter = flag
+    }
+
+    /** Stores the node search query without redrawing. Call before [updateStates]. */
+    fun bindSearchQuery(query: String) {
+        searchQuery = query.trim()
     }
 
     fun snapshotStatesByName(): Map<String, ProxyViewState> {
@@ -80,6 +87,14 @@ class ProxyAdapter(
         updateVisibleStates()
     }
 
+    fun setSearchQuery(query: String) {
+        val trimmed = query.trim()
+        if (searchQuery == trimmed) return
+
+        searchQuery = trimmed
+        updateVisibleStates()
+    }
+
     private fun updateVisibleStates() {
         var visibleStates = allStates
         if (regionFilter.isNotEmpty()) {
@@ -87,6 +102,13 @@ class ProxyAdapter(
             visibleStates = visibleStates.filter {
                 it.proxy.isAlwaysAvailable() ||
                     ProxyRegion.resolve(it.proxy.name) == regionFilter
+            }
+        }
+        if (searchQuery.isNotEmpty()) {
+            visibleStates = visibleStates.filter {
+                it.proxy.name.contains(searchQuery, ignoreCase = true) ||
+                    it.proxy.title.contains(searchQuery, ignoreCase = true) ||
+                    it.proxy.subtitle.contains(searchQuery, ignoreCase = true)
             }
         }
         if (hideUnavailable) {
@@ -123,6 +145,7 @@ class ProxyAdapter(
             setOnTouchListener(null)
             setOnClickListener {
                 if (!isSelector) return@setOnClickListener
+                performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
                 // Read the pin at click time. The row is often drawn as pinned
                 // before the list rebinds, and the old listener would select again.
                 dispatchTap(current.isManualSelection, current.proxy.name)

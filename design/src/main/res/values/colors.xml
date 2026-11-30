@@ -18,4 +18,13 @@
     <color name="color_delay_timeout_light">#DC2626</color>
     <color name="color_delay_timeout_dark">#F87171</color>
     <color name="color_delay_timeout_selected">#FCA5A5</color>
+    <color name="color_delay_fast_light">#15803D</color>
+    <color name="color_delay_fast_dark">#4ADE80</color>
+    <color name="color_delay_fast_selected">#BBF7D0</color>
+    <color name="color_delay_medium_light">#B45309</color>
+    <color name="color_delay_medium_dark">#FBBF24</color>
+    <color name="color_delay_medium_selected">#FDE68A</color>
+    <color name="color_delay_slow_light">#C2410C</color>
+    <color name="color_delay_slow_dark">#FB923C</color>
+    <color name="color_delay_slow_selected">#FED7AA</color>
 </resources>

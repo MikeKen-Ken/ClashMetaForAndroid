@@ -7,6 +7,9 @@
     <attr name="colorLogo" format="color" />
     <attr name="colorCardStroke" format="color" />
     <attr name="colorDelayTimeout" format="color" />
+    <attr name="colorDelayFast" format="color" />
+    <attr name="colorDelayMedium" format="color" />
+    <attr name="colorDelaySlow" format="color" />
 
     <attr name="enabled" format="boolean" />
     <attr name="text" format="string" />

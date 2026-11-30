@@ -31,6 +31,7 @@ class ProxyPageAdapter(
 
     private val groupLoaded = BooleanArray(adapters.size)
     private var regionFilter: String = ""
+    private var searchQuery: String = ""
 
     suspend fun updateAdapter(
         position: Int,
@@ -61,6 +62,7 @@ class ProxyPageAdapter(
             adapters[position].apply {
                 this.selectable = selectable
                 bindRegionFilter(regionFilter)
+                bindSearchQuery(searchQuery)
                 bindDelayTimeout(delayTimeoutMs)
                 updateStates(states)
             }
@@ -72,6 +74,11 @@ class ProxyPageAdapter(
     fun setRegionFilter(flag: String) {
         regionFilter = flag
         adapters.forEach { it.setRegionFilter(flag) }
+    }
+
+    fun setSearchQuery(query: String) {
+        searchQuery = query.trim()
+        adapters.forEach { it.setSearchQuery(searchQuery) }
     }
 
     fun availableRegions(): List<ProxyRegion.Option> {

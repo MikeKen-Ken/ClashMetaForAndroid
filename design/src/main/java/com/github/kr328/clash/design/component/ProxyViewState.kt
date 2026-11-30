@@ -15,6 +15,14 @@ class ProxyViewState(
     private var parent: ProxyState,
     private var link: ProxyState?
 ) {
+    enum class DelayTier {
+        None,
+        Fast,
+        Medium,
+        Slow,
+        Timeout,
+    }
+
     fun updateSource(proxy: Proxy, parent: ProxyState, link: ProxyState?) {
         this.proxy = proxy
         this.parent = parent
@@ -32,6 +40,7 @@ class ProxyViewState(
     var delayText: String = ""
     var effectiveDelayText: String = ""
     var delayTimeout: Boolean = false
+    var delayTier: DelayTier = DelayTier.None
     var background: Int = config.unselectedBackground
     var controls: Int = config.unselectedControl
     val isSelected: Boolean get() = selected
@@ -82,15 +91,22 @@ class ProxyViewState(
             if (isUsableProxyDelay(curProxy.delay)) {
                 delayText = curProxy.delay.toString()
                 delayTimeout = false
+                delayTier = when {
+                    curProxy.delay < 150 -> DelayTier.Fast
+                    curProxy.delay < 350 -> DelayTier.Medium
+                    else -> DelayTier.Slow
+                }
             } else {
                 delayText = "T"
                 delayTimeout = true
+                delayTier = DelayTier.Timeout
             }
 
             // 嵌套组与内置出站没有可探测的延迟：不显示"超时"，避免把可用的分组或 DIRECT 画成 T
             if (curProxy.isAlwaysAvailable() && !isUsableProxyDelay(curProxy.delay)) {
                 delayText = ""
                 delayTimeout = false
+                delayTier = DelayTier.None
             }
         }
 
