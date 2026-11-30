@@ -18,7 +18,11 @@ internal object ConnectivityStatsMerge {
             add(Calendar.DAY_OF_YEAR, -(RETENTION_DAYS - 1))
         }
         val cutoff = dayFormat.format(cutoffCalendar.time)
-        val today = dayFormat.format(now)
+        val maxDayCalendar = Calendar.getInstance().apply {
+            time = now
+            add(Calendar.DAY_OF_YEAR, 1)
+        }
+        val maxDay = dayFormat.format(maxDayCalendar.time)
         return data.mapNotNull { (name, entry) ->
             val days = entry.days.mapNotNull { (day, counts) ->
                 val sanitized = DayCounts(
@@ -26,7 +30,7 @@ internal object ConnectivityStatsMerge {
                     f = counts.f.coerceIn(0, MAX_SAFE_COUNT),
                     ds = counts.ds.coerceIn(0, MAX_SAFE_COUNT),
                 )
-                if (parseDay(day, dayFormat) && day >= cutoff && day <= today &&
+                if (parseDay(day, dayFormat) && day >= cutoff && day <= maxDay &&
                     (sanitized.s > 0 || sanitized.f > 0 || sanitized.ds > 0)
                 ) {
                     day to sanitized

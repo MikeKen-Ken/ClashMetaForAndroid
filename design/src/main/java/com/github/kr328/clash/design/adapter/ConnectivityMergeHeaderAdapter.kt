@@ -63,12 +63,17 @@ class ConnectivityMergeHeaderAdapter(
                     status.skipped.size,
                 )
             }
-            Phase.Failed -> if (finished) {
-                lines += context.getString(
-                    R.string.connectivity_stats_merge_failed,
-                    formatTime(status.finishedAt),
-                    status.error.orEmpty(),
-                )
+            Phase.Failed -> {
+                val err = status.error.orEmpty()
+                lines += if (finished) {
+                    context.getString(
+                        R.string.connectivity_stats_merge_failed,
+                        formatTime(status.finishedAt),
+                        err,
+                    )
+                } else {
+                    err.ifBlank { "Interrupted" }
+                }
             }
             Phase.Idle -> Unit
         }

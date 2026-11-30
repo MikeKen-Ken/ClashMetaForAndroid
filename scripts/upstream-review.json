@@ -22,8 +22,8 @@
     "afterReview": "把对应组件的 reviewedThrough 更新为当时的上游 tip SHA；把摘入/跳过的提交追加进 ported 或 skipped。"
   },
   "lastReview": {
-    "date": "2026-11-04",
-    "method": "Core window bc76c139..69c16319 screened. Eight small patches are in the mihomo working tree and are not committed. Android window 3cc102aa..1a4f9492 screened, with no app source merge. Desktop window d72ffcde..f076d4cd screened. Null editor entries and the auto-backup watch publish were applied. Prerelease-Alpha not published."
+    "date": "2026-11-30",
+    "method": "Incremental review completed: Android 1a4f9492..6e635124 (ported #864), Mihomo 69c16319..5807ee08 (ported 14 commits + 4 Go patch bumps), Desktop f076d4cd..e04fae62 (ported 2 fixes). Also fixed local clock-rollback lockups and bumped Android serialization/room."
   },
   "components": {
     "android": {
@@ -32,8 +32,8 @@
       "upstreamUrl": "git@github.com:MetaCubeX/ClashMetaForAndroid.git",
       "upstreamRef": "main",
       "localHeadAtReview": "e930d5590b029e9c55663c22a2ee1ad62039d799",
-      "reviewedThrough": "1a4f949213fcbb7f0c9e2a4a21138642d84b8f22",
-      "reviewedThroughSubject": "Bump version to 2.11.36 (211036)",
+      "reviewedThrough": "6e635124cc72f8c102b7e76d849c384deba28b3f",
+      "reviewedThroughSubject": "Fix VPN hotspot routing with private-network bypass enabled. (#864)",
       "note": "本仓 main 与 MetaCubeX main 历史分叉较大。增量窗口以 upstream/main 的 SHA 为准，不要用本仓 HEAD..upstream/main 当全量历史。",
       "ported": [
         {
@@ -42,6 +42,13 @@
           "how": "Partial adaptation: align both wrapper modules with selected fork core dependencies, preserving fork gitlink; no wholesale upstream core update.",
           "date": "2026-09-13",
           "status": "Applied in working tree; Android arm64 dependency graph resolved, APK not built"
+        },
+        {
+          "sha": "6e635124cc72f8c102b7e76d849c384deba28b3f",
+          "subject": "Fix VPN hotspot routing with private-network bypass enabled. (#864)",
+          "how": "Added <item>0.0.0.0/32</item> to bypass_private_route in service/src/main/res/values/arrays.xml.",
+          "date": "2026-11-30",
+          "status": "Applied in working tree"
         }
       ],
       "skipped": [
@@ -108,6 +115,18 @@
           "subject": "Bump version to 2.11.36 (211036)",
           "reason": "Upstream version bump. Local version was not moved.",
           "reviewDate": "2026-11-04"
+        },
+        {
+          "sha": "f454fa8c569ea2a2396f2fe453ac8263832001d8",
+          "subject": "Update Dependencies (#856)",
+          "reason": "Wholesale upstream dependency/gitlink jump pulls sing-tun v0.4.29 and utls alpha; local fork selectively bumped only safe Go patch modules.",
+          "reviewDate": "2026-11-30"
+        },
+        {
+          "sha": "215e017ae88ac2a1edf24fdb520512c1423c89f4",
+          "subject": "Bump version to 2.11.37 (211037)",
+          "reason": "Upstream version bump. Local versionName stays 2.11.22.",
+          "reviewDate": "2026-11-30"
         }
       ],
       "pending": [
@@ -119,11 +138,11 @@
         }
       ],
       "lastIncrementalReview": {
-        "date": "2026-11-04",
-        "from": "3cc102aab3f251ef460a3b6e2835b6c1eb581e73",
-        "to": "1a4f949213fcbb7f0c9e2a4a21138642d84b8f22",
-        "commitCount": 2,
-        "scope": "Both subjects screened. No app source merge. The tls v0.1.9 bump inside the dependency commit was applied separately in the fork modules."
+        "date": "2026-11-30",
+        "from": "1a4f949213fcbb7f0c9e2a4a21138642d84b8f22",
+        "to": "6e635124cc72f8c102b7e76d849c384deba28b3f",
+        "commitCount": 3,
+        "scope": "Screened 3 upstream commits. Ported #864 hotspot routing fix; upgraded serialization to 1.7.3 and room to 2.6.1."
       },
       "additionalBranchReview": {
         "date": "2026-09-13",
@@ -142,8 +161,8 @@
       "upstreamRef": "Alpha",
       "localHeadAtReview": "7453aa964222078fdc621cd9dbd26ae74cbfde23",
       "mergeBaseWithUpstreamAtReview": "f99d4e1be6bef9479fd5f13213ad17edcd0cd3e4",
-      "reviewedThrough": "69c16319b12d10ec1ed05eefca3a482357f5ffbb",
-      "reviewedThroughSubject": "fix: keep bytes that arrive with the HTTP proxy's CONNECT response (#3382)",
+      "reviewedThrough": "5807ee08fd27a35b73eb38957953fd83ed75abcd",
+      "reviewedThroughSubject": "fix: forget in-flight dns lookups on ResetConnection (#3533)",
       "note": "2026-10-13 的小补丁已提交到自有 mihomo Alpha 8ebcb536 并推送。尚未发布 Prerelease-Alpha。2026-11-04 窗口 bc76c139..69c16319 已改在工作区，尚未提交。",
       "ported": [
         {
@@ -381,6 +400,132 @@
           "date": "2026-11-04",
           "how": "Clean apply. The CONNECT response and any bytes after it share one bufio.Reader, and the returned conn reads that buffer first.",
           "status": "Applied in mihomo working tree on 7453aa96. Not committed. Prerelease-Alpha not published."
+        },
+        {
+          "sha": "ac652970fe33a3dc11a910089f6cab6370b1398e",
+          "subject": "fix: nil pconn deref when ctx is canceled during h2 ClientConn setup",
+          "how": "Bumped github.com/metacubex/http to v0.1.8.",
+          "date": "2026-11-30",
+          "status": "Applied in mihomo go.mod & wrappers"
+        },
+        {
+          "sha": "de439c88125b2b255be022fbb695876a50a9320f",
+          "subject": "fix: drain cached data before reading upstream",
+          "how": "Bumped github.com/metacubex/sing to v0.5.9.",
+          "date": "2026-11-30",
+          "status": "Applied in mihomo go.mod & wrappers"
+        },
+        {
+          "sha": "8fa048d3762ea19cf11d8b35313325e6cad3ee71",
+          "subject": "fix: half-close in sing-mux",
+          "how": "Bumped github.com/metacubex/sing-mux to v0.3.12.",
+          "date": "2026-11-30",
+          "status": "Applied in mihomo go.mod & wrappers"
+        },
+        {
+          "sha": "d5f57a5e290eafd77a2b28d8db36e3bd70071398",
+          "subject": "fix: missing NeedHandshake for shadowsocks none",
+          "how": "Bumped github.com/metacubex/sing-shadowsocks to v0.2.14 and sing-shadowsocks2 to v0.2.8.",
+          "date": "2026-11-30",
+          "status": "Applied in mihomo go.mod & wrappers"
+        },
+        {
+          "sha": "e9b9a1a87fe06b648188edd10a75d629a710cb14",
+          "subject": "fix: convert httpupgrade share links to ws with v2ray-http-upgrade (#3415)",
+          "date": "2026-11-30",
+          "how": "Clean apply in common/convert/.",
+          "status": "Applied in working tree; go build & tests verified"
+        },
+        {
+          "sha": "c3bdf7798af43ea721fd920362894c4b48f463c8",
+          "subject": "fix: skip empty age secret key in DecryptBytes (#3450)",
+          "date": "2026-11-30",
+          "how": "Clean apply in component/age/age.go.",
+          "status": "Applied in working tree; go build & tests verified"
+        },
+        {
+          "sha": "12b81d465a54f89919aae4bb832a4e89fd304e34",
+          "subject": "fix: use correct format verb for subscription-userinfo parse errors (#3455)",
+          "date": "2026-11-30",
+          "how": "Adapted format verb %e -> %s in adapter/provider/subscription_info.go.",
+          "status": "Applied in working tree; go build & tests verified"
+        },
+        {
+          "sha": "184857ce21a3e4ef48c6829265c00aedfd87792b",
+          "subject": "fix: ss none packet write",
+          "date": "2026-11-30",
+          "how": "Bumped github.com/metacubex/sing-shadowsocks to v0.2.14.",
+          "status": "Applied in working tree; go build & tests verified"
+        },
+        {
+          "sha": "0976eb6ac161fb664cdc5b55807ec8587840d381",
+          "subject": "fix: PROCESS-NAME/PROCESS-PATH rules miss when any process exits during the /proc search on Linux",
+          "date": "2026-11-30",
+          "how": "Clean apply in component/process/process_linux.go.",
+          "status": "Applied in working tree; go build & tests verified"
+        },
+        {
+          "sha": "2be2f0890978695637a61745ecb08b110d5e7719",
+          "subject": "fix: skip expired entries when picking reusable connections for xhttp (#3479)",
+          "date": "2026-11-30",
+          "how": "Clean apply in transport/xhttp/reuse.go.",
+          "status": "Applied in working tree; go build & tests verified"
+        },
+        {
+          "sha": "100ff73ae769c15562d6e174e88bf0da401ec4e2",
+          "subject": "fix: correct msftncsi hostname typo in default fake-ip-filter (#3481)",
+          "date": "2026-11-30",
+          "how": "Clean apply in config/config.go.",
+          "status": "Applied in working tree; go build & tests verified"
+        },
+        {
+          "sha": "fc3bd70369129c2f28d9c8a248c1969d06f8983c",
+          "subject": "fix: always convert domain to lowercase for rule matching",
+          "date": "2026-11-30",
+          "how": "Adapted lowercase normalization across rules/common and rules/provider.",
+          "status": "Applied in working tree; go build & tests verified"
+        },
+        {
+          "sha": "dd74780d4e1cea475b450715268d7c38d28dd014",
+          "subject": "fix: close the outbound when smux options are invalid (#3517)",
+          "date": "2026-11-30",
+          "how": "Clean apply in adapter/parser.go.",
+          "status": "Applied in working tree; go build & tests verified"
+        },
+        {
+          "sha": "53f61d42915be657600ef6b81611d0012e816ffe",
+          "subject": "fix: avoid xhttp init panic when the system clock is wrong (#3521)",
+          "date": "2026-11-30",
+          "how": "Clean apply in transport/xhttp/browser.go.",
+          "status": "Applied in working tree; go build & tests verified"
+        },
+        {
+          "sha": "87e08489b701e919730594b0fa5300d2a9d1dc84",
+          "subject": "fix: pass valid rAddrPort in Tailscale SystemPacketListener (#3535)",
+          "date": "2026-11-30",
+          "how": "Clean apply in adapter/outbound/tailscale.go.",
+          "status": "Applied in working tree; go build & tests verified"
+        },
+        {
+          "sha": "ba0cfd094e1574c48113fb5c79a613fafe788014",
+          "subject": "fix: reset hysteria defragger when FragCount does not match (#3537)",
+          "date": "2026-11-30",
+          "how": "Clean apply in transport/hysteria/core/frag.go.",
+          "status": "Applied in working tree; go build & tests verified"
+        },
+        {
+          "sha": "4ffa6eea4bcb49a4d9a08898bbded0dab703ee3b",
+          "subject": "fix: validate websocket upgrade and Hijacker before writing 101 (#3538)",
+          "date": "2026-11-30",
+          "how": "Clean apply in websocket listeners.",
+          "status": "Applied in working tree; go build & tests verified"
+        },
+        {
+          "sha": "5807ee08fd27a35b73eb38957953fd83ed75abcd",
+          "subject": "fix: forget in-flight dns lookups on ResetConnection (#3533)",
+          "date": "2026-11-30",
+          "how": "Adapted to dns/resolver.go: added post-reset r.group.Reset().",
+          "status": "Applied in working tree; go build & tests verified"
         }
       ],
       "skipped": [
@@ -588,21 +733,9 @@
           "reviewDate": "2026-10-13"
         },
         {
-          "sha": "8fa048d3762ea19cf11d8b35313325e6cad3ee71",
-          "subject": "fix: half-close in sing-mux",
-          "reason": "Fix is sing-mux v0.3.12. Local module is v0.3.9, so this is a multi-version dependency jump.",
-          "reviewDate": "2026-10-13"
-        },
-        {
           "sha": "409ee57ef26eb44021993ffa97c84209d3da3a7f",
           "subject": "fix: populate HWCap from auxv on linux",
           "reason": "Bumps metacubex/cpu and metacubex/utls. Local utls is v1.8.4; upstream moves to v1.8.8.",
-          "reviewDate": "2026-10-13"
-        },
-        {
-          "sha": "ac652970fe33a3dc11a910089f6cab6370b1398e",
-          "subject": "fix: nil pconn deref when ctx is canceled during h2 ClientConn setup",
-          "reason": "Fix is metacubex/http v0.1.8. Local module is v0.1.6, so the crash fix is not a one-line source patch.",
           "reviewDate": "2026-10-13"
         },
         {
@@ -636,12 +769,6 @@
           "reviewDate": "2026-11-04"
         },
         {
-          "sha": "de439c88125b2b255be022fbb695876a50a9320f",
-          "subject": "fix: drain cached data before reading upstream",
-          "reason": "The fix is inside metacubex/sing v0.5.9. Local sing is v0.5.7, so this is a two-version dependency jump, not a source patch.",
-          "reviewDate": "2026-11-04"
-        },
-        {
           "sha": "5b79f3c367b964ca951936f13298fd147317060f",
           "subject": "fix: tfo-go not working on go1.26.9+ and go1.27.2+",
           "reason": "The fix is a tfo-go bump from 2026-06-23 to 2026-10-26. Local tfo-go is 2025-11-30. Installed Go is 1.27.0, and the regression starts at go1.27.2, so the jump was not taken.",
@@ -664,6 +791,108 @@
           "subject": "feat: support `dns-mode` for tun (#3288)",
           "reason": "New TUN dns-mode feature, plus module bumps. Not a small fix.",
           "reviewDate": "2026-11-04"
+        },
+        {
+          "sha": "f1f640b12f2151727b39651fc1036cb85101634c",
+          "subject": "feat: add Snell version 6 support (outbound + inbound) (#3410)",
+          "reason": "New protocol/config feature; deferred from small security/crash-fix scope.",
+          "reviewDate": "2026-11-30"
+        },
+        {
+          "sha": "9002a4fed399bc77277ceccf9633db1f4a509af7",
+          "subject": "fix: easytier drain unused host packets to prevent data-plane stalls (#3400)",
+          "reason": "EasyTier outbound is not present in local mihomo fork.",
+          "reviewDate": "2026-11-30"
+        },
+        {
+          "sha": "2d1a22e311af5587e8e40cf345975b9881beb0b1",
+          "subject": "feat: support multiple users for shadowsocks listener (#3383)",
+          "reason": "New protocol/config feature; deferred from small security/crash-fix scope.",
+          "reviewDate": "2026-11-30"
+        },
+        {
+          "sha": "94666818132614e982c2b53b6729a9ec0b13ef28",
+          "subject": "chore: code cleanup",
+          "reason": "Maintenance, feature, or cleanup outside small bug/crash/security fix scope.",
+          "reviewDate": "2026-11-30"
+        },
+        {
+          "sha": "478af2a57c48bdb8e85f6ed93b2c3735e90ceabd",
+          "subject": "fix: auto route rules for tun",
+          "reason": "Lives in sing-tun v0.4.29 bump tied to skipped mips stack refactor; local tree stays on v0.4.20.",
+          "reviewDate": "2026-11-30"
+        },
+        {
+          "sha": "f7ec2b9a4b29f6d2b1faa7d349ff91b3ead7341f",
+          "subject": "chore: update utls to go1.26-based",
+          "reason": "Pre-release utls v1.9.0-alpha.1 bump skipped; keeping stable v1.8.4.",
+          "reviewDate": "2026-11-30"
+        },
+        {
+          "sha": "0455d0d28c4526937380505153e65a843d8612e8",
+          "subject": "chore: bump embedded easytier-go core to keep guest memory off the Go heap (#3454)",
+          "reason": "Embedded EasyTier bump skipped; EasyTier outbound was not ported locally.",
+          "reviewDate": "2026-11-30"
+        },
+        {
+          "sha": "d569d9eba72eed81f4803781b97ffa12ab08076d",
+          "subject": "feat: support optional userkey for Snell v6 outbound (#3460)",
+          "reason": "New protocol/config feature; deferred from small security/crash-fix scope.",
+          "reviewDate": "2026-11-30"
+        },
+        {
+          "sha": "4c57a4a6001822b8d73ed3b165a51628fb6b89d2",
+          "subject": "chore: remove unnecessary forwarding code",
+          "reason": "Maintenance, feature, or cleanup outside small bug/crash/security fix scope.",
+          "reviewDate": "2026-11-30"
+        },
+        {
+          "sha": "a9e5c456e3cb93df4593b73abe2de9d6539fc50b",
+          "subject": "chore: adjust randomization weights",
+          "reason": "Maintenance, feature, or cleanup outside small bug/crash/security fix scope.",
+          "reviewDate": "2026-11-30"
+        },
+        {
+          "sha": "7e73a9448bc398beb25bc19e488624ac17151c71",
+          "subject": "fix: ShadowTLS v2 not work with X25519MLKEM768",
+          "reason": "Local mihomo fork does not include transport/shadowtls v2 files.",
+          "reviewDate": "2026-11-30"
+        },
+        {
+          "sha": "3c0d10a503f7b2fde3fe167d4d91dd05725d5268",
+          "subject": "chore: adjust internal function",
+          "reason": "Maintenance, feature, or cleanup outside small bug/crash/security fix scope.",
+          "reviewDate": "2026-11-30"
+        },
+        {
+          "sha": "7907040f2777ae0fa721165c0ceed7ab16927d29",
+          "subject": "chore: ignored invalid dns-mode for tun",
+          "reason": "Maintenance, feature, or cleanup outside small bug/crash/security fix scope.",
+          "reviewDate": "2026-11-30"
+        },
+        {
+          "sha": "024152115cdc13f0921c05bc2dd6dd1b9ac496ae",
+          "subject": "feat: allow disable redir-host mapping in fake-ip mode (#3496)",
+          "reason": "New protocol/config feature; deferred from small security/crash-fix scope.",
+          "reviewDate": "2026-11-30"
+        },
+        {
+          "sha": "e13f0f187e0cea409b9cfc5a2373d6c87a57082c",
+          "subject": "chore: update mieru version (#3514)",
+          "reason": "Multi-version mieru dependency bump deferred; local tree keeps v3.33.0.",
+          "reviewDate": "2026-11-30"
+        },
+        {
+          "sha": "c7af25cee0ef8f93b6922d9de4ba1b233ea0089c",
+          "subject": "feat: add WebSocket support to GOST relay (#3507)",
+          "reason": "New protocol/config feature; deferred from small security/crash-fix scope.",
+          "reviewDate": "2026-11-30"
+        },
+        {
+          "sha": "72214858cf424211fbdae67dd75030609d4603dc",
+          "subject": "feat: allow configuring XHTTP HTTP/2 stream receive window (#3331)",
+          "reason": "New protocol/config feature; deferred from small security/crash-fix scope.",
+          "reviewDate": "2026-11-30"
         }
       ],
       "pending": [
@@ -671,12 +900,6 @@
           "sha": "77b9393c32fe042f3e4b008aa0b56b2d91994501",
           "subject": "fix: preserve domain rules across Foreach round trips",
           "reason": "Candidate: local Foreach retains wildcard rewriting; port round-trip fixes together with constructor and DumpMrs consumers, not independently.",
-          "reviewDate": "2026-09-13"
-        },
-        {
-          "sha": "d5f57a5e290eafd77a2b28d8db36e3bd70071398",
-          "subject": "fix: missing NeedHandshake for shadowsocks none",
-          "reason": "Candidate: local sing-shadowsocks 0.2.12 and sing-shadowsocks2 0.2.7 predate NeedHandshake fix.",
           "reviewDate": "2026-09-13"
         },
         {
@@ -711,11 +934,11 @@
         }
       ],
       "lastIncrementalReview": {
-        "date": "2026-11-04",
-        "from": "bc76c1398c6e70089367a30169d0df7c7f77c42d",
-        "to": "69c16319b12d10ec1ed05eefca3a482357f5ffbb",
-        "commitCount": 14,
-        "scope": "All 14 subjects screened. Eight small patches are in the mihomo working tree on 7453aa96. go test passed for adapter, adapter/inbound, config, listener/shadowsocks, and component/memory. adapter/outbound tests compiled. Not committed. Prerelease-Alpha not published."
+        "date": "2026-11-30",
+        "from": "69c16319b12d10ec1ed05eefca3a482357f5ffbb",
+        "to": "5807ee08fd27a35b73eb38957953fd83ed75abcd",
+        "commitCount": 31,
+        "scope": "Screened all 27 new Alpha commits. Ported 14 fixes (10 clean, 3 adapted, 1 sing-shadowsocks bump) plus 4 previously deferred Go patch-module fixes (http v0.1.8, sing v0.5.9, sing-mux v0.3.12, sing-shadowsocks2 v0.2.8)."
       }
     },
     "clash-verge-rev": {
@@ -725,8 +948,8 @@
       "upstreamRef": "dev",
       "localHeadAtReview": "3af2794b0607b2b240d57b476424dfa1b16f666e",
       "mergeBaseWithUpstreamAtReview": "95281632a15f4af1fef189273cbb2a25743aa342",
-      "reviewedThrough": "f076d4cd5de03eaf0c9d4fca72dce2843ca5760f",
-      "reviewedThroughSubject": "fix(macos): preserve DNS and proxy state across network changes",
+      "reviewedThrough": "e04fae62d961e2fda8dd71b1e792499828e8e0cd",
+      "reviewedThroughSubject": "chore(deps): update dependency tar to v8 (#8769)",
       "ported": [
         {
           "sha": "4673360f693d0117c8f244159d2aae6d8a7896c5",
@@ -786,6 +1009,20 @@
           "date": "2026-11-04",
           "how": "Adapted onto module/auto_backup.rs. init and refresh_settings call send before the scheduler subscribes. tokio 1.49 send returns the value unchanged when no receiver exists, so the scheduler kept the default disabled settings. send_replace stores the loaded settings anyway.",
           "status": "Applied in clash-verge-rev working tree. cargo test not run."
+        },
+        {
+          "sha": "884aa24677f418c3908f92b158482a5ce75a498d",
+          "subject": "fix(network): limit text response bodies to 4 MiB",
+          "date": "2026-11-30",
+          "how": "Adapted in src-tauri/src/utils/network.rs via streaming chunk size cap (4 MiB) without adding new Cargo.lock dependency.",
+          "status": "Applied in clash-verge-rev working tree"
+        },
+        {
+          "sha": "39ea2ceea320df829586949fc3e469f0ed193341",
+          "subject": "fix(proxies): stop auto delay test on entering chain mode",
+          "date": "2026-11-30",
+          "how": "Adapted in src/components/proxy/use-render-list.ts to stop auto delay test on entering chain mode.",
+          "status": "Applied in clash-verge-rev working tree"
         }
       ],
       "skipped": [
@@ -2533,6 +2770,738 @@
           "subject": "fix(macos): preserve DNS and proxy state across network changes",
           "reason": "Screened (7 files, +190/-116). The change sits in upstream UI, service, updater, DNS, or platform code this fork does not share.",
           "reviewDate": "2026-11-04"
+        },
+        {
+          "sha": "27da92b5ff3525a30c7f61861eeb798cfe9c9419",
+          "subject": "chore(deps): bump the npm_and_yarn group across 1 directory with 3 updates (#8558)",
+          "reason": "Maintenance, CI, docs, style, or dependency/toolchain bump outside small source-fix scope.",
+          "reviewDate": "2026-11-30"
+        },
+        {
+          "sha": "39ba1e64a6d4575a1f6a7bac2560de6341686dc0",
+          "subject": "chore(deps): remove unused dependencies (#8559)",
+          "reason": "Maintenance, CI, docs, style, or dependency/toolchain bump outside small source-fix scope.",
+          "reviewDate": "2026-11-30"
+        },
+        {
+          "sha": "dae542f7723ea4a4b4be2ba940b27963f2057e4d",
+          "subject": "ci: regenerate the i18n types and check them for drift (#8494)",
+          "reason": "Maintenance, CI, docs, style, or dependency/toolchain bump outside small source-fix scope.",
+          "reviewDate": "2026-11-30"
+        },
+        {
+          "sha": "a15ff6b44887a3197a50fdbae908cc2844410cc6",
+          "subject": "ci: drop markdown from the frontend check paths (#8492)",
+          "reason": "Maintenance, CI, docs, style, or dependency/toolchain bump outside small source-fix scope.",
+          "reviewDate": "2026-11-30"
+        },
+        {
+          "sha": "a45c68138992011760f424faa1ba7c3a3963a120",
+          "subject": "chore(deps): update pnpm/action-setup action to v6.1.1 (#8566)",
+          "reason": "Maintenance, CI, docs, style, or dependency/toolchain bump outside small source-fix scope.",
+          "reviewDate": "2026-11-30"
+        },
+        {
+          "sha": "b9ab3b2015fec1acaeddd5a59ae913ecc54fc184",
+          "subject": "chore(deps): update rust crate zip to 9.3.0 (#8567)",
+          "reason": "Maintenance, CI, docs, style, or dependency/toolchain bump outside small source-fix scope.",
+          "reviewDate": "2026-11-30"
+        },
+        {
+          "sha": "38faf20f90ace4e2e7d531d475e61d798ff7bc77",
+          "subject": "feat(home): add core restart action to Clash info card",
+          "reason": "New feature outside targeted bug/crash/security fix scope.",
+          "reviewDate": "2026-11-30"
+        },
+        {
+          "sha": "7fd537af08070defb0ee4236d2fe114422993b0f",
+          "subject": "feat(settings): add searchable settings navigation",
+          "reason": "New feature outside targeted bug/crash/security fix scope.",
+          "reviewDate": "2026-11-30"
+        },
+        {
+          "sha": "c738feefcf18a3604587c575c8d238083f265930",
+          "subject": "chore(deps): update rust crate smartstring to v2 (#8576)",
+          "reason": "Maintenance, CI, docs, style, or dependency/toolchain bump outside small source-fix scope.",
+          "reviewDate": "2026-11-30"
+        },
+        {
+          "sha": "96259b36fd8ab34f53070370d4e49f63788afeb7",
+          "subject": "chore(deps): update dependency pnpm to v12.18.0 (#8583)",
+          "reason": "Maintenance, CI, docs, style, or dependency/toolchain bump outside small source-fix scope.",
+          "reviewDate": "2026-11-30"
+        },
+        {
+          "sha": "603e616f73bc0e47bad5aa1427fe5aef8bb1cdfa",
+          "subject": "chore(deps): update dependency react-i18next to v17.1.10 (#8584)",
+          "reason": "Maintenance, CI, docs, style, or dependency/toolchain bump outside small source-fix scope.",
+          "reviewDate": "2026-11-30"
+        },
+        {
+          "sha": "46941f9d4d3179294a3e42885bf9724b8b89cdc3",
+          "subject": "chore(deps): update npm dependencies (#8594)",
+          "reason": "Maintenance, CI, docs, style, or dependency/toolchain bump outside small source-fix scope.",
+          "reviewDate": "2026-11-30"
+        },
+        {
+          "sha": "70799e68b8ffaff645e30ef2370792e7cf35eea4",
+          "subject": "docs: define development and review workflow",
+          "reason": "Maintenance, CI, docs, style, or dependency/toolchain bump outside small source-fix scope.",
+          "reviewDate": "2026-11-30"
+        },
+        {
+          "sha": "3ed3384f0d61d228c389435a4876bb2a15fe6b7a",
+          "subject": "chore(review): align ownership checks with maintenance policy",
+          "reason": "Maintenance, CI, docs, style, or dependency/toolchain bump outside small source-fix scope.",
+          "reviewDate": "2026-11-30"
+        },
+        {
+          "sha": "984fda593d76ed5aab59bdf284b728b3a5f91833",
+          "subject": "chore(ci): upgrade gh-aw and bound review context",
+          "reason": "Maintenance, CI, docs, style, or dependency/toolchain bump outside small source-fix scope.",
+          "reviewDate": "2026-11-30"
+        },
+        {
+          "sha": "5a0f3796c6dc13f0c582dd4eaa80dc74b4bc4b8a",
+          "subject": "chore(review): add on-demand fix verification",
+          "reason": "Maintenance, CI, docs, style, or dependency/toolchain bump outside small source-fix scope.",
+          "reviewDate": "2026-11-30"
+        },
+        {
+          "sha": "51fff782874dd6ae8a26d911bce72a5f11019e7d",
+          "subject": "chore(deps): group gh-aw updates separately",
+          "reason": "Maintenance, CI, docs, style, or dependency/toolchain bump outside small source-fix scope.",
+          "reviewDate": "2026-11-30"
+        },
+        {
+          "sha": "891f6cd61bc0288bfe6913d3223332fee93c6244",
+          "subject": "chore(ci): automate Renovate lint repair and minor upgrade analysis",
+          "reason": "Maintenance, CI, docs, style, or dependency/toolchain bump outside small source-fix scope.",
+          "reviewDate": "2026-11-30"
+        },
+        {
+          "sha": "77a2df70c2aa5d3c7acc823b8484eba70c3d2860",
+          "subject": "chore(deps): update github/gh-aw-actions action to v1.2.1 (#8596)",
+          "reason": "Maintenance, CI, docs, style, or dependency/toolchain bump outside small source-fix scope.",
+          "reviewDate": "2026-11-30"
+        },
+        {
+          "sha": "cd5156fb8a1363b1d9b3bb09fa034e8068350fa3",
+          "subject": "feat(frontend): preserve page filters during navigation",
+          "reason": "New feature outside targeted bug/crash/security fix scope.",
+          "reviewDate": "2026-11-30"
+        },
+        {
+          "sha": "8660a11c2b39cf03f3cb2b1df00f7ae04b11f403",
+          "subject": "fix(proxy): preserve rapid group selections",
+          "reason": "Screened: sits in upstream UI/platform/updater/service/IPC code that diverges from this fork.",
+          "reviewDate": "2026-11-30"
+        },
+        {
+          "sha": "c3531bbbf261558e43f1693e9e20379d5a9131c8",
+          "subject": "refactor(profiles): drop duplicate reactivation after profile delete",
+          "reason": "Refactor or multi-file optimization; not ported as a minimal source fix to avoid divergence.",
+          "reviewDate": "2026-11-30"
+        },
+        {
+          "sha": "a7981195c5b5776d02c0df15bf55537c5347f15a",
+          "subject": "refactor(profile): simplify REALITY short-id quoting",
+          "reason": "Refactor or multi-file optimization; not ported as a minimal source fix to avoid divergence.",
+          "reviewDate": "2026-11-30"
+        },
+        {
+          "sha": "d51e4a95d6a70c43036e2756e6ac0615223e8004",
+          "subject": "fix(proxy): show slashed delay-url icon while the input is open",
+          "reason": "Screened: sits in upstream UI/platform/updater/service/IPC code that diverges from this fork.",
+          "reviewDate": "2026-11-30"
+        },
+        {
+          "sha": "417f0b4c3255ca1dadebe4a0cd1da1946dd03099",
+          "subject": "fix(ci): recognize Copilot assignment login",
+          "reason": "Screened: sits in upstream UI/platform/updater/service/IPC code that diverges from this fork.",
+          "reviewDate": "2026-11-30"
+        },
+        {
+          "sha": "7764289ba5264fab34db91d3e2d8c693efe0847c",
+          "subject": "chore(ci): prepare Copilot build environment",
+          "reason": "Maintenance, CI, docs, style, or dependency/toolchain bump outside small source-fix scope.",
+          "reviewDate": "2026-11-30"
+        },
+        {
+          "sha": "05a6e9a64f7344401550598c0ff85dd3c68e8c1b",
+          "subject": "fix(proxy): unify node switching and connection cleanup (#8592)",
+          "reason": "Screened: sits in upstream UI/platform/updater/service/IPC code that diverges from this fork.",
+          "reviewDate": "2026-11-30"
+        },
+        {
+          "sha": "aae5dc90ba0fb251deb968033805abd5844c7d2b",
+          "subject": "chore(deps): update cargo dependencies (#8595)",
+          "reason": "Maintenance, CI, docs, style, or dependency/toolchain bump outside small source-fix scope.",
+          "reviewDate": "2026-11-30"
+        },
+        {
+          "sha": "1e4f709766d92260946dd964692785298ea79e64",
+          "subject": "fix(proxy): show a profile-defined GLOBAL in rule mode when it is the only group (#8607)",
+          "reason": "Screened: sits in upstream UI/platform/updater/service/IPC code that diverges from this fork.",
+          "reviewDate": "2026-11-30"
+        },
+        {
+          "sha": "9d0bee4af9a81565ca24637bebe4485ac485a690",
+          "subject": "chore(deps): update npm dependencies (#8608)",
+          "reason": "Maintenance, CI, docs, style, or dependency/toolchain bump outside small source-fix scope.",
+          "reviewDate": "2026-11-30"
+        },
+        {
+          "sha": "304a65fc36dfba7dec25124c0294865897df8c00",
+          "subject": "chore(deps): update npm dependencies (#8615)",
+          "reason": "Maintenance, CI, docs, style, or dependency/toolchain bump outside small source-fix scope.",
+          "reviewDate": "2026-11-30"
+        },
+        {
+          "sha": "389dddf51204984e91a9769c3dee08db2eeefbb2",
+          "subject": "chore(deps): update github/gh-aw-actions action to v1.2.2 (#8617)",
+          "reason": "Maintenance, CI, docs, style, or dependency/toolchain bump outside small source-fix scope.",
+          "reviewDate": "2026-11-30"
+        },
+        {
+          "sha": "f86db4b3446c308b64daa556589749a98597f5eb",
+          "subject": "chore(deps): update cargo dependencies (#8619)",
+          "reason": "Maintenance, CI, docs, style, or dependency/toolchain bump outside small source-fix scope.",
+          "reviewDate": "2026-11-30"
+        },
+        {
+          "sha": "b8c13c03702670ab8d87c882b035f3e3c4d5188a",
+          "subject": "chore(deps): update dependency github/gh-aw to v1.2.2 (#8620)",
+          "reason": "Maintenance, CI, docs, style, or dependency/toolchain bump outside small source-fix scope.",
+          "reviewDate": "2026-11-30"
+        },
+        {
+          "sha": "2c60f55f45c51200fbfa0444779e46348fdd3365",
+          "subject": "feat(connections): add network protocol filter (#8611)",
+          "reason": "New feature outside targeted bug/crash/security fix scope.",
+          "reviewDate": "2026-11-30"
+        },
+        {
+          "sha": "abd89a145770fa9447c159578bb94e84bd8589c8",
+          "subject": "chore(deps): update node.js to v26.13.1 (#8629)",
+          "reason": "Maintenance, CI, docs, style, or dependency/toolchain bump outside small source-fix scope.",
+          "reviewDate": "2026-11-30"
+        },
+        {
+          "sha": "b89d09e24eb66b48990a2e02a8297cb3a13e3372",
+          "subject": "chore(deps): update cargo dependencies (#8630)",
+          "reason": "Maintenance, CI, docs, style, or dependency/toolchain bump outside small source-fix scope.",
+          "reviewDate": "2026-11-30"
+        },
+        {
+          "sha": "03d5c3715f0ededabd78431cebb2a8aefd86a912",
+          "subject": "fix(macos): sync titlebar backgrounds with theme changes",
+          "reason": "Screened: sits in upstream UI/platform/updater/service/IPC code that diverges from this fork.",
+          "reviewDate": "2026-11-30"
+        },
+        {
+          "sha": "c2e36ab7331fbaf4018375ac7497306d36cc3d16",
+          "subject": "fix(home): keep the delay chip inside the current node card for long node names (#8633)",
+          "reason": "Screened: sits in upstream UI/platform/updater/service/IPC code that diverges from this fork.",
+          "reviewDate": "2026-11-30"
+        },
+        {
+          "sha": "119ee86082ddab5e8ff6a32bd1cf02eb16d756b4",
+          "subject": "chore(deps): update dependency knip to v6.45.1 (#8634)",
+          "reason": "Maintenance, CI, docs, style, or dependency/toolchain bump outside small source-fix scope.",
+          "reviewDate": "2026-11-30"
+        },
+        {
+          "sha": "bbb0a0267f4c61afaa82ce1625acff6d2d9d4a33",
+          "subject": "perf(traffic): avoid dynamic tooltip style rules",
+          "reason": "Refactor or multi-file optimization; not ported as a minimal source fix to avoid divergence.",
+          "reviewDate": "2026-11-30"
+        },
+        {
+          "sha": "3cfef4a990ea0fb0eedee495c7f25655492b89ae",
+          "subject": "perf(logs): skip unnecessary filtering work",
+          "reason": "Refactor or multi-file optimization; not ported as a minimal source fix to avoid divergence.",
+          "reviewDate": "2026-11-30"
+        },
+        {
+          "sha": "8ca401a742c56baf061aeca27473628ad42595d0",
+          "subject": "chore(rust): upgrade to 1.100 and consolidate Clippy rules (#8636)",
+          "reason": "Maintenance, CI, docs, style, or dependency/toolchain bump outside small source-fix scope.",
+          "reviewDate": "2026-11-30"
+        },
+        {
+          "sha": "b3da333b56f295ae171b8bc11dfb06a04a10893d",
+          "subject": "chore(deps): update github/gh-aw-actions action to v1.2.3 (#8637)",
+          "reason": "Maintenance, CI, docs, style, or dependency/toolchain bump outside small source-fix scope.",
+          "reviewDate": "2026-11-30"
+        },
+        {
+          "sha": "c012a6cdf26077f4326b437d414165d57bd87de7",
+          "subject": "chore(deps): update dependency rust to v1.100.0 (#8642)",
+          "reason": "Maintenance, CI, docs, style, or dependency/toolchain bump outside small source-fix scope.",
+          "reviewDate": "2026-11-30"
+        },
+        {
+          "sha": "3c2ef1af006006703414ba9ebee7f827f02742d8",
+          "subject": "chore(deps): update tauri (#8627)",
+          "reason": "Maintenance, CI, docs, style, or dependency/toolchain bump outside small source-fix scope.",
+          "reviewDate": "2026-11-30"
+        },
+        {
+          "sha": "d2e294ccceea752dc4931b8c3753378d7b0ec5c6",
+          "subject": "perf(connections): adopt Mihomo 0.7 and skip unchanged count updates (#8643)",
+          "reason": "Refactor or multi-file optimization; not ported as a minimal source fix to avoid divergence.",
+          "reviewDate": "2026-11-30"
+        },
+        {
+          "sha": "a0ce1cdadf95176a27e712c4933b21288a23761b",
+          "subject": "chore(perf): extract replay tooling into a standalone harness (#8645)",
+          "reason": "Maintenance, CI, docs, style, or dependency/toolchain bump outside small source-fix scope.",
+          "reviewDate": "2026-11-30"
+        },
+        {
+          "sha": "ca1e55d64e76aeb0b78051ab1ba6589cc5c5a604",
+          "subject": "fix(proxy): preserve chain selection on disconnect (#8316)",
+          "reason": "Screened: sits in upstream UI/platform/updater/service/IPC code that diverges from this fork.",
+          "reviewDate": "2026-11-30"
+        },
+        {
+          "sha": "bab4cd14cb24ed8e96fd2d7e8948fd2d6666d507",
+          "subject": "fix(connections): keep table header on one line when sorted (#8268)",
+          "reason": "Screened: sits in upstream UI/platform/updater/service/IPC code that diverges from this fork.",
+          "reviewDate": "2026-11-30"
+        },
+        {
+          "sha": "41ad2d6d02366d24528b79fd5e8d7f6b164fbb64",
+          "subject": "fix(tun): apply the displayed default MTU (#8292)",
+          "reason": "Screened: sits in upstream UI/platform/updater/service/IPC code that diverges from this fork.",
+          "reviewDate": "2026-11-30"
+        },
+        {
+          "sha": "d59986182c074cbc136f1619af33fa23586f1d8a",
+          "subject": "docs(changelog): omit redundant problem suffixes",
+          "reason": "Maintenance, CI, docs, style, or dependency/toolchain bump outside small source-fix scope.",
+          "reviewDate": "2026-11-30"
+        },
+        {
+          "sha": "423b51e78059981db827af76cbee67fe8e347423",
+          "subject": "ci: restore automated Mihomo changelog sync",
+          "reason": "Maintenance, CI, docs, style, or dependency/toolchain bump outside small source-fix scope.",
+          "reviewDate": "2026-11-30"
+        },
+        {
+          "sha": "f0dd12dfb8f8b243472bef5cf574d42c5209cc7a",
+          "subject": "chore(deps): update rust crate warp to 0.4.4 (#8650)",
+          "reason": "Maintenance, CI, docs, style, or dependency/toolchain bump outside small source-fix scope.",
+          "reviewDate": "2026-11-30"
+        },
+        {
+          "sha": "5321eb44b8c73a146cdc44cbd66fc24b498e5f79",
+          "subject": "chore: sync Mihomo changelog to v1.19.34 (#8651)",
+          "reason": "Screened: sits in upstream UI/platform/updater/service/IPC code that diverges from this fork.",
+          "reviewDate": "2026-11-30"
+        },
+        {
+          "sha": "b2689b4220fd4cb8255b1f55331254a469870aff",
+          "subject": "fix(ci): recognize diff as a system binary",
+          "reason": "Screened: sits in upstream UI/platform/updater/service/IPC code that diverges from this fork.",
+          "reviewDate": "2026-11-30"
+        },
+        {
+          "sha": "578986fd244e68d72725ed05f8f00a34f6431fdd",
+          "subject": "chore(deps): integrate Service 2.8.0 and sysproxy 0.7.2 (#8655)",
+          "reason": "Maintenance, CI, docs, style, or dependency/toolchain bump outside small source-fix scope.",
+          "reviewDate": "2026-11-30"
+        },
+        {
+          "sha": "11340794e1beb85f02974745cca0f7562c23c745",
+          "subject": "fix(service): detect the service on OpenRC (#8187)",
+          "reason": "Screened: sits in upstream UI/platform/updater/service/IPC code that diverges from this fork.",
+          "reviewDate": "2026-11-30"
+        },
+        {
+          "sha": "368e41f48a2435ab6311065bbf061d48b47bf0a0",
+          "subject": "chore(deps): update github/gh-aw-actions action to v1.3.0 (#8661)",
+          "reason": "Maintenance, CI, docs, style, or dependency/toolchain bump outside small source-fix scope.",
+          "reviewDate": "2026-11-30"
+        },
+        {
+          "sha": "d1649fcc8d936257073c21ec03100250ed318d47",
+          "subject": "chore(deps): update rust crate zip to 9.6.0 (#8664)",
+          "reason": "Maintenance, CI, docs, style, or dependency/toolchain bump outside small source-fix scope.",
+          "reviewDate": "2026-11-30"
+        },
+        {
+          "sha": "65042b88874f59b0ffa074b4acb40c94f768c028",
+          "subject": "chore(deps): updates agentic workflows to v1.3.0 (#8665)",
+          "reason": "Maintenance, CI, docs, style, or dependency/toolchain bump outside small source-fix scope.",
+          "reviewDate": "2026-11-30"
+        },
+        {
+          "sha": "d7ac6b5bca2e92117893dcc31ad635dd87ad8ee6",
+          "subject": "chore(docs): centralize issue guidance and trim PR descriptions",
+          "reason": "Maintenance, CI, docs, style, or dependency/toolchain bump outside small source-fix scope.",
+          "reviewDate": "2026-11-30"
+        },
+        {
+          "sha": "6a202e8d0012d802fe9ecb2bb407737f59d02aaa",
+          "subject": "perf(backend): cut redundant copies and rebuilds in enhance, config and tray paths (#8666)",
+          "reason": "Refactor or multi-file optimization; not ported as a minimal source fix to avoid divergence.",
+          "reviewDate": "2026-11-30"
+        },
+        {
+          "sha": "0c2de711bcd4babbb6df962210095a826b8d63a1",
+          "subject": "perf(connections): reduce snapshot and table allocation churn (#8613)",
+          "reason": "Refactor or multi-file optimization; not ported as a minimal source fix to avoid divergence.",
+          "reviewDate": "2026-11-30"
+        },
+        {
+          "sha": "9f7b390cd4314fa43d4a61373c7c6f38eab7d644",
+          "subject": "perf(proxies): reduce delay-driven list and card churn (#8621)",
+          "reason": "Refactor or multi-file optimization; not ported as a minimal source fix to avoid divergence.",
+          "reviewDate": "2026-11-30"
+        },
+        {
+          "sha": "1b212f9a28b745354bfd1977f2bf4877d5bdd1c4",
+          "subject": "perf(proxies): reduce remaining projection and menu churn (#8622)",
+          "reason": "Refactor or multi-file optimization; not ported as a minimal source fix to avoid divergence.",
+          "reviewDate": "2026-11-30"
+        },
+        {
+          "sha": "dc71c11ef2bdc6554860e364919f4ee8cd9e6296",
+          "subject": "perf(tray): batch menu rebuild into a single dispatch (#8370)",
+          "reason": "Refactor or multi-file optimization; not ported as a minimal source fix to avoid divergence.",
+          "reviewDate": "2026-11-30"
+        },
+        {
+          "sha": "3e3084cd34926fa9aad57ecf70b453b0107ad904",
+          "subject": "refactor: replace smartstring with tristr for backend strings (#8673)",
+          "reason": "Refactor or multi-file optimization; not ported as a minimal source fix to avoid divergence.",
+          "reviewDate": "2026-11-30"
+        },
+        {
+          "sha": "fa3007d3a4b42f3432e181c3691b3d241e92f84c",
+          "subject": "fix(proxy): keep subscription order in chain proxy mode (#8391)",
+          "reason": "Screened: sits in upstream UI/platform/updater/service/IPC code that diverges from this fork.",
+          "reviewDate": "2026-11-30"
+        },
+        {
+          "sha": "16667137a7de6ebd876a845db64513d3010e6206",
+          "subject": "perf(backend): cache chain items and guard runtime yaml re-serialization (#8676)",
+          "reason": "Refactor or multi-file optimization; not ported as a minimal source fix to avoid divergence.",
+          "reviewDate": "2026-11-30"
+        },
+        {
+          "sha": "7d8fec73149651f8f336814b1e0042114ab6fdc5",
+          "subject": "chore(lint): inherit workspace lints in draft and logging crates",
+          "reason": "Maintenance, CI, docs, style, or dependency/toolchain bump outside small source-fix scope.",
+          "reviewDate": "2026-11-30"
+        },
+        {
+          "sha": "60456a2c84ae3a2ddf5f5468722c62d887c469c3",
+          "subject": "fix(settings): highlight control rows on hover (#8313)",
+          "reason": "Screened: sits in upstream UI/platform/updater/service/IPC code that diverges from this fork.",
+          "reviewDate": "2026-11-30"
+        },
+        {
+          "sha": "4890f8eaa7ea4bc680926b9b75a128d25228b11d",
+          "subject": "chore(deps): update dependency pnpm to v12.21.0 (#8687)",
+          "reason": "Maintenance, CI, docs, style, or dependency/toolchain bump outside small source-fix scope.",
+          "reviewDate": "2026-11-30"
+        },
+        {
+          "sha": "2e786bf2c96ec482eab904467857248230e5b206",
+          "subject": "chore(deps): update github/gh-aw-actions action to v1.3.1 (#8686)",
+          "reason": "Maintenance, CI, docs, style, or dependency/toolchain bump outside small source-fix scope.",
+          "reviewDate": "2026-11-30"
+        },
+        {
+          "sha": "54119cb187b265554997d270890ecbce6bc2566e",
+          "subject": "feat(proxy): follow url-test/fallback picks with the first select group",
+          "reason": "New feature outside targeted bug/crash/security fix scope.",
+          "reviewDate": "2026-11-30"
+        },
+        {
+          "sha": "7b7a5947b92315c2ff18bd74d311e6552d192ff6",
+          "subject": "feat(home): follow url-test/fallback groups picked on the node card",
+          "reason": "New feature outside targeted bug/crash/security fix scope.",
+          "reviewDate": "2026-11-30"
+        },
+        {
+          "sha": "3f7af9ab022d04ebc45d96b56b58cd67e90fe90d",
+          "subject": "fix(media-unlock): avoid misleading region for Muse AI in Rule mode (#8685)",
+          "reason": "Screened: sits in upstream UI/platform/updater/service/IPC code that diverges from this fork.",
+          "reviewDate": "2026-11-30"
+        },
+        {
+          "sha": "d3d91f38552abcadd202dd6e711b4d1e76df6124",
+          "subject": "chore(deps): update tauri (#8698)",
+          "reason": "Maintenance, CI, docs, style, or dependency/toolchain bump outside small source-fix scope.",
+          "reviewDate": "2026-11-30"
+        },
+        {
+          "sha": "22188f98c9213f5866300aff97e1dd3b3c1dee8e",
+          "subject": "fix(home): route IP lookups through the live Clash mixed port (#8356)",
+          "reason": "Screened: sits in upstream UI/platform/updater/service/IPC code that diverges from this fork.",
+          "reviewDate": "2026-11-30"
+        },
+        {
+          "sha": "e5e2cc8111c4e17777e65780f5fba1dc2fb5316c",
+          "subject": "feat(home): anchor the node card on rule targets",
+          "reason": "New feature outside targeted bug/crash/security fix scope.",
+          "reviewDate": "2026-11-30"
+        },
+        {
+          "sha": "498648cca0b1084ef00de39c0a041d8baa003844",
+          "subject": "feat(proxy): follow node picks along the rule chain",
+          "reason": "New feature outside targeted bug/crash/security fix scope.",
+          "reviewDate": "2026-11-30"
+        },
+        {
+          "sha": "68ecad4ef7d2e8cae305dee52f13c7487502ff46",
+          "subject": "fix(home): close the node card dropdowns after a pick",
+          "reason": "Screened: sits in upstream UI/platform/updater/service/IPC code that diverges from this fork.",
+          "reviewDate": "2026-11-30"
+        },
+        {
+          "sha": "cfbcacba1cec4f96206cc8d8866d2b24cf0bc3fe",
+          "subject": "chore(deps): update tristr for ARMv7 support",
+          "reason": "Maintenance, CI, docs, style, or dependency/toolchain bump outside small source-fix scope.",
+          "reviewDate": "2026-11-30"
+        },
+        {
+          "sha": "9c34864777259e143a9c90160f6cad6ea47fbfc1",
+          "subject": "fix(windows): add a fallback when Auto Launch task registration is denied (#8704)",
+          "reason": "Screened: sits in upstream UI/platform/updater/service/IPC code that diverges from this fork.",
+          "reviewDate": "2026-11-30"
+        },
+        {
+          "sha": "0218267ed5c9b66ba32bb56602aa144488fae6aa",
+          "subject": "chore(deps): update npm dependencies (#8714)",
+          "reason": "Maintenance, CI, docs, style, or dependency/toolchain bump outside small source-fix scope.",
+          "reviewDate": "2026-11-30"
+        },
+        {
+          "sha": "3eb6883e1201c5a3d2fae4335c314ad1025311b6",
+          "subject": "feat(proxy): retry a timed-out delay test before showing it",
+          "reason": "New feature outside targeted bug/crash/security fix scope.",
+          "reviewDate": "2026-11-30"
+        },
+        {
+          "sha": "b0d0b9a944f674ce260d111a1e508a5612f45c99",
+          "subject": "fix(profile): correct batch state updates in editors and stale reads in settings dialogs (#8695)",
+          "reason": "Screened: sits in upstream UI/platform/updater/service/IPC code that diverges from this fork.",
+          "reviewDate": "2026-11-30"
+        },
+        {
+          "sha": "3d01cc6df4a6b39855ad3b301bfe9f679e298077",
+          "subject": "perf(ui): hoist static identities and stabilize remaining hot-path allocations (#8696)",
+          "reason": "Refactor or multi-file optimization; not ported as a minimal source fix to avoid divergence.",
+          "reviewDate": "2026-11-30"
+        },
+        {
+          "sha": "34103b3ebadd03738929a04efedaac818c6523a5",
+          "subject": "fix(home): resolve proxy auth for IP info card (#8708)",
+          "reason": "Screened: sits in upstream UI/platform/updater/service/IPC code that diverges from this fork.",
+          "reviewDate": "2026-11-30"
+        },
+        {
+          "sha": "e4abdb8c0dfd55e79a19d55fcd55eb6c266d4195",
+          "subject": "perf(ui): remove per-second allocations in traffic, log and proxy render paths (#8689)",
+          "reason": "Refactor or multi-file optimization; not ported as a minimal source fix to avoid divergence.",
+          "reviewDate": "2026-11-30"
+        },
+        {
+          "sha": "48eab2c21ed2c28bf51ea9228d813ea81e0789c6",
+          "subject": "perf(ui): stabilize hot-path render identities across profile, proxy, log and settings views (#8694)",
+          "reason": "Refactor or multi-file optimization; not ported as a minimal source fix to avoid divergence.",
+          "reviewDate": "2026-11-30"
+        },
+        {
+          "sha": "43be8ead4c54a03e5130295e5bb6562b1f92fbe3",
+          "subject": "test(perf): add proxy scroll scene to the perf adapter (#8718)",
+          "reason": "Test/benchmark adapter update only.",
+          "reviewDate": "2026-11-30"
+        },
+        {
+          "sha": "08d09cc5f3b294e0f500c0d31738780c786029b1",
+          "subject": "feat(connections): configure rules from connection details (#8649)",
+          "reason": "New feature outside targeted bug/crash/security fix scope.",
+          "reviewDate": "2026-11-30"
+        },
+        {
+          "sha": "a85640a5713ec99b2f90cb04a261788a94896306",
+          "subject": "perf(backend): trim redundant copies on service IPC paths (#8720)",
+          "reason": "Refactor or multi-file optimization; not ported as a minimal source fix to avoid divergence.",
+          "reviewDate": "2026-11-30"
+        },
+        {
+          "sha": "09d05b3f369445a80ab6e7744a35a8ff17a76e8f",
+          "subject": "perf(backend): skip runtime mapping copies in proxy-port save (#8719)",
+          "reason": "Refactor or multi-file optimization; not ported as a minimal source fix to avoid divergence.",
+          "reviewDate": "2026-11-30"
+        },
+        {
+          "sha": "6bb7d7115676b61229bfc70f47f3219427ad3d38",
+          "subject": "perf(backend): move instead of copy in enhance, tray and sidecar fallback (#8721)",
+          "reason": "Refactor or multi-file optimization; not ported as a minimal source fix to avoid divergence.",
+          "reviewDate": "2026-11-30"
+        },
+        {
+          "sha": "e8aafac962302053d0ed4ef95841a72652915bb5",
+          "subject": "fix(workflows): enhance quota exceeded condition for non-blocking behavior (#8722)",
+          "reason": "Screened: sits in upstream UI/platform/updater/service/IPC code that diverges from this fork.",
+          "reviewDate": "2026-11-30"
+        },
+        {
+          "sha": "54876965f21268047392a767109468a63909bb03",
+          "subject": "chore(deps): update dependency tldts to v7.5.5 (#8724)",
+          "reason": "Maintenance, CI, docs, style, or dependency/toolchain bump outside small source-fix scope.",
+          "reviewDate": "2026-11-30"
+        },
+        {
+          "sha": "09da5a6a696a2979fac1cacdb06e284632ebcc06",
+          "subject": "chore(deps): update dependency pnpm to v12.23.0 (#8725)",
+          "reason": "Maintenance, CI, docs, style, or dependency/toolchain bump outside small source-fix scope.",
+          "reviewDate": "2026-11-30"
+        },
+        {
+          "sha": "332de8a178ef60f2f4e91d27d5b3cd5185c36bc2",
+          "subject": "refactor(service)!: remove the development service channel workflow (#8727)",
+          "reason": "Refactor or multi-file optimization; not ported as a minimal source fix to avoid divergence.",
+          "reviewDate": "2026-11-30"
+        },
+        {
+          "sha": "3862a69eca76c9554f4d18f8d18faf2bbc86a95c",
+          "subject": "chore(deps): update github/gh-aw-actions action to v1.4.0 (#8728)",
+          "reason": "Maintenance, CI, docs, style, or dependency/toolchain bump outside small source-fix scope.",
+          "reviewDate": "2026-11-30"
+        },
+        {
+          "sha": "59189189763c0784bd36210e1a15d1a8e8d88764",
+          "subject": "fix(update): show manual check result in update dialog (#8701)",
+          "reason": "Screened: sits in upstream UI/platform/updater/service/IPC code that diverges from this fork.",
+          "reviewDate": "2026-11-30"
+        },
+        {
+          "sha": "4015f37eb3842e5c8fbe97804d4ece1ed8a062b1",
+          "subject": "chore(deps): update cargo dependencies (#8705)",
+          "reason": "Maintenance, CI, docs, style, or dependency/toolchain bump outside small source-fix scope.",
+          "reviewDate": "2026-11-30"
+        },
+        {
+          "sha": "71df1f0d746c1880dd7afb9fc0e93423ed254a6a",
+          "subject": "fix(i18n): translate Spanish backup settings (#8736)",
+          "reason": "Screened: sits in upstream UI/platform/updater/service/IPC code that diverges from this fork.",
+          "reviewDate": "2026-11-30"
+        },
+        {
+          "sha": "8db62c93af9efaf084d0146f1a7498937b2cf61f",
+          "subject": "chore(deps): update npm dependencies (#8735)",
+          "reason": "Maintenance, CI, docs, style, or dependency/toolchain bump outside small source-fix scope.",
+          "reviewDate": "2026-11-30"
+        },
+        {
+          "sha": "52bb25531c694235f13fda0fd5963807f2a0b64b",
+          "subject": "perf(packaging): losslessly compress app and tray icons (#8733)",
+          "reason": "Refactor or multi-file optimization; not ported as a minimal source fix to avoid divergence.",
+          "reviewDate": "2026-11-30"
+        },
+        {
+          "sha": "8fe3cc1fe3327e6981e82ec745b1ee09e9e0b84f",
+          "subject": "build(macos): add local debug signing profile",
+          "reason": "Screened: sits in upstream UI/platform/updater/service/IPC code that diverges from this fork.",
+          "reviewDate": "2026-11-30"
+        },
+        {
+          "sha": "1daee71a9e10f2394b8a47f1e34aa3acd2dce931",
+          "subject": "chore(deps): update rust crate sha2 to 0.11.2 (#8745)",
+          "reason": "Maintenance, CI, docs, style, or dependency/toolchain bump outside small source-fix scope.",
+          "reviewDate": "2026-11-30"
+        },
+        {
+          "sha": "1a92ac9c95b725ba7e33870ff86e508c7efb9f56",
+          "subject": "fix(updater): unify install lifecycle across startup and dialog paths (#8741)",
+          "reason": "Screened: sits in upstream UI/platform/updater/service/IPC code that diverges from this fork.",
+          "reviewDate": "2026-11-30"
+        },
+        {
+          "sha": "385022bd13bb4fdbdf6333b52fe491f0de502bdd",
+          "subject": "refactor(updater): drop the never-matching break-change gate (#8742)",
+          "reason": "Refactor or multi-file optimization; not ported as a minimal source fix to avoid divergence.",
+          "reviewDate": "2026-11-30"
+        },
+        {
+          "sha": "876d287152809f5ede034c303a74c91473ab3aa2",
+          "subject": "refactor(updater): retire the startup install UI (#8747)",
+          "reason": "Refactor or multi-file optimization; not ported as a minimal source fix to avoid divergence.",
+          "reviewDate": "2026-11-30"
+        },
+        {
+          "sha": "055dbf5d357cf15b70cb542962a0e232c276a6dc",
+          "subject": "feat(windows): reinstall an existing Service during NSIS upgrades (#8605)",
+          "reason": "New feature outside targeted bug/crash/security fix scope.",
+          "reviewDate": "2026-11-30"
+        },
+        {
+          "sha": "e813a80902c9291b671a13c115d293cb56b7e524",
+          "subject": "chore(deps): update github/gh-aw-actions action to v1.4.1 (#8755)",
+          "reason": "Maintenance, CI, docs, style, or dependency/toolchain bump outside small source-fix scope.",
+          "reviewDate": "2026-11-30"
+        },
+        {
+          "sha": "2bce842968402439df0f98220ea9fdca16461e94",
+          "subject": "chore(deps): update rust crate zip to 9.9.0 (#8756)",
+          "reason": "Maintenance, CI, docs, style, or dependency/toolchain bump outside small source-fix scope.",
+          "reviewDate": "2026-11-30"
+        },
+        {
+          "sha": "377d497eb3cb1d2dfa4167f619ff6590442841bf",
+          "subject": "chore(deps): update rust toolchain to v1.100.1 (#8757)",
+          "reason": "Maintenance, CI, docs, style, or dependency/toolchain bump outside small source-fix scope.",
+          "reviewDate": "2026-11-30"
+        },
+        {
+          "sha": "cc99c90a669e3256b250acbf0e3a92da7b193ae8",
+          "subject": "chore(deps): update npm dependencies (#8758)",
+          "reason": "Maintenance, CI, docs, style, or dependency/toolchain bump outside small source-fix scope.",
+          "reviewDate": "2026-11-30"
+        },
+        {
+          "sha": "1be3ee67f8776eb647f8d6b367d28aa6b754c4a5",
+          "subject": "chore(deps): update dependency tldts to v7.6.2 (#8763)",
+          "reason": "Maintenance, CI, docs, style, or dependency/toolchain bump outside small source-fix scope.",
+          "reviewDate": "2026-11-30"
+        },
+        {
+          "sha": "9724aa6d4d6c0cf992113eb7f320cab39109464e",
+          "subject": "docs(i18n): align contributor guidance with PR template (#8760)",
+          "reason": "Maintenance, CI, docs, style, or dependency/toolchain bump outside small source-fix scope.",
+          "reviewDate": "2026-11-30"
+        },
+        {
+          "sha": "929bb6a0a101ca6b04222ea44d8e2ec87b28cbf9",
+          "subject": "refactor(backend): share single-owner drivers for background tasks (#8759)",
+          "reason": "Refactor or multi-file optimization; not ported as a minimal source fix to avoid divergence.",
+          "reviewDate": "2026-11-30"
+        },
+        {
+          "sha": "8d242b57329d992de2fd7ac98e6b1b60051086e5",
+          "subject": "chore(agents): adds instructions for GitHub Copilot (#8765)",
+          "reason": "Maintenance, CI, docs, style, or dependency/toolchain bump outside small source-fix scope.",
+          "reviewDate": "2026-11-30"
+        },
+        {
+          "sha": "4ce69ec2b183f0fc6f6031920f96fd8d583b1509",
+          "subject": "chore(deps): update dependency knip to v6.49.0 (#8768)",
+          "reason": "Maintenance, CI, docs, style, or dependency/toolchain bump outside small source-fix scope.",
+          "reviewDate": "2026-11-30"
+        },
+        {
+          "sha": "e04fae62d961e2fda8dd71b1e792499828e8e0cd",
+          "subject": "chore(deps): update dependency tar to v8 (#8769)",
+          "reason": "Maintenance, CI, docs, style, or dependency/toolchain bump outside small source-fix scope.",
+          "reviewDate": "2026-11-30"
         }
       ],
       "pending": [
@@ -2571,14 +3540,20 @@
           "subject": "fix(sysproxy): keep the system proxy usable when the core is not ready",
           "reason": "Deferred adaptation: core readiness/system-proxy recovery overlaps custom lifecycle; no wholesale port.",
           "reviewDate": "2026-09-13"
+        },
+        {
+          "sha": "87d9f95990e1c1fa812976db686508b8d99cd113",
+          "subject": "fix(profile): keep unquoted REALITY short-id as a string",
+          "reason": "368-line YAML lexer fix for unquoted REALITY short-id; deferred until Rust toolchain is available to run cargo test.",
+          "reviewDate": "2026-11-30"
         }
       ],
       "lastIncrementalReview": {
-        "date": "2026-11-04",
-        "from": "d72ffcde0366fcd8612fd08bb0534fac3702fb98",
-        "to": "f076d4cd5de03eaf0c9d4fca72dce2843ca5760f",
-        "commitCount": 221,
-        "scope": "All 221 subjects screened. Two small patches applied in the clash-verge-rev working tree. Frontend typecheck and cargo test were not run. Earlier decisions already recorded in this file were left as they were."
+        "date": "2026-11-30",
+        "from": "f076d4cd5de03eaf0c9d4fca72dce2843ca5760f",
+        "to": "e04fae62d961e2fda8dd71b1e792499828e8e0cd",
+        "commitCount": 125,
+        "scope": "Screened all 125 new dev commits. Ported 4 MiB response limit (#8344/#8359) and chain-mode delay check removal; queued REALITY short-id fix in pending."
       }
     }
   },

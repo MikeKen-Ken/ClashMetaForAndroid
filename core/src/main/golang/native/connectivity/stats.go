@@ -136,23 +136,23 @@ func pruneExpiredEntries(now time.Time) (changed bool) {
 }
 
 func dayAgeInDays(dayKey string, today time.Time) int {
-	parsed, err := time.ParseInLocation("2006-01-02", dayKey, today.Location())
+	parsed, err := time.ParseInLocation("2006-01-02", dayKey, time.UTC)
 	if err != nil {
 		return math.MaxInt32
 	}
-	todayStart := time.Date(today.Year(), today.Month(), today.Day(), 0, 0, 0, 0, today.Location())
-	dayStart := time.Date(parsed.Year(), parsed.Month(), parsed.Day(), 0, 0, 0, 0, parsed.Location())
-	return int(todayStart.Sub(dayStart).Hours() / 24)
+	todayUTC := time.Date(today.Year(), today.Month(), today.Day(), 0, 0, 0, 0, time.UTC)
+	dayUTC := time.Date(parsed.Year(), parsed.Month(), parsed.Day(), 0, 0, 0, 0, time.UTC)
+	return int(todayUTC.Sub(dayUTC) / (24 * time.Hour))
 }
 
 func DecayWeight(ageDays int) float64 {
-	if ageDays < 0 || ageDays >= retentionDays {
+	if ageDays < -1 || ageDays >= retentionDays {
 		return 0
 	}
+	if ageDays <= 0 {
+		return 1
+	}
 	if decayHalfLifeDays <= 0 {
-		if ageDays == 0 {
-			return 1
-		}
 		return 0
 	}
 	return math.Pow(0.5, float64(ageDays)/decayHalfLifeDays)
@@ -432,15 +432,21 @@ func ReplaceRaw(raw string) bool {
 	return true
 }
 
+func maxAllowedDayKey(now time.Time) string {
+	return now.AddDate(0, 0, 1).Format("2006-01-02")
+}
+
 func pruneStatsData(
 	data map[string]proxyConnectivityEntry,
 	now time.Time,
 ) map[string]proxyConnectivityEntry {
 	pruned := make(map[string]proxyConnectivityEntry)
+	cutoff := cutoffDayKey(now)
+	maxDay := maxAllowedDayKey(now)
 	for name, entry := range data {
 		days := make(map[string]dayCounts)
 		for day, counts := range entry.Days {
-			if day >= cutoffDayKey(now) && day <= todayKey(now) &&
+			if day >= cutoff && day <= maxDay &&
 				(counts.Success > 0 || counts.Failure > 0 || counts.DelaySum > 0) {
 				days[day] = counts
 			}
@@ -607,6 +613,17 @@ func MergeRaw(previousOthersRaw, remoteOthersRaw, resetWatermarksRaw string) str
 	if compareResetGeneration(statsClearAll, incomingClearAll) > 0 {
 		// The caller filtered snapshots with a stale clear-all generation.
 		imported = map[string]proxyConnectivityEntry{}
+	} else if len(statsResets) > 0 {
+		filteredImported := make(map[string]proxyConnectivityEntry, len(imported))
+		for name, entry := range imported {
+			if localGen, hasLocal := statsResets[name]; hasLocal {
+				if incomingGen, hasIncoming := incomingResets[name]; !hasIncoming || compareResetGeneration(localGen, incomingGen) > 0 {
+					continue
+				}
+			}
+			filteredImported[name] = entry
+		}
+		imported = filteredImported
 	}
 	if compareResetGeneration(activeClearAll, statsClearAll) > 0 {
 		current = map[string]proxyConnectivityEntry{}

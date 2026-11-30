@@ -7,11 +7,17 @@ import com.github.kr328.clash.common.log.Log
 import com.github.kr328.clash.core.Clash
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicInteger
 
 object ConnectivityStatsSync {
     const val DEFAULT_INTERVAL_HOURS = 24
@@ -35,8 +41,10 @@ object ConnectivityStatsSync {
     fun isDue(context: Context, intervalHours: Int): Boolean {
         val state = loadState(context)
         val intervalMillis = intervalHours.coerceAtLeast(1) * 60L * 60L * 1000L
+        val now = System.currentTimeMillis()
+        if (state.lastSyncAt > now + 5 * 60_000L) return true
         // lastSyncAt is persisted on disk so stopping the VPN does not reset the clock.
-        return System.currentTimeMillis() - state.lastSyncAt >= intervalMillis
+        return now - state.lastSyncAt >= intervalMillis
     }
 
     internal suspend fun merge(
@@ -69,7 +77,6 @@ object ConnectivityStatsSync {
         ConnectivitySyncStatus.progress(context, 10)
 
         val state = loadState(context)
-        val now = System.currentTimeMillis()
         val listed = webDav.listSnapshotRefs()
         check(!ConnectivityStatsWebDav.tooManyDevices(listed, state.deviceId)) {
             "Too many connectivity sync devices"
@@ -79,42 +86,60 @@ object ConnectivityStatsSync {
         val snapshots = linkedMapOf<String, DeviceSnapshot>()
         val skipped = mutableListOf<String>()
         val devices = listed.groupBy { it.deviceId }.entries.toList()
-        devices.forEachIndexed deviceLoop@ { index, (deviceId, refs) ->
-            ConnectivitySyncStatus.progress(context, 20 + 50 * index / devices.size)
-            var skipReason: String? = null
-            val candidates = refs.map { ref ->
-                val decoded = runCatching {
-                    json.decodeFromString(
-                        DeviceSnapshot.serializer(),
-                        webDav.download(ref).decodeToString(),
-                    )
-                }.onFailure {
-                    skipReason = "unreadable snapshot: ${it.message ?: it.javaClass.simpleName}"
-                }.getOrNull()
-                decoded?.takeIf { ConnectivityStatsProtocol.snapshotMatches(it, ref) }.also {
-                    if (decoded != null && it == null) skipReason = "invalid snapshot"
-                }
+        if (devices.isNotEmpty()) {
+            val completed = AtomicInteger(0)
+            val semaphore = Semaphore(4)
+            val outcomes = coroutineScope {
+                devices.map { (deviceId, refs) ->
+                    async {
+                        semaphore.withPermit {
+                            var skipReason: String? = null
+                            val candidates = refs.map { ref ->
+                                val decoded = runCatching {
+                                    json.decodeFromString(
+                                        DeviceSnapshot.serializer(),
+                                        webDav.download(ref).decodeToString(),
+                                    )
+                                }.onFailure {
+                                    skipReason = "unreadable snapshot: ${it.message ?: it.javaClass.simpleName}"
+                                }.getOrNull()
+                                decoded?.takeIf { ConnectivityStatsProtocol.snapshotMatches(it, ref) }.also {
+                                    if (decoded != null && it == null) skipReason = "invalid snapshot"
+                                }
+                            }
+                            val done = completed.incrementAndGet()
+                            ConnectivitySyncStatus.progress(context, 20 + 50 * done / devices.size)
+                            // Slot filenames do not expose their revision. If any listed slot cannot be
+                            // validated, accepting the other one could resurrect a pre-reset snapshot.
+                            val newest = candidates.takeIf { all -> all.none { it == null } }
+                                ?.filterNotNull()
+                                ?.maxByOrNull { it.revision }
+                            if (newest == null) {
+                                val label = if (deviceId == state.deviceId) {
+                                    "This device"
+                                } else {
+                                    deviceLabel("", deviceId)
+                                }
+                                val reason = skipReason ?: "no complete snapshot"
+                                Log.w("Connectivity merge skipped $label: $reason")
+                                deviceId to Result.failure<DeviceSnapshot>(IllegalStateException("$label: $reason"))
+                            } else {
+                                deviceId to Result.success(
+                                    newest.copy(
+                                        data = ConnectivityStatsMerge.prune(newest.data),
+                                        resets = ConnectivityStatsProtocol.sanitizeResets(newest.resets),
+                                    ),
+                                )
+                            }
+                        }
+                    }
+                }.awaitAll()
             }
-            // Slot filenames do not expose their revision. If any listed slot cannot be
-            // validated, accepting the other one could resurrect a pre-reset snapshot.
-            val newest = candidates.takeIf { all -> all.none { it == null } }
-                ?.filterNotNull()
-                ?.maxByOrNull { it.revision }
-            if (newest == null) {
-                val label = if (deviceId == state.deviceId) {
-                    "This device"
-                } else {
-                    deviceLabel("", deviceId)
-                }
-                val reason = skipReason ?: "no complete snapshot"
-                Log.w("Connectivity merge skipped $label: $reason")
-                skipped += "$label: $reason"
-                return@deviceLoop
+            outcomes.forEach { (deviceId, result) ->
+                result.onSuccess { snapshots[deviceId] = it }
+                    .onFailure { skipped += it.message.orEmpty() }
             }
-            snapshots[deviceId] = newest.copy(
-                data = ConnectivityStatsMerge.prune(newest.data),
-                resets = ConnectivityStatsProtocol.sanitizeResets(newest.resets),
-            )
+            skipped.sort()
         }
         val activeResets = ConnectivityStatsProtocol.mergeResets(
             listOf(state.resets) + snapshots.values.map { it.resets },
@@ -122,24 +147,26 @@ object ConnectivityStatsSync {
         val activeClearAll = ConnectivityStatsProtocol.mergeClearAll(
             listOf(state.clearAll) + snapshots.values.map { it.clearAll },
         )
+        val filteredOthers = snapshots.filterKeys { it != state.deviceId }.mapValues { (_, snapshot) ->
+            snapshot to ConnectivityStatsProtocol.filterSnapshotData(
+                snapshot,
+                activeResets,
+                activeClearAll,
+            )
+        }
         val remoteOthers = ConnectivityStatsMerge.sum(
-            snapshots.filterKeys { it != state.deviceId }.values.map { snapshot ->
-                ConnectivityStatsProtocol.filterSnapshotData(
-                    snapshot,
-                    activeResets,
-                    activeClearAll,
-                )
-            },
+            filteredOthers.values.map { (_, filtered) -> filtered },
         )
-        val pulled = snapshots.filterKeys { it != state.deviceId }.values
-            .map {
+        val pulled = filteredOthers.entries
+            .map { (deviceId, pair) ->
+                val (snapshot, filtered) = pair
                 ConnectivityPulledDevice(
-                    device = deviceLabel(it.deviceName, it.deviceId),
-                    updatedAt = it.updatedAt,
-                    proxyCount = it.data.size,
+                    device = deviceLabel(snapshot.deviceName, deviceId),
+                    updatedAt = snapshot.updatedAt,
+                    proxyCount = filtered.size,
                 )
             }
-            .sortedByDescending { it.updatedAt }
+            .sortedWith(compareByDescending<ConnectivityPulledDevice> { it.updatedAt }.thenBy { it.device })
         val previousOthersPayload = json.encodeToString(
             StatsFile.serializer(),
             StatsFile(v = STORE_VERSION, data = state.lastOthers),
@@ -163,6 +190,7 @@ object ConnectivityStatsSync {
         check(localResult.ok) {
             localResult.error ?: "Core rejected merged connectivity statistics"
         }
+        val now = System.currentTimeMillis()
         ConnectivitySyncStatus.progress(context, 80)
         val mergedResets = ConnectivityStatsProtocol.mergeResets(
             listOf(activeResets, localResult.resets),
@@ -254,6 +282,11 @@ object ConnectivityStatsSync {
                     clearAll = state.clearAll,
                 ),
             )
+            names.forEach { name ->
+                check(Clash.clearProxyConnectivityStatsFor(name, resetPayload)) {
+                    "Core failed to persist connectivity reset"
+                }
+            }
             saveState(
                 context,
                 state.copy(
@@ -262,11 +295,6 @@ object ConnectivityStatsSync {
                     resets = resets,
                 ),
             )
-            names.forEach { name ->
-                check(Clash.clearProxyConnectivityStatsFor(name, resetPayload)) {
-                    "Core failed to persist connectivity reset"
-                }
-            }
         }
     }
 
@@ -278,6 +306,9 @@ object ConnectivityStatsSync {
                 ResetWatermarksPayload.serializer(),
                 ResetWatermarksPayload(resets = state.resets, clearAll = clearAll),
             )
+            check(Clash.clearProxyConnectivityStats(resetPayload)) {
+                "Core failed to persist connectivity reset"
+            }
             saveState(
                 context,
                 state.copy(
@@ -286,9 +317,6 @@ object ConnectivityStatsSync {
                     clearAll = clearAll,
                 ),
             )
-            check(Clash.clearProxyConnectivityStats(resetPayload)) {
-                "Core failed to persist connectivity reset"
-            }
         }
     }
 

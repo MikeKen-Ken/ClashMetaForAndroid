@@ -486,3 +486,85 @@ func TestSortGroupProxiesFieldSkipsSelector(t *testing.T) {
 		t.Fatalf("select proxies reordered: %v", list)
 	}
 }
+
+func TestDayAgeInDaysAcrossDST(t *testing.T) {
+	loc, err := time.LoadLocation("America/New_York")
+	if err != nil {
+		loc = time.FixedZone("DST-23", -4*3600)
+	}
+	// 2026-03-08 is US spring-forward (23-hour day in America/New_York).
+	today := time.Date(2026, 3, 9, 12, 0, 0, 0, loc)
+	if age := dayAgeInDays("2026-03-08", today); age != 1 {
+		t.Fatalf("DST yesterday age=%d, want 1", age)
+	}
+	if age := dayAgeInDays("2026-03-10", today); age != -1 {
+		t.Fatalf("tomorrow age=%d, want -1", age)
+	}
+	if DecayWeight(-1) != 1 {
+		t.Fatalf("tomorrow weight=%v, want 1", DecayWeight(-1))
+	}
+	if DecayWeight(-2) != 0 {
+		t.Fatalf("2-day future weight=%v, want 0", DecayWeight(-2))
+	}
+}
+
+func TestPruneStatsDataTimezoneTolerance(t *testing.T) {
+	now := time.Now()
+	tomorrow := now.AddDate(0, 0, 1).Format("2006-01-02")
+	twoDaysFuture := now.AddDate(0, 0, 2).Format("2006-01-02")
+	data := map[string]proxyConnectivityEntry{
+		"node": {
+			Days: map[string]dayCounts{
+				tomorrow:      {Success: 3, DelaySum: 300},
+				twoDaysFuture: {Success: 5, DelaySum: 500},
+			},
+		},
+	}
+	pruned := pruneStatsData(data, now)
+	if pruned["node"].Days[tomorrow].Success != 3 {
+		t.Fatalf("expected tomorrow entry kept, got %+v", pruned["node"].Days)
+	}
+	if _, exists := pruned["node"].Days[twoDaysFuture]; exists {
+		t.Fatalf("expected +2 day entry pruned, got %+v", pruned["node"].Days)
+	}
+}
+
+func TestMergeRawBlocksStaleNodeAfterLocalReset(t *testing.T) {
+	statsMu.Lock()
+	statsCache = map[string]proxyConnectivityEntry{}
+	statsLastOthers = map[string]proxyConnectivityEntry{}
+	statsHasBaseline = true
+	statsResets = map[string]resetGeneration{
+		"node-a": {Counter: 3, DeviceID: "android-1"},
+	}
+	statsClearAll = resetGeneration{}
+	statsLoaded = true
+	statsMu.Unlock()
+	defer ClearAll()
+
+	today := todayKey(time.Now())
+	remoteOthers, _ := json.Marshal(statsFileV2{
+		V: 2,
+		Data: map[string]proxyConnectivityEntry{
+			"node-a": {Days: map[string]dayCounts{today: {Success: 50, DelaySum: 5000}}},
+			"node-b": {Days: map[string]dayCounts{today: {Success: 10, DelaySum: 1000}}},
+		},
+	})
+	previousOthers, _ := json.Marshal(statsFileV2{V: 2, Data: map[string]proxyConnectivityEntry{}})
+	incomingWatermarks, _ := json.Marshal(resetWatermarksPayload{
+		V:      2,
+		Resets: map[string]resetGeneration{"node-a": {Counter: 2, DeviceID: "android-1"}},
+	})
+
+	raw := MergeRaw(string(previousOthers), string(remoteOthers), string(incomingWatermarks))
+	var res statsSyncMergeResult
+	if err := json.Unmarshal([]byte(raw), &res); err != nil || !res.OK {
+		t.Fatalf("MergeRaw failed: err=%v raw=%s", err, raw)
+	}
+	if _, exists := res.Merged["node-a"]; exists {
+		t.Fatalf("node-a should stay cleared when local reset generation is newer: %+v", res.Merged["node-a"])
+	}
+	if res.Merged["node-b"].Days[today].Success != 10 {
+		t.Fatalf("node-b should still merge, got %+v", res.Merged["node-b"])
+	}
+}

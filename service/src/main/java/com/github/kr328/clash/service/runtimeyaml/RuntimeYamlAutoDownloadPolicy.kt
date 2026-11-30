@@ -14,7 +14,7 @@ internal object RuntimeYamlAutoDownloadPolicy {
         if (interval == 0) return false
         if (lastCheckedAt <= 0L) return true
         val elapsed = now - lastCheckedAt
-        if (elapsed < 0L) return false
+        if (elapsed < 0L) return -elapsed > 5L * 60L * 1000L
         return elapsed >= interval.toLong() * 60L * 60L * 1000L
     }
 

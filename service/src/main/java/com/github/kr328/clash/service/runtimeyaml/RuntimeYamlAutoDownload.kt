@@ -148,7 +148,10 @@ internal object RuntimeYamlAutoDownloadBackoff {
         retryNotBeforeMs.set(0)
     }
 
-    fun isOpen(nowMs: Long): Boolean = nowMs >= retryNotBeforeMs.get()
+    fun isOpen(nowMs: Long): Boolean {
+        val target = retryNotBeforeMs.get()
+        return nowMs >= target || target - nowMs > 10L * 60L * 1000L
+    }
 
     fun noteFailure(nowMs: Long) {
         val index = (failureCount.incrementAndGet() - 1).coerceAtMost(delayMs.lastIndex)

@@ -4,6 +4,7 @@ package main
 import "C"
 
 import (
+	"encoding/json"
 	"errors"
 	"unsafe"
 
@@ -56,6 +57,7 @@ func flushFakeIPCache() *C.char {
 //export clearProxyConnectivityStats
 func clearProxyConnectivityStats(resetWatermarks C.c_string) C.int {
 	if connectivity.ClearAllWithResets(C.GoString(resetWatermarks)) {
+		tunnel.ApplyRuntimeConnectivityOrderAll()
 		return 1
 	}
 	return 0
@@ -64,6 +66,7 @@ func clearProxyConnectivityStats(resetWatermarks C.c_string) C.int {
 //export clearProxyConnectivityStatsFor
 func clearProxyConnectivityStatsFor(name C.c_string, resetWatermarks C.c_string) C.int {
 	if connectivity.ClearProxyWithResets(C.GoString(name), C.GoString(resetWatermarks)) {
+		tunnel.ApplyRuntimeConnectivityOrderAll()
 		return 1
 	}
 	return 0
@@ -84,6 +87,7 @@ func exportProxyConnectivityStats() *C.char {
 //export replaceProxyConnectivityStats
 func replaceProxyConnectivityStats(raw C.c_string) C.int {
 	if connectivity.ReplaceRaw(C.GoString(raw)) {
+		tunnel.ApplyRuntimeConnectivityOrderAll()
 		return 1
 	}
 	return 0
@@ -91,11 +95,18 @@ func replaceProxyConnectivityStats(raw C.c_string) C.int {
 
 //export mergeProxyConnectivityStats
 func mergeProxyConnectivityStats(previousOthers C.c_string, remoteOthers C.c_string, resetWatermarks C.c_string) *C.char {
-	return C.CString(connectivity.MergeRaw(
+	raw := connectivity.MergeRaw(
 		C.GoString(previousOthers),
 		C.GoString(remoteOthers),
 		C.GoString(resetWatermarks),
-	))
+	)
+	var status struct {
+		OK bool `json:"ok"`
+	}
+	if json.Unmarshal([]byte(raw), &status) == nil && status.OK {
+		tunnel.ApplyRuntimeConnectivityOrderAll()
+	}
+	return C.CString(raw)
 }
 
 //export notifyInstalledAppsChanged

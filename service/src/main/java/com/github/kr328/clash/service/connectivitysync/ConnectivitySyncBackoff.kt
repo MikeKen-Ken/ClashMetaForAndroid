@@ -44,8 +44,10 @@ internal object ConnectivitySyncBackoff {
         retryNotBeforeMs.set(0)
     }
 
-    fun isOpen(nowMs: Long = System.currentTimeMillis()): Boolean =
-        nowMs >= retryNotBeforeMs.get()
+    fun isOpen(nowMs: Long = System.currentTimeMillis()): Boolean {
+        val target = retryNotBeforeMs.get()
+        return nowMs >= target || target - nowMs > 10L * 60L * 1000L
+    }
 
     fun noteFailure(nowMs: Long = System.currentTimeMillis()) {
         val next = failureCount.incrementAndGet()

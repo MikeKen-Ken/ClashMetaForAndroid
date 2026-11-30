@@ -23,11 +23,7 @@ class ConnectivityStatsDesign(
         object ChooseSyncInterval : Request()
     }
 
-    val syncIntervalLabel: String = if (intervalHours == 168) {
-        "7d"
-    } else {
-        "${intervalHours}h"
-    }
+    val syncIntervalLabel: String = formatIntervalLabel(intervalHours)
 
     private val binding = DesignConnectivityStatsBinding
         .inflate(context.layoutInflater, context.root, false)
@@ -60,6 +56,21 @@ class ConnectivityStatsDesign(
         requests.trySend(Request.ChooseSyncInterval)
     }
 
+    fun setSyncIntervalHours(hours: Int) {
+        binding.syncIntervalView.text = formatIntervalLabel(hours)
+    }
+
+    fun setSyncing(syncing: Boolean) {
+        val enabled = !syncing
+        val alpha = if (syncing) 0.4f else 1f
+        binding.syncView.isEnabled = enabled
+        binding.syncView.isClickable = enabled
+        binding.syncView.alpha = alpha
+        binding.clearAllView.isEnabled = enabled
+        binding.clearAllView.isClickable = enabled
+        binding.clearAllView.alpha = alpha
+    }
+
     suspend fun replaceRows(rows: List<ConnectivityScoreRow>) {
         adapter.replaceAll(rows)
     }
@@ -70,5 +81,10 @@ class ConnectivityStatsDesign(
 
     fun setMergeStatus(status: ConnectivityMergeStatus) {
         header.setStatus(status)
+    }
+
+    companion object {
+        private fun formatIntervalLabel(hours: Int): String =
+            if (hours == 168) "7d" else "${hours}h"
     }
 }
