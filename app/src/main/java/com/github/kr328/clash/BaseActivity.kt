@@ -1,5 +1,6 @@
 package com.github.kr328.clash
 
+import android.content.Context
 import android.content.Intent
 import android.content.res.Configuration
 import android.os.Build
@@ -12,6 +13,7 @@ import com.github.kr328.clash.common.compat.isAllowForceDarkCompat
 import com.github.kr328.clash.common.compat.isLightNavigationBarCompat
 import com.github.kr328.clash.common.compat.isLightStatusBarsCompat
 import com.github.kr328.clash.common.compat.isSystemBarsTranslucentCompat
+import com.github.kr328.clash.common.compat.wrapSimplifiedChinese
 import com.github.kr328.clash.core.bridge.ClashException
 import com.github.kr328.clash.design.Design
 import com.github.kr328.clash.design.model.DarkMode
@@ -86,6 +88,10 @@ abstract class BaseActivity<D : Design<*>> : AppCompatActivity(),
                 it.resume(Unit)
             }
         }
+    }
+
+    override fun attachBaseContext(newBase: Context?) {
+        super.attachBaseContext(newBase?.wrapSimplifiedChinese())
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {

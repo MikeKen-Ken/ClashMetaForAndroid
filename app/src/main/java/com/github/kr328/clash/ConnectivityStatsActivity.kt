@@ -155,7 +155,7 @@ class ConnectivityStatsActivity : BaseActivity<ConnectivityStatsDesign>() {
                 phase = ConnectivityMergeStatus.Phase.Failed,
                 progress = 100,
                 finishedAt = stored.finishedAt.takeIf { it > 0L } ?: System.currentTimeMillis(),
-                error = stored.error ?: "Interrupted",
+                error = stored.error ?: "已中断",
             )
         } else {
             stored

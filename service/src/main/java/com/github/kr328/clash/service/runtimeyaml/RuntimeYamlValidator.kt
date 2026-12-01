@@ -9,17 +9,17 @@ internal object RuntimeYamlValidator {
     const val MAX_RUNTIME_YAML_BYTES = 10L * 1024L * 1024L
 
     fun validate(content: String) {
-        require(content.isNotEmpty()) { "Runtime YAML is empty" }
+        require(content.isNotEmpty()) { "运行时 YAML 为空" }
         require(content.toByteArray(Charsets.UTF_8).size <= MAX_RUNTIME_YAML_BYTES) {
-            "Runtime YAML is larger than 10 MB"
+            "运行时 YAML 大小超过 10 MB"
         }
         val loaded = try {
             Yaml(SafeConstructor(LoaderOptions())).load<Any?>(content)
         } catch (_: YAMLException) {
-            error("Runtime YAML must contain a top-level mapping")
+            error("运行时 YAML 顶层必须是键值映射")
         }
         require(loaded is Map<*, *> && loaded.isNotEmpty()) {
-            "Runtime YAML must contain a top-level mapping"
+            "运行时 YAML 顶层必须是键值映射"
         }
     }
 }
