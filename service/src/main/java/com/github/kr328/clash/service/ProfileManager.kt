@@ -55,8 +55,29 @@ class ProfileManager(private val context: Context) : IProfileManager,
     }
 
     override suspend fun importRuntimeYaml(name: String, sourcePath: String): UUID =
+        importRuntimeYamlForSlot(
+            name = name,
+            sourcePath = sourcePath,
+            slotSource = RuntimeYamlProfileSlot.SOURCE,
+            resolveSlot = RuntimeYamlProfileSlot::resolve,
+        )
+
+    override suspend fun importRuntimeYamlAll(name: String, sourcePath: String): UUID =
+        importRuntimeYamlForSlot(
+            name = name,
+            sourcePath = sourcePath,
+            slotSource = RuntimeYamlProfileSlot.SOURCE_ALL,
+            resolveSlot = RuntimeYamlProfileSlot::resolveAll,
+        )
+
+    private suspend fun importRuntimeYamlForSlot(
+        name: String,
+        sourcePath: String,
+        slotSource: String,
+        resolveSlot: (List<RuntimeYamlProfileSlot.Candidate>) -> UUID?,
+    ): UUID =
         runtimeYamlImportLock.withLock {
-            val uuid = RuntimeYamlProfileSlot.resolve(
+            val uuid = resolveSlot(
                 queryAll().map {
                     RuntimeYamlProfileSlot.Candidate(
                         it.uuid,
@@ -77,7 +98,7 @@ class ProfileManager(private val context: Context) : IProfileManager,
                         uuid,
                         Profile.Type.File,
                         name,
-                        RuntimeYamlProfileSlot.SOURCE,
+                        slotSource,
                     )
                 } else if (existingPending == null) {
                     preparePendingFromImported(uuid)

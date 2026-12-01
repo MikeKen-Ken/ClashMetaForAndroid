@@ -106,6 +106,12 @@ class ServiceStore(context: Context) {
         defaultValue = 0,
     )
 
+    /** True uses UDP-capable synced profile; false uses all-nodes synced companion profile. */
+    var runtimeYamlFilterUdp: Boolean by store.boolean(
+        key = "runtime_yaml_filter_udp",
+        defaultValue = true,
+    )
+
     /** True after the UI has published WebDAV settings, or after the one-time UI preference copy. */
     var connectivitySyncSettingsReady: Boolean by store.boolean(
         key = "connectivity_sync_settings_ready",

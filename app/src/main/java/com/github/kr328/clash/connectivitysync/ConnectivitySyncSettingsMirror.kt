@@ -25,6 +25,7 @@ object ConnectivitySyncSettingsMirror {
         val password: String,
         val syncIntervalHours: Int,
         val runtimeYamlIntervalHours: Int,
+        val runtimeYamlFilterUdp: Boolean,
     )
 
     private var visible = false
@@ -53,6 +54,7 @@ object ConnectivitySyncSettingsMirror {
             password = ui.webdavPassword,
             syncIntervalHours = ui.connectivitySyncIntervalHours,
             runtimeYamlIntervalHours = ui.runtimeYamlAutoDownloadIntervalHours,
+            runtimeYamlFilterUdp = ui.runtimeYamlFilterUdp,
         )
         if (current == lastPushed) return
         val service = ServiceStore(context)
@@ -63,6 +65,7 @@ object ConnectivitySyncSettingsMirror {
             intervalHours = current.syncIntervalHours,
         )
         service.publishRuntimeYamlAutoDownloadInterval(current.runtimeYamlIntervalHours)
+        service.runtimeYamlFilterUdp = current.runtimeYamlFilterUdp
         lastPushed = current
     }
 }
