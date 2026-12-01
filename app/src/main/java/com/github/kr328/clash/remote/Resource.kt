@@ -16,7 +16,9 @@ class Resource<T> {
         return suspendCancellableCoroutine { ctx ->
             val callback = object : Callback<T> {
                 override fun accept(value: T) {
-                    ctx.resume(value)
+                    if (ctx.isActive) {
+                        ctx.resume(value)
+                    }
                 }
             }
 
@@ -36,27 +38,34 @@ class Resource<T> {
         resetIfMatched(v)
     }
 
-    @Synchronized
     private fun get(callback: Callback<T>) {
-        val v = value
-
-        if (v == null) {
-            pending.add(callback)
-        } else {
+        val v = synchronized(this) {
+            val current = value
+            if (current == null) {
+                pending.add(callback)
+            }
+            current
+        }
+        if (v != null) {
             callback.accept(v)
         }
     }
 
-    @Synchronized
     private fun setAndNotify(value: T?) {
-        this.value = value
-
+        val callbacks = synchronized(this) {
+            this.value = value
+            if (value != null && pending.isNotEmpty()) {
+                val snapshot = pending.toList()
+                pending.clear()
+                snapshot
+            } else {
+                emptyList()
+            }
+        }
         if (value != null) {
-            pending.forEach {
+            callbacks.forEach {
                 it.accept(value)
             }
-
-            pending.clear()
         }
     }
 

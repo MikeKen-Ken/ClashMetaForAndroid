@@ -37,30 +37,30 @@ class Broadcasts(private val context: Application) {
                 Intents.ACTION_SERVICE_RECREATED -> {
                     clashRunning = false
 
-                    receivers.forEach {
+                    receivers.toList().forEach {
                         it.onServiceRecreated()
                     }
                 }
                 Intents.ACTION_CLASH_STARTED -> {
                     clashRunning = true
 
-                    receivers.forEach {
+                    receivers.toList().forEach {
                         it.onStarted()
                     }
                 }
                 Intents.ACTION_CLASH_STOPPED -> {
                     clashRunning = false
 
-                    receivers.forEach {
+                    receivers.toList().forEach {
                         it.onStopped(intent.getStringExtra(Intents.EXTRA_STOP_REASON))
                     }
                 }
                 Intents.ACTION_PROFILE_CHANGED ->
-                    receivers.forEach {
+                    receivers.toList().forEach {
                         it.onProfileChanged()
                     }
                 Intents.ACTION_PROFILE_UPDATE_COMPLETED ->
-                    receivers.forEach {
+                    receivers.toList().forEach {
                         it.onProfileUpdateCompleted(
                             intent.getStringExtra(Intents.EXTRA_UUID)?.let { raw ->
                                 runCatching { UUID.fromString(raw) }.getOrNull()
@@ -68,7 +68,7 @@ class Broadcasts(private val context: Application) {
                         )
                     }
                 Intents.ACTION_PROFILE_UPDATE_FAILED ->
-                    receivers.forEach {
+                    receivers.toList().forEach {
                         it.onProfileUpdateFailed(
                             intent.getStringExtra(Intents.EXTRA_UUID)?.let { raw ->
                                 runCatching { UUID.fromString(raw) }.getOrNull()
@@ -76,12 +76,12 @@ class Broadcasts(private val context: Application) {
                             intent.getStringExtra(Intents.EXTRA_FAIL_REASON))
                     }
                 Intents.ACTION_PROFILE_LOADED -> {
-                    receivers.forEach {
+                    receivers.toList().forEach {
                         it.onProfileLoaded()
                     }
                 }
                 Intents.ACTION_RUNTIME_CONFIG_UPDATED -> {
-                    receivers.forEach {
+                    receivers.toList().forEach {
                         it.onRuntimeConfigUpdated()
                     }
                 }

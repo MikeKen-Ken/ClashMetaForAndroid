@@ -114,7 +114,11 @@ class AccessControlActivity : BaseActivity<AccessControlDesign>() {
                             val data = clipboard?.primaryClip
 
                             if (data != null && data.itemCount > 0) {
-                                val packages = data.getItemAt(0).text.split("\n").toSet()
+                                val packages = data.getItemAt(0).text
+                                    ?.toString()
+                                    ?.split("\n")
+                                    ?.toSet()
+                                    ?: emptySet()
                                 val all = design.apps.map(AppInfo::packageName).intersect(packages)
 
                                 selected.clear()

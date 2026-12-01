@@ -29,7 +29,9 @@ class DebugActivity : BaseActivity<DebugDesign>() {
         while (isActive) {
             select<Unit> {
                 refreshTicker.onReceive {
-                    design.patchEntries(DebugLog.getEntries())
+                    if (activityStarted) {
+                        design.patchEntries(DebugLog.getEntries())
+                    }
                 }
                 design.requests.onReceive {
                     when (it) {
