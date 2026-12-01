@@ -2,10 +2,30 @@ function main(config) {
     const AUTO = "Auto";
     const DIRECT = "Direct";
     const FALLBACK = "Final";
-    /** 仅含日本节点：Google 系 + AI / Unity / DeepSeek 统一走这里 */
-    const JP = "JP";
-    /** 订阅节点名称中的日本标记：JP 组只收录日本节点 */
-    const JP_MARK = "🇯🇵";
+    /** 收录所有支持 Google（含 Gemini / AI Studio / Antigravity）的地区节点：Google 系 + AI / Unity / DeepSeek 统一走这里 */
+    const GOOGLE = "Google";
+    /** 不支持 Google / Gemini / AI Studio / Antigravity 的国家/地区国旗（中国大陆、港澳、俄白及受制裁/受限地区） */
+    const UNSUPPORTED_GOOGLE_FLAGS = new Set([
+        "🇨🇳", // 中国大陆
+        "🇭🇰", // 香港
+        "🇲🇴", // 澳门
+        "🇷🇺", // 俄罗斯
+        "🇧🇾", // 白俄罗斯
+        "🇮🇷", // 伊朗
+        "🇰🇵", // 朝鲜
+        "🇸🇾", // 叙利亚
+        "🇨🇺", // 古巴
+        "🇻🇪", // 委内瑞拉
+        "🇦🇫", // 阿富汗
+    ]);
+    /** 无国旗节点兜底匹配不支持 Google 的地区名称（保留中国台湾/台北等） */
+    const UNSUPPORTED_GOOGLE_NAME_RE =
+        /香港|Hong\s*Kong|澳门|Macau|Macao|中国(?!台湾|台北|高雄|台中|台南)|大陆|回国|China|Mainland|俄罗斯|莫斯科|圣彼得堡|Russia|Moscow|白俄罗斯|明斯克|Belarus|伊朗|德黑兰|Iran|朝鲜|北韩|North\s*Korea|DPRK|古巴|Cuba|叙利亚|Syria|委内瑞拉|Venezuela|阿富汗|Afghanistan|克里米亚|Crimea/i;
+    /** 无国旗节点安全缩写匹配（CN(?!2) 避开 CN2 线路；不匹配 CU/BY 避免误伤联通 CU9929 或英文 by） */
+    const UNSUPPORTED_GOOGLE_CODE_RE =
+        /(?:^|[^A-Za-z])(?:HK(?:G|T|BN|IX)?|MO|RU|CN(?!2))(?:$|[^A-Za-z])/i;
+    const INFO_NODE_RE =
+        /剩余流量|套餐到期|到期时间|过期时间|距离下次重置|重置流量|更新订阅|最新官网|官方网站|防失联|网址发布|traffic|expire/i;
 
     const DEFAULT_AUTO = "🚀 节点选择";
     const DEFAULT_DIRECT = "🎯 全球直连";
@@ -16,12 +36,12 @@ function main(config) {
 
     /**
      * 最终 proxy-groups 在客户端中的显示顺序。
-     * 除 PROXY_GROUP_ORDER_REST 外每一项为 group.name，须与上方 AUTO / JP 等常量一致。
+     * 除 PROXY_GROUP_ORDER_REST 外每一项为 group.name，须与上方 AUTO / GOOGLE 等常量一致。
      * DIRECT / FALLBACK 来自订阅里「全球直连」「漏网之鱼」经脚本改名后的 name，不写进列表时等同「未点名」，会走 __REST__ 或末尾兜底。
      */
     const PROXY_GROUP_ORDER = [
         AUTO,
-        JP,
+        GOOGLE,
         DIRECT,
         FALLBACK,
         PROXY_GROUP_ORDER_REST,
@@ -34,7 +54,7 @@ function main(config) {
      * 字段说明：
      * - type：Mihomo 规则类型，如 DOMAIN / DOMAIN-SUFFIX / DOMAIN-KEYWORD / PROCESS-NAME / IP-CIDR 等
      * - pattern：匹配内容（域名、进程名、IP 等）；type 为 MATCH 时可省略
-     * - target：策略组，可用上方常量 AUTO / JP / DIRECT / FALLBACK / REJECT，或任意已有组名
+     * - target：策略组，可用上方常量 AUTO / GOOGLE / DIRECT / FALLBACK / REJECT，或任意已有组名
      * - noResolve：可选，IP 类规则设为 true 时追加 ,no-resolve
      *
      * 进程规则需客户端开启 find-process-mode（建议 strict），否则 PROCESS-NAME 不生效。
@@ -42,7 +62,7 @@ function main(config) {
      * 示例：
      * { type: "DOMAIN-SUFFIX", pattern: "test.example.com", target: AUTO },
      * { type: "DOMAIN-KEYWORD", pattern: "debug", target: AUTO },
-     * { type: "PROCESS-NAME", pattern: "chrome.exe", target: JP },
+     * { type: "PROCESS-NAME", pattern: "chrome.exe", target: GOOGLE },
      * { type: "PROCESS-NAME", pattern: "WeChat.exe", target: DIRECT },
      * { type: "MATCH", target: "REJECT" }, // reject all
      */
@@ -189,24 +209,58 @@ function main(config) {
                 return name;
             };
 
-            const groupNames = new Set([AUTO, JP, DIRECT, FALLBACK]);
+            const groupNames = new Set([AUTO, GOOGLE, DIRECT, FALLBACK]);
             for (const g of config["proxy-groups"]) {
                 if (g && typeof g.name === "string" && g.name) {
                     groupNames.add(g.name);
                 }
             }
 
-            /** 日本节点：国旗优先，兼容「日本 / Japan / JP」命名；在裁剪尾字母前判定，且排除策略组与内置策略，避免环引用 */
-            const isJapanNode = (proxy) =>
-                typeof proxy === "string" &&
-                !groupNames.has(proxy) &&
-                !BUILTIN_POLICY_NAMES.has(proxy) &&
-                (proxy.includes(JP_MARK) || /日本|Japan|(?:^|[^A-Za-z])JP(?:$|[^A-Za-z])/i.test(proxy));
+            /** 提取节点名中的地区国旗 emoji（连续两个 Regional Indicator 码位 U+1F1E6..U+1F1FF），兼容 Boa / QuickJS / V8 */
+            const extractRegionFlags = (name) => {
+                const flags = [];
+                const chars = Array.from(name);
+                for (let i = 0; i < chars.length - 1; i++) {
+                    const cp1 = chars[i].codePointAt(0);
+                    const cp2 = chars[i + 1].codePointAt(0);
+                    if (cp1 >= 0x1f1e6 && cp1 <= 0x1f1ff && cp2 >= 0x1f1e6 && cp2 <= 0x1f1ff) {
+                        flags.push(chars[i] + chars[i + 1]);
+                        i++;
+                    }
+                }
+                return flags;
+            };
+
+            /**
+             * 支持 Google（含 Gemini / AI Studio / Antigravity）的地区节点：
+             * 在裁剪尾字母前判定，且排除策略组、内置策略与订阅信息伪节点；
+             * 含国旗时以最后一个国旗（落地地区）为准，避免误伤「🇺🇸 美国 CN2 GIA」「🇯🇵 日本 广港IPLC」「🇨🇳➡️🇯🇵 沪日专线」等中转节点；
+             * 无国旗时回退中英文地区名与安全缩写匹配。
+             */
+            const isGoogleSupportedNode = (proxy) => {
+                if (
+                    typeof proxy !== "string" ||
+                    groupNames.has(proxy) ||
+                    BUILTIN_POLICY_NAMES.has(proxy) ||
+                    INFO_NODE_RE.test(proxy)
+                ) {
+                    return false;
+                }
+                const flags = extractRegionFlags(proxy);
+                if (flags.length > 0) {
+                    const exitFlag = flags[flags.length - 1];
+                    return !UNSUPPORTED_GOOGLE_FLAGS.has(exitFlag);
+                }
+                return (
+                    !UNSUPPORTED_GOOGLE_NAME_RE.test(proxy) &&
+                    !UNSUPPORTED_GOOGLE_CODE_RE.test(proxy)
+                );
+            };
 
             const autoGroup = config["proxy-groups"][autoIndex];
             const rawAutoProxies = Array.isArray(autoGroup.proxies) ? autoGroup.proxies : [];
-            const japanIndexes = rawAutoProxies
-                .map((proxy, index) => (isJapanNode(proxy) ? index : -1))
+            const googleIndexes = rawAutoProxies
+                .map((proxy, index) => (isGoogleSupportedNode(proxy) ? index : -1))
                 .filter((index) => index >= 0);
 
             const rawProxyNames = new Set();
@@ -246,25 +300,25 @@ function main(config) {
             });
 
             const autoGroupProxies = Array.isArray(autoGroup.proxies) ? autoGroup.proxies : [];
-            const japanProxies = japanIndexes.map((index) => autoGroupProxies[index]).filter(Boolean);
-            if (japanProxies.length === 0) {
-                console.warn(`未匹配到 ${JP_MARK} 日本节点，${JP} 策略组回退为全部节点`);
+            const googleProxies = googleIndexes.map((index) => autoGroupProxies[index]).filter(Boolean);
+            if (googleProxies.length === 0) {
+                console.warn(`未匹配到支持 Google 的地区节点，${GOOGLE} 策略组回退为全部节点`);
             }
 
-            // JP 只收日本节点；整份继承 Auto 的 fallback / url / interval /
+            // Google 收录支持 Google 的地区节点；整份继承 Auto 的 fallback / url / interval /
             // max-connect-times，才会自己测速、参与积分重排，
             // 并在标题后显示 (connectTimes/maxConnectTimes)。
-            const jpGroup = {
+            const googleGroup = {
                 ...autoGroup,
-                name: JP,
-                proxies: japanProxies.length > 0 ? japanProxies : [...autoGroupProxies],
+                name: GOOGLE,
+                proxies: googleProxies.length > 0 ? googleProxies : [...autoGroupProxies],
             };
 
-            config["proxy-groups"].splice(autoIndex + 1, 0, jpGroup);
+            config["proxy-groups"].splice(autoIndex + 1, 0, googleGroup);
 
-            const nodeGroupNames = [autoGroup.name, JP];
+            const nodeGroupNames = [autoGroup.name, GOOGLE];
             config["proxy-groups"].forEach((group) => {
-                if (!group || group === autoGroup || group === jpGroup) {
+                if (!group || group === autoGroup || group === googleGroup) {
                     return;
                 }
                 if (group.name === DEFAULT_DIRECT || group.name === DIRECT) {
@@ -414,18 +468,18 @@ function main(config) {
             // c-wl-pxy.yaml 当前为空，与上方 ruleProvidersList 保持同步注释
             // { kind: "proxy", name: "c-wl-pxy", target: AUTO },
 
-            // 广告拦截优先于 JP 组：doubleclick 等 Google 广告域名仍走 REJECT
+            // 广告拦截优先于 Google 组：doubleclick 等 Google 广告域名仍走 REJECT
             { kind: "reject", name: "ads" },
 
-            // Google 系：域名 + Google IP 段 + Google 进程 → 仅日本节点
+            // Google 系：域名 + Google IP 段 + Google 进程 → Google 组（支持 Google 的地区节点）
             // 位于 c-dir 之前：想让某个 Google 域名直连，须写进 c-wl-dir（c-dir 不会生效）
-            { kind: "proxy", names: ["google", "googleip", "c-proc-google"], target: JP },
+            { kind: "proxy", names: ["google", "googleip", "c-proc-google"], target: GOOGLE },
 
             { kind: "direct", names: ["c-proc-dir", "c-dir"] },
 
-            // 进程 / 域名 / AI 三组 → JP（仅日本节点）；
+            // 进程 / 域名 / AI 三组 → Google 组（支持 Google 的地区节点）；
             // 位于 c-dir 之后，写进 c-dir 的域名照旧优先直连
-            { kind: "proxy", names: ["c-proc-jp", "c-jp", "ai"], target: JP },
+            { kind: "proxy", names: ["c-proc-jp", "c-jp", "ai"], target: GOOGLE },
             { kind: "proxy", name: "c-proc-pxy", target: AUTO },
             { kind: "proxy", name: "c-pxy", target: AUTO },
 
