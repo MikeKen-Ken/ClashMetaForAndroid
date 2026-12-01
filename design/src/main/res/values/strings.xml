@@ -514,6 +514,10 @@
     <string name="runtime_yaml_auto_download_6h">Every 6 hours</string>
     <string name="runtime_yaml_auto_download_12h">Every 12 hours</string>
     <string name="runtime_yaml_auto_download_24h">Every 24 hours</string>
+    <string name="runtime_yaml_filter_udp">过滤无 UDP 节点</string>
+    <string name="runtime_yaml_filter_udp_on_summary">已开启：使用仅含支持 UDP 节点的同步配置</string>
+    <string name="runtime_yaml_filter_udp_off_summary">已关闭：使用包含全部节点的同步配置</string>
+    <string name="runtime_yaml_all_variant_missing">尚未同步到全量节点配置，请先在桌面端重新合并并上传，再下载同步</string>
     <string name="upload">Upload</string>
     <string name="download">Download</string>
     <string name="proxy_search_hint">Search nodes…</string>

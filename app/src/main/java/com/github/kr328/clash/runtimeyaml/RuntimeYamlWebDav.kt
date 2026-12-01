@@ -14,8 +14,10 @@ import java.util.concurrent.TimeUnit
 internal object RuntimeYamlWebDav {
     const val MAX_RUNTIME_YAML_BYTES = 10 * 1024 * 1024
     const val FILE_NAME = "clash-runtime.yaml"
+    const val FILE_NAME_ALL = "clash-runtime-all.yaml"
     private const val LEGACY_DIR = "clash-runtime-yaml"
     private const val LEGACY_FILE_NAME = "runtime.yaml"
+    private const val LEGACY_FILE_NAME_ALL = "runtime-all.yaml"
 
     private val yamlMediaType = "application/yaml".toMediaType()
     private val http = OkHttpClient.Builder()
@@ -56,6 +58,15 @@ internal object RuntimeYamlWebDav {
         runCatching { getObject(store, FILE_NAME) }.getOrElse { error ->
             if (!isNotFound(error)) throw error
             getObject(store, "$LEGACY_DIR/$LEGACY_FILE_NAME")
+        }
+    }
+
+    suspend fun downloadAllOrNull(store: UiStore): ByteArray? = withContext(Dispatchers.IO) {
+        runCatching { getObject(store, FILE_NAME_ALL) }.getOrElse { primaryError ->
+            if (!isNotFound(primaryError)) throw primaryError
+            runCatching { getObject(store, "$LEGACY_DIR/$LEGACY_FILE_NAME_ALL") }.getOrElse { legacyError ->
+                if (isNotFound(legacyError)) null else throw legacyError
+            }
         }
     }
 

@@ -10,6 +10,7 @@ import com.github.kr328.clash.design.ui.ToastDuration
 import com.github.kr328.clash.design.util.showExceptionToast
 import com.github.kr328.clash.runtimeyaml.RuntimeYamlWebDav
 import com.github.kr328.clash.service.model.Profile
+import com.github.kr328.clash.service.runtimeyaml.RuntimeYamlProfileSlot
 import com.github.kr328.clash.util.withClash
 import com.github.kr328.clash.util.withProfile
 import kotlinx.coroutines.CancellationException
@@ -51,6 +52,8 @@ class ProfilesActivity : BaseActivity<ProfilesDesign>() {
                             downloadRuntimeYaml(design)
                         ProfilesDesign.Request.RuntimeYamlAutoDownloadChanged ->
                             ConnectivitySyncSettingsMirror.push(this@ProfilesActivity)
+                        is ProfilesDesign.Request.RuntimeYamlFilterUdpChanged ->
+                            handleRuntimeYamlFilterUdpChanged(design, it.enabled)
                         ProfilesDesign.Request.UpdateAll ->
                             withProfile {
                                 try {
@@ -68,15 +71,31 @@ class ProfilesActivity : BaseActivity<ProfilesDesign>() {
                         is ProfilesDesign.Request.Update ->
                             withProfile { update(it.profile.uuid) }
                         is ProfilesDesign.Request.Delete ->
-                            withProfile { delete(it.profile.uuid) }
+                            withProfile {
+                                delete(it.profile.uuid)
+                                if (RuntimeYamlProfileSlot.isManagedPrimary(it.profile.source)) {
+                                    queryAll()
+                                        .firstOrNull { p -> RuntimeYamlProfileSlot.isHiddenCompanion(p.source) }
+                                        ?.let { companion -> delete(companion.uuid) }
+                                }
+                            }
                         is ProfilesDesign.Request.Edit ->
                             startActivity(PropertiesActivity::class.intent.setUUID(it.profile.uuid))
                         is ProfilesDesign.Request.Active -> {
                             withProfile {
-                                if (it.profile.imported)
-                                    setActive(it.profile)
-                                else
+                                if (!it.profile.imported) {
                                     design.requestSave(it.profile)
+                                } else if (
+                                    RuntimeYamlProfileSlot.isManagedPrimary(it.profile.source) &&
+                                    !uiStore.runtimeYamlFilterUdp
+                                ) {
+                                    val companion = queryAll().firstOrNull { p ->
+                                        RuntimeYamlProfileSlot.isHiddenCompanion(p.source) && p.imported
+                                    }
+                                    setActive(companion ?: it.profile)
+                                } else {
+                                    setActive(it.profile)
+                                }
                             }
                         }
                         is ProfilesDesign.Request.Duplicate -> {
@@ -97,7 +116,44 @@ class ProfilesActivity : BaseActivity<ProfilesDesign>() {
 
     private suspend fun ProfilesDesign.fetch() {
         withProfile {
-            patchProfiles(queryAll())
+            val all = queryAll()
+            val companionActive = all.any {
+                RuntimeYamlProfileSlot.isHiddenCompanion(it.source) && it.active
+            }
+            val visible = all
+                .filterNot { RuntimeYamlProfileSlot.isHiddenCompanion(it.source) }
+                .map { profile ->
+                    if (companionActive && RuntimeYamlProfileSlot.isManagedPrimary(profile.source)) {
+                        profile.copy(active = true)
+                    } else {
+                        profile
+                    }
+                }
+            patchProfiles(visible)
+        }
+    }
+
+    private suspend fun handleRuntimeYamlFilterUdpChanged(design: ProfilesDesign, enabled: Boolean) {
+        ConnectivitySyncSettingsMirror.push(this@ProfilesActivity)
+        withProfile {
+            val all = queryAll()
+            val primary = all.firstOrNull { RuntimeYamlProfileSlot.isManagedPrimary(it.source) && it.imported }
+            val companion = all.firstOrNull { RuntimeYamlProfileSlot.isHiddenCompanion(it.source) && it.imported }
+            if (enabled) {
+                if (primary != null && companion?.active == true) {
+                    setActive(primary)
+                    design.fetch()
+                }
+            } else if (companion != null) {
+                if (primary?.active == true || !companion.active) {
+                    setActive(companion)
+                    design.fetch()
+                }
+            } else {
+                uiStore.runtimeYamlFilterUdp = true
+                ConnectivitySyncSettingsMirror.push(this@ProfilesActivity)
+                design.showToast(R.string.runtime_yaml_all_variant_missing, ToastDuration.Long)
+            }
         }
     }
 
@@ -143,19 +199,35 @@ class ProfilesActivity : BaseActivity<ProfilesDesign>() {
 
         try {
             val cacheFile = File(filesDir, "runtime-yaml-import.yaml")
+            val cacheFileAll = File(filesDir, "runtime-yaml-import-all.yaml")
             try {
                 val bytes = RuntimeYamlWebDav.download(uiStore)
+                val allBytes = RuntimeYamlWebDav.downloadAllOrNull(uiStore)
                 withContext(Dispatchers.IO) {
                     cacheFile.writeBytes(bytes)
+                    if (allBytes != null) {
+                        cacheFileAll.writeBytes(allBytes)
+                    }
                 }
                 withProfile {
-                    val uuid = importRuntimeYaml("Imported runtime YAML", cacheFile.absolutePath)
-                    val profile = queryByUUID(uuid)
+                    val primaryUuid = importRuntimeYaml("Imported runtime YAML", cacheFile.absolutePath)
+                    val companionUuid = if (allBytes != null) {
+                        importRuntimeYamlAll("Imported runtime YAML (All)", cacheFileAll.absolutePath)
+                    } else {
+                        null
+                    }
+                    val targetUuid = if (!uiStore.runtimeYamlFilterUdp && companionUuid != null) {
+                        companionUuid
+                    } else {
+                        primaryUuid
+                    }
+                    val profile = queryByUUID(targetUuid)
                         ?: error("Imported runtime YAML profile was not found")
                     setActive(profile)
                 }
             } finally {
                 cacheFile.delete()
+                cacheFileAll.delete()
             }
             design.fetch()
             design.showToast(R.string.runtime_yaml_imported, ToastDuration.Long)

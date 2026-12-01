@@ -17,6 +17,7 @@ import java.util.concurrent.atomic.AtomicReference
 
 private const val STATE_FILE = "runtime-yaml-auto-download.json"
 private const val SLOT_NAME = "Imported runtime YAML"
+private const val SLOT_ALL_NAME = "Imported runtime YAML (All)"
 
 private val stateJson = Json { ignoreUnknownKeys = true; encodeDefaults = true }
 
@@ -26,6 +27,9 @@ internal data class RuntimeYamlAutoDownloadState(
     val etag: String = "",
     val lastModified: String = "",
     val path: String = "",
+    val etagAll: String = "",
+    val lastModifiedAll: String = "",
+    val pathAll: String = "",
 )
 
 internal object RuntimeYamlAutoDownload {
@@ -42,18 +46,50 @@ internal object RuntimeYamlAutoDownload {
         if (!RuntimeYamlAutoDownloadBackoff.isOpen(now)) return
 
         try {
+            var nextState = state.copy(lastCheckedAt = now)
             when (val fetched = withContext(Dispatchers.IO) { RuntimeYamlRemote.fetch(settings, state) }) {
                 FetchResult.NotFound -> {
-                    saveState(context, state.copy(lastCheckedAt = now))
-                    RuntimeYamlAutoDownloadBackoff.clear()
                     Log.i("Runtime YAML auto download: no file on WebDAV")
                 }
                 is FetchResult.NotModified -> {
-                    saveChecked(context, now, fetched.path, fetched.etag, fetched.lastModified)
+                    nextState = nextState.copy(
+                        path = fetched.path,
+                        etag = fetched.etag,
+                        lastModified = fetched.lastModified,
+                    )
                     Log.i("Runtime YAML auto download: unchanged")
                 }
-                is FetchResult.Changed -> applyChanged(context, profiles, fetched, now)
+                is FetchResult.Changed -> {
+                    applyChanged(context, profiles, fetched, isAll = false)
+                    nextState = nextState.copy(
+                        path = fetched.path,
+                        etag = fetched.etag,
+                        lastModified = fetched.lastModified,
+                    )
+                }
             }
+
+            when (val fetchedAll = withContext(Dispatchers.IO) { RuntimeYamlRemote.fetchAll(settings, state) }) {
+                FetchResult.NotFound -> Unit
+                is FetchResult.NotModified -> {
+                    nextState = nextState.copy(
+                        pathAll = fetchedAll.path,
+                        etagAll = fetchedAll.etag,
+                        lastModifiedAll = fetchedAll.lastModified,
+                    )
+                }
+                is FetchResult.Changed -> {
+                    applyChanged(context, profiles, fetchedAll, isAll = true)
+                    nextState = nextState.copy(
+                        pathAll = fetchedAll.path,
+                        etagAll = fetchedAll.etag,
+                        lastModifiedAll = fetchedAll.lastModified,
+                    )
+                }
+            }
+
+            saveState(context, nextState)
+            RuntimeYamlAutoDownloadBackoff.clear()
         } catch (error: CancellationException) {
             throw error
         } catch (error: Throwable) {
@@ -66,51 +102,48 @@ internal object RuntimeYamlAutoDownload {
         context: Context,
         profiles: ProfileManager,
         fetched: FetchResult.Changed,
-        now: Long,
+        isAll: Boolean,
     ) {
         val text = RuntimeYamlAutoDownloadPolicy.decodeUtf8(fetched.bytes)
         RuntimeYamlValidator.validate(text)
-        if (RuntimeYamlAutoDownloadPolicy.sameContent(readLocal(context, profiles), text)) {
-            saveChecked(context, now, fetched.path, fetched.etag, fetched.lastModified)
-            Log.i("Runtime YAML auto download: unchanged")
+        val localText = if (isAll) readLocalAll(context, profiles) else readLocal(context, profiles)
+        if (RuntimeYamlAutoDownloadPolicy.sameContent(localText, text)) {
+            Log.i("Runtime YAML auto download (${if (isAll) "all" else "primary"}): unchanged")
             return
         }
-        val cache = File(context.cacheDir, "runtime-yaml-auto-download.yaml")
+        val cacheName = if (isAll) "runtime-yaml-auto-download-all.yaml" else "runtime-yaml-auto-download.yaml"
+        val cache = File(context.cacheDir, cacheName)
         try {
             withContext(Dispatchers.IO) {
                 cache.writeText(text, Charsets.UTF_8)
             }
-            profiles.importRuntimeYaml(SLOT_NAME, cache.absolutePath)
+            if (isAll) {
+                profiles.importRuntimeYamlAll(SLOT_ALL_NAME, cache.absolutePath)
+            } else {
+                profiles.importRuntimeYaml(SLOT_NAME, cache.absolutePath)
+            }
         } finally {
             withContext(Dispatchers.IO) {
                 cache.delete()
             }
         }
-        saveChecked(context, now, fetched.path, fetched.etag, fetched.lastModified)
-        Log.i("Runtime YAML auto download: imported")
-    }
-
-    private fun saveChecked(
-        context: Context,
-        now: Long,
-        path: String,
-        etag: String,
-        lastModified: String,
-    ) {
-        saveState(
-            context,
-            RuntimeYamlAutoDownloadState(
-                lastCheckedAt = now,
-                etag = etag,
-                lastModified = lastModified,
-                path = path,
-            ),
-        )
-        RuntimeYamlAutoDownloadBackoff.clear()
+        Log.i("Runtime YAML auto download (${if (isAll) "all" else "primary"}): imported")
     }
 
     private suspend fun readLocal(context: Context, profiles: ProfileManager): String? {
         val uuid = RuntimeYamlProfileSlot.resolve(
+            profiles.queryAll().map {
+                RuntimeYamlProfileSlot.Candidate(it.uuid, it.type, it.source, it.active)
+            },
+        ) ?: return null
+        val file = context.importedDir.resolve(uuid.toString()).resolve("config.yaml")
+        return withContext(Dispatchers.IO) {
+            if (!file.isFile) null else file.readText(Charsets.UTF_8)
+        }
+    }
+
+    private suspend fun readLocalAll(context: Context, profiles: ProfileManager): String? {
+        val uuid = RuntimeYamlProfileSlot.resolveAll(
             profiles.queryAll().map {
                 RuntimeYamlProfileSlot.Candidate(it.uuid, it.type, it.source, it.active)
             },

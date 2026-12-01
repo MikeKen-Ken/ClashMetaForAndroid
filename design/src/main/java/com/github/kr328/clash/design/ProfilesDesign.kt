@@ -28,6 +28,7 @@ class ProfilesDesign(context: Context) : Design<ProfilesDesign.Request>(context)
         object UploadRuntimeYaml : Request()
         object DownloadRuntimeYaml : Request()
         object RuntimeYamlAutoDownloadChanged : Request()
+        data class RuntimeYamlFilterUdpChanged(val enabled: Boolean) : Request()
         data class Active(val profile: Profile) : Request()
         data class Update(val profile: Profile) : Request()
         data class Edit(val profile: Profile) : Request()
@@ -107,11 +108,28 @@ class ProfilesDesign(context: Context) : Design<ProfilesDesign.Request>(context)
 
         menu.master = this
         menu.self = dialog
+        val store = UiStore(context)
         menu.autoDownload.subtext = runtimeYamlIntervalLabel(
-            UiStore(context).runtimeYamlAutoDownloadIntervalHours,
+            store.runtimeYamlAutoDownloadIntervalHours,
+        )
+        menu.filterUdpCheckbox.isChecked = store.runtimeYamlFilterUdp
+        menu.filterUdpSubtext.text = context.getString(
+            if (store.runtimeYamlFilterUdp) {
+                R.string.runtime_yaml_filter_udp_on_summary
+            } else {
+                R.string.runtime_yaml_filter_udp_off_summary
+            },
         )
         dialog.setContentView(menu.root)
         dialog.show()
+    }
+
+    fun toggleRuntimeYamlFilterUdp(dialog: Dialog) {
+        val store = UiStore(context)
+        val next = !store.runtimeYamlFilterUdp
+        store.runtimeYamlFilterUdp = next
+        dialog.dismiss()
+        requests.trySend(Request.RuntimeYamlFilterUdpChanged(next))
     }
 
     fun requestRuntimeYamlAutoDownloadInterval(dialog: Dialog) {

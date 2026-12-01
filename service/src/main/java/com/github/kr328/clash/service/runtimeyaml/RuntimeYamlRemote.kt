@@ -9,6 +9,8 @@ import java.util.concurrent.TimeUnit
 internal object RuntimeYamlRemote {
     private const val PRIMARY = "clash-runtime.yaml"
     private const val LEGACY = "clash-runtime-yaml/runtime.yaml"
+    private const val ALL_NODES = "clash-runtime-all.yaml"
+    private const val LEGACY_ALL_NODES = "clash-runtime-yaml/runtime-all.yaml"
 
     private val http = OkHttpClient.Builder()
         .connectTimeout(20, TimeUnit.SECONDS)
@@ -22,30 +24,41 @@ internal object RuntimeYamlRemote {
         settings: RuntimeYamlAutoDownloadSettings,
         state: RuntimeYamlAutoDownloadState,
     ): FetchResult {
-        val primary = get(settings, PRIMARY, state)
+        val primary = get(settings, PRIMARY, state.path, state.etag, state.lastModified)
         if (primary !is FetchResult.NotFound) return primary
-        return get(settings, LEGACY, state)
+        return get(settings, LEGACY, state.path, state.etag, state.lastModified)
+    }
+
+    fun fetchAll(
+        settings: RuntimeYamlAutoDownloadSettings,
+        state: RuntimeYamlAutoDownloadState,
+    ): FetchResult {
+        val primary = get(settings, ALL_NODES, state.pathAll, state.etagAll, state.lastModifiedAll)
+        if (primary !is FetchResult.NotFound) return primary
+        return get(settings, LEGACY_ALL_NODES, state.pathAll, state.etagAll, state.lastModifiedAll)
     }
 
     private fun get(
         settings: RuntimeYamlAutoDownloadSettings,
         path: String,
-        state: RuntimeYamlAutoDownloadState,
+        prevPath: String,
+        prevEtag: String,
+        prevLastModified: String,
     ): FetchResult {
         val request = Request.Builder()
             .url(objectUrl(settings.url, path))
             .header("Authorization", Credentials.basic(settings.username.trim(), settings.password))
             .get()
-        if (state.path == path) {
-            if (state.etag.isNotBlank()) request.header("If-None-Match", state.etag)
-            if (state.lastModified.isNotBlank()) request.header("If-Modified-Since", state.lastModified)
+        if (prevPath == path) {
+            if (prevEtag.isNotBlank()) request.header("If-None-Match", prevEtag)
+            if (prevLastModified.isNotBlank()) request.header("If-Modified-Since", prevLastModified)
         }
         return http.newCall(request.build()).execute().use { response ->
             when (response.code) {
                 304 -> FetchResult.NotModified(
                     path = path,
-                    etag = response.header("ETag").orEmpty().ifBlank { state.etag },
-                    lastModified = response.header("Last-Modified").orEmpty().ifBlank { state.lastModified },
+                    etag = response.header("ETag").orEmpty().ifBlank { prevEtag },
+                    lastModified = response.header("Last-Modified").orEmpty().ifBlank { prevLastModified },
                 )
                 404 -> FetchResult.NotFound
                 in 200..299 -> {

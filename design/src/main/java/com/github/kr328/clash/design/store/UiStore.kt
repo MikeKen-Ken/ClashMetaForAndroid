@@ -75,6 +75,12 @@ class UiStore(context: Context) {
         defaultValue = 0,
     )
 
+    /** True uses UDP-capable synced profile; false uses all-nodes synced companion profile. */
+    var runtimeYamlFilterUdp: Boolean by store.boolean(
+        key = "runtime_yaml_filter_udp",
+        defaultValue = true,
+    )
+
     var proxyExcludeNotSelectable by store.boolean(
         key = "proxy_exclude_not_selectable",
         defaultValue = false,
