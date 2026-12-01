@@ -7,7 +7,7 @@ import java.util.*
 
 class TimeZoneModule(service: Service) : Module<Unit>(service) {
     override suspend fun run() {
-        val timeZones = receiveBroadcast {
+        val timeZones = receiveBroadcast(requireSelf = false) {
             addAction(Intent.ACTION_TIMEZONE_CHANGED)
         }
 

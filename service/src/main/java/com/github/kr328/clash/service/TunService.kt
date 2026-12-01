@@ -6,7 +6,6 @@ import android.net.ProxyInfo
 import android.net.VpnService
 import android.os.Build
 import com.github.kr328.clash.common.log.Log
-import com.github.kr328.clash.core.Clash
 import com.github.kr328.clash.service.clash.clashRuntime
 import com.github.kr328.clash.service.clash.module.*
 import com.github.kr328.clash.service.model.AccessControlMode
@@ -94,9 +93,6 @@ class TunService : VpnService(), CoroutineScope by CoroutineScope(Dispatchers.De
 
         selfStarted = true
         StatusProvider.serviceRunning = true
-
-        // Reset traffic statistics when starting TunService
-        Clash.reset()
 
         StaticNotificationModule.createNotificationChannel(this)
         StaticNotificationModule.notifyLoadingNotification(this)

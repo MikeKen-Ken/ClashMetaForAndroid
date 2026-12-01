@@ -32,9 +32,16 @@ class DynamicNotificationModule(service: Service) : Module<Unit>(service) {
         .setContentIntent(service.mainTaskPendingIntent(R.id.nf_clash_status))
 
     private val notificationManager = NotificationManagerCompat.from(service)
+    private var lastTotal: Long = Long.MIN_VALUE
+    private var titleDirty: Boolean = true
 
     private fun update() {
         val total = Clash.queryTrafficTotal()
+        if (total == lastTotal && !titleDirty) {
+            return
+        }
+        lastTotal = total
+        titleDirty = false
 
         val uploaded = total.trafficUpload()
         val downloaded = total.trafficDownload()
@@ -78,6 +85,7 @@ class DynamicNotificationModule(service: Service) : Module<Unit>(service) {
                 }
                 profileLoaded.onReceive {
                     builder.setContentTitle(StatusProvider.currentProfile ?: "Not selected")
+                    titleDirty = true
                 }
                 if (shouldUpdate) {
                     ticker.onReceive {
