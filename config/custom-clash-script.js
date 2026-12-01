@@ -50,10 +50,6 @@ function main(config) {
         // { type: "MATCH", target: "REJECT" }, // reject all
         // { type: "DOMAIN-SUFFIX", pattern: "example.com", target: AUTO },
         // { type: "PROCESS-NAME", pattern: "YourApp.exe", target: AUTO },
-        { type: "IP-CIDR", pattern: "130.94.32.254/32", target: DIRECT, noResolve: true },
-        { type: "IP-CIDR", pattern: "130.94.45.104/32", target: DIRECT, noResolve: true },
-        { type: "IP-CIDR", pattern: "23.95.79.141/32", target: DIRECT, noResolve: true },
-        { type: "IP-CIDR", pattern: "23.95.79.153/32", target: DIRECT, noResolve: true },
     ];
 
     /** @param {{ type: string; pattern?: string; target: string; noResolve?: boolean }} rule */
@@ -116,25 +112,38 @@ function main(config) {
         return out;
     };
 
+    const AUTO_GROUP_PROPS = {
+        name: AUTO,
+        type: "fallback",
+        url: "https://www.gstatic.com/generate_204",
+        interval: 7200,
+        "max-failed-times": 1,
+        "max-connect-times": 15,
+        "expected-status": 204,
+        lazy: false,
+        "disable-udp": false,
+    };
+
+    const BUILTIN_POLICY_NAMES = new Set(["DIRECT", "REJECT", "REJECT-DROP", "PASS", "COMPATIBLE"]);
+
+    const stripAutoTestFields = (group) => {
+        delete group.url;
+        delete group.interval;
+        delete group.timeout;
+        delete group.lazy;
+        delete group["expected-status"];
+        delete group["max-failed-times"];
+        delete group["max-connect-times"];
+    };
+
     const modifyProxyGroup = (group) => {
-        const groupModifications = {
-            "🚀 节点选择": {
-                name: AUTO,
-                type: "fallback",
-                url: "https://www.gstatic.com/generate_204",
-                interval: 7200,
-                "max-failed-times": 1,
-                "max-connect-times": 15,
-                "expected-status": 204,
-                lazy: false,
-                "disable-udp": false,
-            },
-        };
-        if (groupModifications[group.name]) {
-            return { ...group, ...groupModifications[group.name] };
+        if (group.name === DEFAULT_AUTO) {
+            return { ...group, ...AUTO_GROUP_PROPS };
         }
-        if (group.proxies) {
-            group.proxies = group.proxies.map((proxy) => proxy.replaceAll(DEFAULT_AUTO, AUTO));
+        if (Array.isArray(group.proxies)) {
+            group.proxies = group.proxies.map((proxy) =>
+                typeof proxy === "string" ? proxy.replaceAll(DEFAULT_AUTO, AUTO) : proxy
+            );
         }
         return group;
     };
@@ -153,41 +162,91 @@ function main(config) {
         config["proxy-groups"] = config["proxy-groups"].map(modifyProxyGroup);
 
         if (config["proxy-groups"].length > 0) {
+            let autoIndex = config["proxy-groups"].findIndex((g) => g && g.name === AUTO);
+            if (autoIndex < 0) {
+                autoIndex = 0;
+                const oldAutoName = config["proxy-groups"][0].name;
+                config["proxy-groups"][0] = { ...config["proxy-groups"][0], ...AUTO_GROUP_PROPS };
+                if (typeof oldAutoName === "string" && oldAutoName !== AUTO) {
+                    config["proxy-groups"].slice(1).forEach((group) => {
+                        if (Array.isArray(group.proxies)) {
+                            group.proxies = group.proxies.map((p) => (p === oldAutoName ? AUTO : p));
+                        }
+                    });
+                }
+            }
+
+            /** 沿用原有尾字母裁剪规则，仅对 config.proxies 生效并配合碰撞检查，避免重名崩溃或误裁策略名 */
             const removeLastChar = (name) => {
-                if (name.length > 1 && /^[A-Z]$/i.test(name.slice(-1)) && name.slice(-2, -1) !== "-") {
+                if (
+                    typeof name === "string" &&
+                    name.length > 1 &&
+                    /^[A-Z]$/i.test(name.slice(-1)) &&
+                    name.slice(-2, -1) !== "-"
+                ) {
                     return name.slice(0, -1);
                 }
                 return name;
             };
 
-            /** 日本节点：国旗优先，兼容「日本 / Japan / JP」命名；在裁剪尾字母前判定，避免 JP/Japan 被误裁 */
+            const groupNames = new Set([AUTO, JP, DIRECT, FALLBACK]);
+            for (const g of config["proxy-groups"]) {
+                if (g && typeof g.name === "string" && g.name) {
+                    groupNames.add(g.name);
+                }
+            }
+
+            /** 日本节点：国旗优先，兼容「日本 / Japan / JP」命名；在裁剪尾字母前判定，且排除策略组与内置策略，避免环引用 */
             const isJapanNode = (proxy) =>
                 typeof proxy === "string" &&
+                !groupNames.has(proxy) &&
+                !BUILTIN_POLICY_NAMES.has(proxy) &&
                 (proxy.includes(JP_MARK) || /日本|Japan|(?:^|[^A-Za-z])JP(?:$|[^A-Za-z])/i.test(proxy));
-            const rawFirstGroupProxies = Array.isArray(config["proxy-groups"][0].proxies)
-                ? config["proxy-groups"][0].proxies
-                : [];
-            const japanIndexes = rawFirstGroupProxies
+
+            const autoGroup = config["proxy-groups"][autoIndex];
+            const rawAutoProxies = Array.isArray(autoGroup.proxies) ? autoGroup.proxies : [];
+            const japanIndexes = rawAutoProxies
                 .map((proxy, index) => (isJapanNode(proxy) ? index : -1))
                 .filter((index) => index >= 0);
 
-            if (config.proxies) {
-                config.proxies = config.proxies.map((proxy) => {
-                    proxy.name = removeLastChar(proxy.name);
-                    return proxy;
-                });
+            const rawProxyNames = new Set();
+            const candidateCounts = new Map();
+            const proxyList = Array.isArray(config.proxies) ? config.proxies : [];
+            for (const proxy of proxyList) {
+                if (!proxy || typeof proxy.name !== "string") {
+                    continue;
+                }
+                rawProxyNames.add(proxy.name);
+                const candidate = removeLastChar(proxy.name);
+                candidateCounts.set(candidate, (candidateCounts.get(candidate) || 0) + 1);
+            }
+
+            const proxyRenameMap = new Map();
+            for (const proxy of proxyList) {
+                if (!proxy || typeof proxy.name !== "string") {
+                    continue;
+                }
+                const oldName = proxy.name;
+                const candidate = removeLastChar(oldName);
+                const canRename =
+                    candidate !== oldName &&
+                    candidateCounts.get(candidate) === 1 &&
+                    !rawProxyNames.has(candidate) &&
+                    !groupNames.has(candidate) &&
+                    !BUILTIN_POLICY_NAMES.has(candidate);
+                const finalName = canRename ? candidate : oldName;
+                proxyRenameMap.set(oldName, finalName);
+                proxy.name = finalName;
             }
 
             config["proxy-groups"].forEach((group) => {
-                if (group.proxies) {
-                    group.proxies = group.proxies.map(removeLastChar);
+                if (Array.isArray(group.proxies)) {
+                    group.proxies = group.proxies.map((proxy) => proxyRenameMap.get(proxy) ?? proxy);
                 }
             });
 
-            const firstGroup = config["proxy-groups"][0];
-            const firstGroupProxies = Array.isArray(firstGroup.proxies) ? firstGroup.proxies : [];
-
-            const japanProxies = japanIndexes.map((index) => firstGroupProxies[index]).filter(Boolean);
+            const autoGroupProxies = Array.isArray(autoGroup.proxies) ? autoGroup.proxies : [];
+            const japanProxies = japanIndexes.map((index) => autoGroupProxies[index]).filter(Boolean);
             if (japanProxies.length === 0) {
                 console.warn(`未匹配到 ${JP_MARK} 日本节点，${JP} 策略组回退为全部节点`);
             }
@@ -196,47 +255,61 @@ function main(config) {
             // max-connect-times，才会自己测速、参与积分重排，
             // 并在标题后显示 (connectTimes/maxConnectTimes)。
             const jpGroup = {
-                ...firstGroup,
+                ...autoGroup,
                 name: JP,
-                proxies: japanProxies.length > 0 ? japanProxies : firstGroupProxies,
+                proxies: japanProxies.length > 0 ? japanProxies : [...autoGroupProxies],
             };
 
-            config["proxy-groups"].splice(1, 0, jpGroup);
+            config["proxy-groups"].splice(autoIndex + 1, 0, jpGroup);
 
-            config["proxy-groups"].slice(2).forEach((group) => {
-                // JP 与 Auto 同为节点列表组，勿改写为策略组引用
-                if (group.name === JP) {
+            const nodeGroupNames = [autoGroup.name, JP];
+            config["proxy-groups"].forEach((group) => {
+                if (!group || group === autoGroup || group === jpGroup) {
                     return;
-                }
-                if (group.proxies && Array.isArray(group.proxies)) {
-                    const autoName = config["proxy-groups"][0].name;
-                    // 可选的节点组：Auto / JP；新增节点组时在此补充
-                    const nodeGroupNames = [autoName, JP];
-                    // 按组名定序：Direct 默认 DIRECT；其余（如 Final）默认 Auto
-                    if (group.name === DEFAULT_DIRECT || group.name === DIRECT) {
-                        group.proxies = ["DIRECT", ...nodeGroupNames];
-                    } else {
-                        group.proxies = [...nodeGroupNames, "DIRECT"];
-                    }
                 }
                 if (group.name === DEFAULT_DIRECT || group.name === DIRECT) {
                     // 已经叫 Direct 时也要落成 select。停在 fallback / url-test 上时，
                     // DIRECT 还没测速成功就会被跳过，组会落到 Auto 或别的节点。
                     group.name = DIRECT;
                     group.type = "select";
-                    delete group.url;
-                    delete group.interval;
-                    delete group.timeout;
-                    delete group.lazy;
-                } else if (group.name === DEFAULT_FALLBACK) {
+                    group.proxies = ["DIRECT", ...nodeGroupNames];
+                    stripAutoTestFields(group);
+                } else if (group.name === DEFAULT_FALLBACK || group.name === FALLBACK) {
                     group.name = FALLBACK;
+                    group.type = "select";
+                    group.proxies = [...nodeGroupNames, "DIRECT"];
+                    stripAutoTestFields(group);
+                } else if (!group.type || group.type === "select") {
+                    group.proxies = [...nodeGroupNames, "DIRECT"];
+                } else if (Array.isArray(group.proxies)) {
+                    // 保留订阅中非 select 自动测速/负载均衡组的原有节点，仅同步改名引用
+                    group.proxies = group.proxies.map((p) => {
+                        if (p === DEFAULT_DIRECT) return DIRECT;
+                        if (p === DEFAULT_FALLBACK) return FALLBACK;
+                        return p;
+                    });
                 }
             });
+
+            if (!config["proxy-groups"].some((g) => g && g.name === DIRECT)) {
+                config["proxy-groups"].push({
+                    name: DIRECT,
+                    type: "select",
+                    proxies: ["DIRECT", ...nodeGroupNames],
+                });
+            }
+            if (!config["proxy-groups"].some((g) => g && g.name === FALLBACK)) {
+                config["proxy-groups"].push({
+                    name: FALLBACK,
+                    type: "select",
+                    proxies: [...nodeGroupNames, "DIRECT"],
+                });
+            }
 
             config["proxy-groups"] = reorderProxyGroupsByTemplate(config["proxy-groups"], PROXY_GROUP_ORDER);
         }
 
-        /** raw 规则集分支：DustinWin mihomo-ruleset；custome-rule release（c-*） */
+        /** raw 规则集分支：DustinWin mihomo-ruleset；custome-rule release（c-* 及带补丁的 games-cn） */
         const RULESET_RAW_BASE = {
             dustinwin: "https://raw.githubusercontent.com/DustinWin/ruleset_geodata/mihomo-ruleset",
             custome: "https://raw.githubusercontent.com/MikeKen-Ken/custome-rule/release",
@@ -244,8 +317,9 @@ function main(config) {
         /** MetaCubeX/meta-rules-dat（v2fly geosite / geoip 每日生成）：geosite 与 geoip 分目录，URL 单独拼接 */
         const METACUBEX_GEO_BASE = "https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/meta/geo";
 
-        /** 与 custome-rule release 文件名一致：c-* 自建 */
-        const isCustomeRuleset = (name) => name.startsWith("c-");
+        /** 与 custome-rule release 文件名一致：c-* 自建 + 带补丁的 games-cn */
+        const CUSTOME_EXTRA_RULESETS = new Set(["games-cn"]);
+        const isCustomeRuleset = (name) => name.startsWith("c-") || CUSTOME_EXTRA_RULESETS.has(name);
 
         const ruleProvidersList = [
             // https://github.com/DustinWin/ruleset_geodata/tree/mihomo-ruleset
@@ -274,7 +348,8 @@ function main(config) {
             ["c-proc-jp", "c-proc-jp.list", "classical", "text"],
             ["c-proc-google", "c-proc-google.list", "classical", "text"],
             ["c-wl-dir", "c-wl-dir.mrs", "domain", "mrs"],
-            ["c-wl-pxy", "c-wl-pxy.mrs", "domain", "mrs"],
+            // c-wl-pxy.yaml 当前为空，CI 不会发布 c-wl-pxy.mrs；有域名后再取消注释
+            // ["c-wl-pxy", "c-wl-pxy.mrs", "domain", "mrs"],
             ["c-pxy", "c-pxy.mrs", "domain", "mrs"],
             ["c-jp", "c-jp.mrs", "domain", "mrs"],
             ["c-dir", "c-dir.mrs", "domain", "mrs"],
@@ -336,7 +411,8 @@ function main(config) {
                 names: ["private", "privateip", "c-proc-wl-dir", "c-wl-dir"],
             },
 
-            { kind: "proxy", name: "c-wl-pxy", target: AUTO },
+            // c-wl-pxy.yaml 当前为空，与上方 ruleProvidersList 保持同步注释
+            // { kind: "proxy", name: "c-wl-pxy", target: AUTO },
 
             // 广告拦截优先于 JP 组：doubleclick 等 Google 广告域名仍走 REJECT
             { kind: "reject", name: "ads" },
