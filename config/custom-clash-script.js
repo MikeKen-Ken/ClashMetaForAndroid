@@ -235,17 +235,16 @@ function main(config) {
 
             /**
              * 支持 Google（含 Gemini / AI Studio / Antigravity）的地区节点：
-             * 在裁剪尾字母前判定，且排除策略组、内置策略、订阅信息伪节点及 EXCLUDED_GOOGLE_SUB_MARKS（❤️ / 💶 / 🦜 / 💍）；
+             * 在裁剪尾字母前判定，且排除策略组、内置策略与订阅信息伪节点；
              * 含国旗时以最后一个国旗（落地地区）为准，避免误伤「🇺🇸 美国 CN2 GIA」「🇯🇵 日本 广港IPLC」「🇨🇳➡️🇯🇵 沪日专线」等中转节点；
              * 无国旗时回退中英文地区名与安全缩写匹配。
              */
-            const isGoogleSupportedNode = (proxy) => {
+            const isGoogleSupportedRegionNode = (proxy) => {
                 if (
                     typeof proxy !== "string" ||
                     groupNames.has(proxy) ||
                     BUILTIN_POLICY_NAMES.has(proxy) ||
-                    INFO_NODE_RE.test(proxy) ||
-                    EXCLUDED_GOOGLE_SUB_MARKS.some((mark) => proxy.includes(mark))
+                    INFO_NODE_RE.test(proxy)
                 ) {
                     return false;
                 }
@@ -260,10 +259,36 @@ function main(config) {
                 );
             };
 
+            /** 旧版无预设 Google 组时，额外按 EXCLUDED_GOOGLE_SUB_MARKS（❤️ / 💶 / 🦜 / 💍）过滤 */
+            const isGoogleSupportedNode = (proxy) =>
+                typeof proxy === "string" &&
+                !EXCLUDED_GOOGLE_SUB_MARKS.some((mark) => proxy.includes(mark)) &&
+                isGoogleSupportedRegionNode(proxy);
+
             const autoGroup = config["proxy-groups"][autoIndex];
             const rawAutoProxies = Array.isArray(autoGroup.proxies) ? autoGroup.proxies : [];
-            const googleIndexes = rawAutoProxies
-                .map((proxy, index) => (isGoogleSupportedNode(proxy) ? index : -1))
+            const existingGoogleIndex = config["proxy-groups"].findIndex(
+                (g, idx) => idx !== autoIndex && g && g.name === GOOGLE
+            );
+            const hasPreconfiguredGoogle = existingGoogleIndex >= 0;
+            const existingGoogleGroup = hasPreconfiguredGoogle
+                ? config["proxy-groups"][existingGoogleIndex]
+                : null;
+            if (hasPreconfiguredGoogle) {
+                config["proxy-groups"].splice(existingGoogleIndex, 1);
+                autoIndex = config["proxy-groups"].indexOf(autoGroup);
+            }
+
+            const rawGoogleSourceProxies = hasPreconfiguredGoogle
+                ? Array.isArray(existingGoogleGroup?.proxies)
+                    ? existingGoogleGroup.proxies
+                    : []
+                : rawAutoProxies;
+            const googleMatcher = hasPreconfiguredGoogle
+                ? isGoogleSupportedRegionNode
+                : isGoogleSupportedNode;
+            const googleIndexes = rawGoogleSourceProxies
+                .map((proxy, index) => (googleMatcher(proxy) ? index : -1))
                 .filter((index) => index >= 0);
 
             const rawProxyNames = new Set();
@@ -303,9 +328,18 @@ function main(config) {
             });
 
             const autoGroupProxies = Array.isArray(autoGroup.proxies) ? autoGroup.proxies : [];
-            const googleProxies = googleIndexes.map((index) => autoGroupProxies[index]).filter(Boolean);
+            const renamedGoogleSourceProxies = hasPreconfiguredGoogle
+                ? rawGoogleSourceProxies.map((proxy) => proxyRenameMap.get(proxy) ?? proxy)
+                : autoGroupProxies;
+            const googleProxies = googleIndexes
+                .map((index) => renamedGoogleSourceProxies[index])
+                .filter(Boolean);
+            const googleFallbackProxies =
+                hasPreconfiguredGoogle && renamedGoogleSourceProxies.length > 0
+                    ? renamedGoogleSourceProxies
+                    : autoGroupProxies;
             if (googleProxies.length === 0) {
-                console.warn(`未匹配到支持 Google 的地区节点，${GOOGLE} 策略组回退为全部节点`);
+                console.warn(`未匹配到支持 Google 的地区节点，${GOOGLE} 策略组回退为源节点列表`);
             }
 
             // Google 收录支持 Google 的地区节点；整份继承 Auto 的 fallback / url / interval /
@@ -314,7 +348,7 @@ function main(config) {
             const googleGroup = {
                 ...autoGroup,
                 name: GOOGLE,
-                proxies: googleProxies.length > 0 ? googleProxies : [...autoGroupProxies],
+                proxies: googleProxies.length > 0 ? googleProxies : [...googleFallbackProxies],
             };
 
             config["proxy-groups"].splice(autoIndex + 1, 0, googleGroup);
