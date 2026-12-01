@@ -75,6 +75,12 @@ class MainDesign(context: Context) : Design<MainDesign.Request>(context) {
         }
     }
 
+    suspend fun setHasAppUpdate(hasUpdate: Boolean) {
+        withContext(Dispatchers.Main) {
+            binding.hasAppUpdate = hasUpdate
+        }
+    }
+
     suspend fun setActiveConnectionsCount(count: Int) {
         withContext(Dispatchers.Main) {
             binding.connectionsSummary = context.getString(R.string.format_connections_active, count)

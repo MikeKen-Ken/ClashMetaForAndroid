@@ -18,7 +18,9 @@ import com.github.kr328.clash.util.withClash
 import com.github.kr328.clash.util.withProfile
 import com.github.kr328.clash.core.bridge.*
 import com.github.kr328.clash.update.AppUpdateFlow
+import com.github.kr328.clash.update.AppUpdatePolicy
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.selects.select
@@ -39,6 +41,21 @@ class MainActivity : BaseActivity<MainDesign>() {
         setContentDesign(design)
 
         design.fetch()
+        design.setHasAppUpdate(AppUpdateFlow.hasCachedUpdate(uiStore))
+
+        launch {
+            delay(AppUpdatePolicy.AUTO_CHECK_STARTUP_DELAY_MS)
+            AppUpdateFlow.runSilentIfDue(
+                activity = this@MainActivity,
+                uiStore = uiStore,
+                onUpdateBadgeChanged = { hasUpdate ->
+                    launch { design.setHasAppUpdate(hasUpdate) }
+                },
+                showToast = { text, duration ->
+                    design.showToast(text, duration)
+                },
+            )
+        }
 
         val ticker = ticker(TimeUnit.SECONDS.toMillis(1))
 
@@ -64,7 +81,22 @@ class MainActivity : BaseActivity<MainDesign>() {
                             }
                             design.fetch()
                         }
-                        Event.ActivityStart,
+                        Event.ActivityStart -> {
+                            design.fetch()
+                            design.setHasAppUpdate(AppUpdateFlow.hasCachedUpdate(uiStore))
+                            launch {
+                                AppUpdateFlow.runSilentIfDue(
+                                    activity = this@MainActivity,
+                                    uiStore = uiStore,
+                                    onUpdateBadgeChanged = { hasUpdate ->
+                                        launch { design.setHasAppUpdate(hasUpdate) }
+                                    },
+                                    showToast = { text, duration ->
+                                        design.showToast(text, duration)
+                                    },
+                                )
+                            }
+                        }
                         Event.ServiceRecreated,
                         Event.ProfileLoaded, Event.ProfileChanged -> design.fetch()
                         else -> Unit
@@ -87,7 +119,13 @@ class MainActivity : BaseActivity<MainDesign>() {
                             startActivity(RunningConfigActivity::class.intent)
                         MainDesign.Request.CheckAppUpdate ->
                             launch {
-                                AppUpdateFlow.run(this@MainActivity) { text, duration ->
+                                AppUpdateFlow.run(
+                                    activity = this@MainActivity,
+                                    uiStore = uiStore,
+                                    onUpdateBadgeChanged = { hasUpdate ->
+                                        launch { design.setHasAppUpdate(hasUpdate) }
+                                    },
+                                ) { text, duration ->
                                     design.showToast(text, duration)
                                 }
                             }

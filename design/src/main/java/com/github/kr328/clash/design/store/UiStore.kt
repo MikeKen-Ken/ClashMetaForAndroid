@@ -183,6 +183,21 @@ class UiStore(context: Context) {
         defaultValue = 5,
     )
 
+    var autoCheckAppUpdate: Boolean by store.boolean(
+        key = "auto_check_app_update",
+        defaultValue = true,
+    )
+
+    var lastAppUpdateCheckAt: Long by store.long(
+        key = "last_app_update_check_at",
+        defaultValue = 0L,
+    )
+
+    var ignoredAppUpdateVersion: String by store.string(
+        key = "ignored_app_update_version",
+        defaultValue = "",
+    )
+
     companion object {
         private const val PREFERENCE_NAME = "ui"
     }
