@@ -26,6 +26,8 @@ function main(config) {
         /(?:^|[^A-Za-z])(?:HK(?:G|T|BN|IX)?|MO|RU|CN(?!2))(?:$|[^A-Za-z])/i;
     const INFO_NODE_RE =
         /剩余流量|套餐到期|到期时间|过期时间|距离下次重置|重置流量|更新订阅|最新官网|官方网站|防失联|网址发布|traffic|expire/i;
+    /** Google 组排除的订阅标记（❤ 同时兼容 ❤️ 与不带 U+FE0F 的 ❤） */
+    const EXCLUDED_GOOGLE_SUB_MARKS = ["❤", "💶", "🦜", "💍"];
 
     const DEFAULT_AUTO = "🚀 节点选择";
     const DEFAULT_DIRECT = "🎯 全球直连";
@@ -233,7 +235,7 @@ function main(config) {
 
             /**
              * 支持 Google（含 Gemini / AI Studio / Antigravity）的地区节点：
-             * 在裁剪尾字母前判定，且排除策略组、内置策略与订阅信息伪节点；
+             * 在裁剪尾字母前判定，且排除策略组、内置策略、订阅信息伪节点及 EXCLUDED_GOOGLE_SUB_MARKS（❤️ / 💶 / 🦜 / 💍）；
              * 含国旗时以最后一个国旗（落地地区）为准，避免误伤「🇺🇸 美国 CN2 GIA」「🇯🇵 日本 广港IPLC」「🇨🇳➡️🇯🇵 沪日专线」等中转节点；
              * 无国旗时回退中英文地区名与安全缩写匹配。
              */
@@ -242,7 +244,8 @@ function main(config) {
                     typeof proxy !== "string" ||
                     groupNames.has(proxy) ||
                     BUILTIN_POLICY_NAMES.has(proxy) ||
-                    INFO_NODE_RE.test(proxy)
+                    INFO_NODE_RE.test(proxy) ||
+                    EXCLUDED_GOOGLE_SUB_MARKS.some((mark) => proxy.includes(mark))
                 ) {
                     return false;
                 }
