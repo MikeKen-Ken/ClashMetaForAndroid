@@ -23,9 +23,9 @@ import (
 var processors = []processor{
 	patchExternalController, // must before patchOverride, so we only apply ExternalController in Override settings
 	patchOverride,
-	patchTemporaryRules,   // must run before direct/global mode replaces the rule list
+	patchTemporaryRules, // must run before direct/global mode replaces the rule list
+	patchProxyAdsBlock,  // must run before direct/global/offline overrides so mode overrides keep only their MATCH rule
 	patchDirectGlobalFromSession,
-	patchProxyAdsBlock,
 	patchProxyGroupTimeout,
 	patchGeneral,
 	patchProfile,
@@ -195,6 +195,7 @@ func patchDirectGlobalMode(cfg *config.RawConfig, extendedMode string) error {
 		cfg.Mode = T.Rule
 		cfg.Rule = []string{"MATCH,REJECT"}
 		cfg.DNS.NameServerPolicy = nil
+		cfg.DNS.ProxyServerNameserverPolicy = nil
 		log.Infoln("Applied offline mode overrides (all traffic REJECT)")
 		return nil
 	}
@@ -204,11 +205,13 @@ func patchDirectGlobalMode(cfg *config.RawConfig, extendedMode string) error {
 		cfg.Mode = T.Rule
 		cfg.Rule = []string{"MATCH," + resolveDirectTarget(cfg)}
 		cfg.DNS.NameServerPolicy = nil
+		cfg.DNS.ProxyServerNameserverPolicy = nil
 		log.Infoln("Applied direct mode overrides (rules)")
 	case T.Global:
 		cfg.Mode = T.Rule
 		cfg.Rule = []string{"MATCH," + resolveGlobalTarget(cfg)}
 		cfg.DNS.NameServerPolicy = nil
+		cfg.DNS.ProxyServerNameserverPolicy = nil
 		log.Infoln("Applied global mode overrides (rules)")
 	default:
 		// rule or other: no override
