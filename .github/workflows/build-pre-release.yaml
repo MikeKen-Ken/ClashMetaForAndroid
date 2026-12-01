@@ -134,7 +134,21 @@ jobs:
         if: success()
         env:
           CGO_LDFLAGS: "-Wl,-z,max-page-size=16384"
-        run: ./gradlew --no-daemon --no-build-cache app:assembleAlphaRelease
+        run: |
+          set -euo pipefail
+          BASE_VERSION_NAME="$(sed -nE 's/^[[:space:]]*val[[:space:]]+baseVersionName[[:space:]]*=[[:space:]]*"([^"]+)".*/\1/p' build.gradle.kts | head -n1)"
+          BASE_VERSION_CODE="$(sed -nE 's/^[[:space:]]*val[[:space:]]+baseVersionCode[[:space:]]*=[[:space:]]*([0-9]+).*/\1/p' build.gradle.kts | head -n1)"
+          if [ -z "$BASE_VERSION_NAME" ] || ! [[ "$BASE_VERSION_CODE" =~ ^[0-9]+$ ]] || [ "$BASE_VERSION_CODE" -le 0 ]; then
+            echo "Failed to extract baseVersionName/baseVersionCode from build.gradle.kts"
+            exit 1
+          fi
+          RUN_NUMBER="${GITHUB_RUN_NUMBER:-0}"
+          APP_VERSION_CODE=$((BASE_VERSION_CODE + RUN_NUMBER))
+          APP_VERSION_NAME="${BASE_VERSION_NAME}.${RUN_NUMBER}"
+          echo "Resolved release version: versionName=${APP_VERSION_NAME}, versionCode=${APP_VERSION_CODE}"
+          ./gradlew --no-daemon --no-build-cache app:assembleAlphaRelease \
+            -PappVersionName="$APP_VERSION_NAME" \
+            -PappVersionCode="$APP_VERSION_CODE"
 
       # 删除旧 Prerelease-alpha 的 release 与 tag；后续由 action-gh-release 在当前 commit 重建 tag
       - uses: dev-drprasad/delete-tag-and-release@v1.1

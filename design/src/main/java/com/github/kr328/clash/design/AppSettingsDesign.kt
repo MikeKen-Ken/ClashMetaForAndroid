@@ -49,6 +49,13 @@ class AppSettingsDesign(
                 summary = R.string.allow_clash_auto_restart,
             )
 
+            switch(
+                value = uiStore::autoCheckAppUpdate,
+                icon = R.drawable.ic_baseline_update,
+                title = R.string.auto_check_app_update,
+                summary = R.string.auto_check_app_update_summary,
+            )
+
             category(R.string.interface_)
 
             selectableList(

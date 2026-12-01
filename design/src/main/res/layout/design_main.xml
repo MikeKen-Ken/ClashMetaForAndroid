@@ -29,6 +29,9 @@
         <variable
             name="hasProviders"
             type="boolean" />
+        <variable
+            name="hasAppUpdate"
+            type="boolean" />
 
         <import type="android.view.View" />
         <import type="com.github.kr328.clash.design.MainDesign.Request" />
@@ -101,18 +104,33 @@
                         android:padding="10dp"
                         android:src="@drawable/ic_baseline_assignment" />
 
-                    <ImageView
-                        android:id="@+id/check_update_view"
+                    <FrameLayout
                         android:layout_width="44dp"
                         android:layout_height="44dp"
-                        android:layout_marginStart="4dp"
-                        android:background="?attr/selectableItemBackgroundBorderless"
-                        android:clickable="true"
-                        android:contentDescription="@string/check_app_update"
-                        android:focusable="true"
-                        android:onClick="@{() -> self.request(Request.CheckAppUpdate)}"
-                        android:padding="10dp"
-                        android:src="@drawable/ic_baseline_update" />
+                        android:layout_marginStart="4dp">
+
+                        <ImageView
+                            android:id="@+id/check_update_view"
+                            android:layout_width="match_parent"
+                            android:layout_height="match_parent"
+                            android:background="?attr/selectableItemBackgroundBorderless"
+                            android:clickable="true"
+                            android:contentDescription="@string/check_app_update"
+                            android:focusable="true"
+                            android:onClick="@{() -> self.request(Request.CheckAppUpdate)}"
+                            android:padding="10dp"
+                            android:src="@drawable/ic_baseline_update" />
+
+                        <View
+                            android:id="@+id/check_update_badge"
+                            android:layout_width="8dp"
+                            android:layout_height="8dp"
+                            android:layout_gravity="top|end"
+                            android:layout_marginTop="8dp"
+                            android:layout_marginEnd="8dp"
+                            android:background="@drawable/bg_update_badge_dot"
+                            android:visibility="@{hasAppUpdate ? View.VISIBLE : View.GONE}" />
+                    </FrameLayout>
                 </LinearLayout>
 
                 <com.github.kr328.clash.design.view.LargeActionCard

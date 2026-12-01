@@ -59,8 +59,23 @@ subprojects {
             targetSdk = 35
             resConfigs("zh-rCN")
 
-            versionName = "2.11.22"
-            versionCode = 211022
+            val baseVersionName = "2.11.23"
+            val baseVersionCode = 211023
+            val resolvedVersionName = (rootProject.findProperty("appVersionName") as? String)
+                ?.trim()
+                ?.takeIf { it.isNotEmpty() }
+                ?: baseVersionName
+            val resolvedVersionCode = (rootProject.findProperty("appVersionCode") as? String)
+                ?.trim()
+                ?.toIntOrNull()
+                ?.takeIf { it > 0 }
+                ?: baseVersionCode
+            require(!resolvedVersionName.contains('+')) {
+                "appVersionName must not contain '+' (GitHub Releases rewrites '+' to '.' in asset filenames)"
+            }
+
+            versionName = resolvedVersionName
+            versionCode = resolvedVersionCode
 
             resValue("string", "release_name", "v$versionName")
             resValue("integer", "release_code", "$versionCode")

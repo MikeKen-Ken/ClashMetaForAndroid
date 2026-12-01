@@ -406,8 +406,8 @@ internal object AppUpdateChecker {
         return SourceFailure(e.message ?: e.javaClass.simpleName, code)
     }
 
-    private fun parseVersionFromFileName(fileName: String): VersionMeta {
-        // cmfa-2.11.22-alpha-arm64-v8a-release.apk → versionCode：2*100000+11*1000+22
+    internal fun parseVersionFromFileName(fileName: String): VersionMeta {
+        // cmfa-2.11.23-alpha-arm64-v8a-release.apk 或 cmfa-2.11.23.42-alpha-arm64-v8a-release.apk
         val match = Regex("""cmfa-(\d+(?:\.\d+)*)(?:-([a-zA-Z0-9]+))?""", RegexOption.IGNORE_CASE)
             .find(fileName)
         val versionName = match?.groupValues?.getOrNull(1)?.let { base ->
@@ -418,7 +418,8 @@ internal object AppUpdateChecker {
         val versionCode = match?.groupValues?.getOrNull(1)?.let { base ->
             val parts = base.split('.').mapNotNull { it.toIntOrNull() }
             when {
-                parts.size >= 3 -> parts[0] * 100000L + parts[1] * 1000L + parts[2]
+                parts.size >= 4 -> parts[0] * 100000L + parts[1] * 1000L + parts[2] + parts[3]
+                parts.size == 3 -> parts[0] * 100000L + parts[1] * 1000L + parts[2]
                 parts.size == 2 -> parts[0] * 100000L + parts[1] * 1000L
                 parts.size == 1 -> parts[0] * 100000L
                 else -> 0L
@@ -471,7 +472,7 @@ internal object AppUpdateChecker {
         val lastModifiedMillis: Long,
     )
 
-    private data class VersionMeta(
+    internal data class VersionMeta(
         val versionName: String,
         val versionCode: Long,
     )
