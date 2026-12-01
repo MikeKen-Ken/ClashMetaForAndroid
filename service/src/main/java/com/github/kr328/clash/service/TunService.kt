@@ -158,6 +158,7 @@ class TunService : VpnService(), CoroutineScope by CoroutineScope(Dispatchers.De
                 addRoute(TUN_DNS, 32)
                 if (store.allowIpv6) {
                     addRoute(TUN_DNS6, 128)
+                    addRoute(TUN_FAKE_IP6, TUN_FAKE_IP6_PREFIX)
                 }
             } else {
                 addRoute(NET_ANY, 0)
@@ -244,6 +245,8 @@ class TunService : VpnService(), CoroutineScope by CoroutineScope(Dispatchers.De
         private const val TUN_PORTAL6 = "fdfe:dcba:9876::2"
         private const val TUN_DNS = TUN_PORTAL
         private const val TUN_DNS6 = TUN_PORTAL6
+        private const val TUN_FAKE_IP6 = "fdfe:dcba:9876::"
+        private const val TUN_FAKE_IP6_PREFIX = 64
         private const val NET_ANY = "0.0.0.0"
         private const val NET_ANY6 = "::"
 
