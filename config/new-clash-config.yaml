@@ -26,25 +26,23 @@ dns:
     - MATCH,fake-ip
 
   default-nameserver:
-    - 1.1.1.1
-    - 8.8.8.8
-    - 9.9.9.9
-    - tls://1.0.0.1:853
+    - tls://223.5.5.5:853
+    - tls://119.29.29.29:853
+
+  proxy-server-nameserver:
+    - https://223.5.5.5/dns-query
+    - https://120.53.53.53/dns-query
+    - tls://119.29.29.29:853
 
   nameserver:
     - https://1.1.1.1/dns-query
     - https://8.8.8.8/dns-query
     - https://9.9.9.9/dns-query
-    - 1.1.1.1
-    - 8.8.8.8
-    - 9.9.9.9
     - tls://1.0.0.1:853
 
   direct-nameserver:
     - https://dns.alidns.com/dns-query
     - https://120.53.53.53/dns-query
-    - 223.5.5.5
-    - 119.29.29.29
     - tls://119.29.29.29:853
 
   fallback:
@@ -54,14 +52,15 @@ tun:
   stack: mixed
   device: vEthernet
   mtu: 1500
+  inet6-address:
+    - fdfe:dcba:9876::1/64            # 覆盖默认 /126，使 Fake-IPv6 全网段直属 TUN，不被下方 fc00::/7 排除出路由
   udp-timeout: 300
   endpoint-independent-nat: true
   auto-route: true
   auto-redirect: true                 # 注意：此项仅在 Linux 环境下有效
   auto-detect-interface: true
   dns-hijack:
-    - "any:53"
-    - "tcp://any:53"                  # 补全：同时劫持 TCP DNS 流量
+    - "any:53"                        # sing_tun 已同时劫持 UDP/TCP 53，无需重复写 tcp://any:53
   strict-route: true                 # 局域网/LocalSend：避免私网流量进 TUN 后 DIRECT 拨号超时
   # 私网/组播不走 TUN，由系统直出（与 sniffer.skip-dst-address 一致；Android 端 tun 由 VpnService 接管时以应用「绕过私有网络」为准）
   route-exclude-address:
@@ -115,9 +114,8 @@ profile:
   store-selected: false
   store-fake-ip: true
 
-find-process-mode: always
+find-process-mode: strict
 tcp-concurrent: true
-unified-delay: false
 keep-alive-interval: 15               # 优化：降低不必要的激进保活开销
 keep-alive-idle: 15                  # 优化：与 interval 保持合理同步
 disable-keep-alive: false
