@@ -88,7 +88,6 @@ func subscribeLogcat(remote unsafe.Pointer) {
 		for {
 			select {
 			case <-done:
-				log.Debugln("Logcat subscriber unsubscribed")
 				return
 			case msg, ok := <-sub:
 				if !ok {
@@ -105,7 +104,6 @@ func subscribeLogcat(remote unsafe.Pointer) {
 				}
 
 				if C.logcat_received(remote, marshalJson(rMsg)) != 0 {
-					log.Debugln("Logcat subscriber closed")
 					return
 				}
 			}
