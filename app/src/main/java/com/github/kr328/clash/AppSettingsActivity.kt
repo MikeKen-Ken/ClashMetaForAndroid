@@ -82,8 +82,10 @@ class AppSettingsActivity : BaseActivity<AppSettingsDesign>(), Behavior {
     }
 
     private fun recreateActivities() {
-        ApplicationObserver.createdActivities.forEach {
-            it.recreate()
+        ApplicationObserver.createdActivities.toList().forEach {
+            if (!it.isFinishing && !it.isDestroyed) {
+                it.recreate()
+            }
         }
     }
 }

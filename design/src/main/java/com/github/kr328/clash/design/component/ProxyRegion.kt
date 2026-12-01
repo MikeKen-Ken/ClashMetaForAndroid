@@ -65,6 +65,9 @@ object ProxyRegion {
         Rule("🇩🇰", listOf("丹麦", "哥本哈根")),
         Rule("🇮🇸", listOf("冰岛")),
         Rule("🇵🇱", listOf("波兰", "华沙")),
+        Rule("🇱🇻", listOf("拉脱维亚", "里加")),
+        Rule("🇪🇪", listOf("爱沙尼亚", "塔林")),
+        Rule("🇱🇹", listOf("立陶宛", "维尔纽斯")),
         Rule("🇨🇿", listOf("捷克")),
         Rule("🇸🇰", listOf("斯洛伐克")),
         Rule("🇸🇮", listOf("斯洛文尼亚")),
@@ -90,11 +93,24 @@ object ProxyRegion {
     )
 
     private val LABELS = RULES.associate { it.flag to it.keywords.first() }
-
-    private val FLAGS = RULES.map { it.flag }
+    private val VALID_ISO_CODES: Set<String> = Locale.getISOCountries().toSet() + "XK"
+    private val ISO_PREFIX_REGEX = Regex("^([A-Z]{2})-[A-Za-z]")
     private val resolveCache = ConcurrentHashMap<String, String>()
+    private val dynamicLabels = ConcurrentHashMap<String, String>()
 
-    fun label(flag: String): String? = LABELS[flag]
+    fun label(flag: String): String? {
+        LABELS[flag]?.let { return it }
+        dynamicLabels[flag]?.let { return it }
+        val code = flagToIsoCode(flag) ?: return null
+        val display = runCatching {
+            Locale.Builder().setRegion(code).build().getDisplayCountry(Locale.SIMPLIFIED_CHINESE)
+        }.getOrNull()
+        if (display.isNullOrBlank() || display.equals(code, ignoreCase = true)) {
+            return null
+        }
+        dynamicLabels.putIfAbsent(flag, display)
+        return display
+    }
 
     /** Empty string when the name has no known country. */
     fun resolve(proxyName: String): String {
@@ -109,15 +125,50 @@ object ProxyRegion {
 
     private fun computeResolve(proxyName: String): String {
         val trimmed = proxyName.trim()
-        for (flag in FLAGS) {
-            if (trimmed.startsWith(flag)) return flag
-        }
+        extractLeadingFlag(trimmed)?.let { return it }
         for (rule in RULES) {
             if (rule.keywords.any { keyword -> trimmed.contains(keyword) }) {
                 return rule.flag
             }
         }
-        return ""
+        val code = ISO_PREFIX_REGEX.find(trimmed)?.groupValues?.getOrNull(1) ?: return ""
+        return isoCodeToFlag(code) ?: ""
+    }
+
+    private fun isoCodeToFlag(rawCode: String): String? {
+        val trimmed = rawCode.trim().uppercase(Locale.US)
+        val normalized = if (trimmed == "UK") "GB" else trimmed
+        if (normalized.length != 2 || normalized !in VALID_ISO_CODES) return null
+        val first = Character.toChars(0x1F1E6 + (normalized[0] - 'A'))
+        val second = Character.toChars(0x1F1E6 + (normalized[1] - 'A'))
+        return String(first) + String(second)
+    }
+
+    private fun flagToIsoCode(flag: String): String? {
+        if (flag.isEmpty()) return null
+        val cp1 = flag.codePointAt(0)
+        val cp1Len = Character.charCount(cp1)
+        if (flag.length <= cp1Len) return null
+        val cp2 = flag.codePointAt(cp1Len)
+        if (flag.length != cp1Len + Character.charCount(cp2)) return null
+        if (cp1 !in 0x1F1E6..0x1F1FF || cp2 !in 0x1F1E6..0x1F1FF) return null
+        val code = charArrayOf(
+            ('A'.code + (cp1 - 0x1F1E6)).toChar(),
+            ('A'.code + (cp2 - 0x1F1E6)).toChar(),
+        ).concatToString()
+        return if (code in VALID_ISO_CODES) code else null
+    }
+
+    private fun extractLeadingFlag(text: String): String? {
+        if (text.isEmpty()) return null
+        val cp1 = text.codePointAt(0)
+        val cp1Len = Character.charCount(cp1)
+        if (text.length <= cp1Len) return null
+        val cp2 = text.codePointAt(cp1Len)
+        val totalLen = cp1Len + Character.charCount(cp2)
+        if (cp1 !in 0x1F1E6..0x1F1FF || cp2 !in 0x1F1E6..0x1F1FF) return null
+        val candidate = text.substring(0, totalLen)
+        return if (flagToIsoCode(candidate) != null) candidate else null
     }
 
     /** 代理节点中出现的国家/地区，按中文排序展示。 */
@@ -129,7 +180,7 @@ object ProxyRegion {
         }
         val collator = Collator.getInstance(Locale.SIMPLIFIED_CHINESE)
         return flags
-            .map { flag -> Option(flag, LABELS[flag] ?: flag) }
+            .map { flag -> Option(flag, label(flag) ?: flag) }
             .sortedWith { a, b -> collator.compare(a.label, b.label) }
     }
 }

@@ -58,6 +58,7 @@ abstract class BaseActivity<D : Design<*>> : AppCompatActivity(),
     private var deferRunning = false
     private val nextRequestKey = AtomicInteger(0)
     private var dayNight: DayNight = DayNight.Day
+    private var dayNightRecreateScheduled = false
     private var panelDecisionPosted = false
 
     protected abstract suspend fun main()
@@ -117,8 +118,16 @@ abstract class BaseActivity<D : Design<*>> : AppCompatActivity(),
      */
     protected open fun handleUserBack(): Boolean = false
 
+    override fun onRestart() {
+        super.onRestart()
+        dayNightRecreateScheduled = false
+    }
+
     override fun onStart() {
         super.onStart()
+        if (recreateForDayNightIfNeeded()) {
+            return
+        }
         activityStarted = true
         Remote.broadcasts.addObserver(this)
         events.trySend(Event.ActivityStart)
@@ -126,6 +135,9 @@ abstract class BaseActivity<D : Design<*>> : AppCompatActivity(),
 
     override fun onResume() {
         super.onResume()
+        if (dayNightRecreateScheduled) {
+            return
+        }
         val panel = PanelMemory.idOf(this) ?: return
         val reopen = PanelRestore.panelToReopen(
             visible = panel,
@@ -191,8 +203,11 @@ abstract class BaseActivity<D : Design<*>> : AppCompatActivity(),
         super.onConfigurationChanged(newConfig)
 
         if (queryDayNight(newConfig) != dayNight) {
-            ApplicationObserver.createdActivities.forEach {
-                it.recreate()
+            ApplicationObserver.createdActivities.toList().forEach { activity ->
+                when {
+                    activity is BaseActivity<*> -> activity.recreateForDayNightIfNeeded(newConfig)
+                    !activity.isFinishing && !activity.isDestroyed -> activity.recreate()
+                }
             }
         }
     }
@@ -244,7 +259,25 @@ abstract class BaseActivity<D : Design<*>> : AppCompatActivity(),
         }
     }
 
-    private fun queryDayNight(config: Configuration = resources.configuration): DayNight {
+    private fun currentDayNightConfig(): Configuration {
+        return applicationContext?.resources?.configuration ?: resources.configuration
+    }
+
+    internal fun recreateForDayNightIfNeeded(
+        config: Configuration = currentDayNightConfig(),
+    ): Boolean {
+        if (dayNightRecreateScheduled || isFinishing || isDestroyed) {
+            return dayNightRecreateScheduled
+        }
+        if (queryDayNight(config) != dayNight) {
+            dayNightRecreateScheduled = true
+            recreate()
+            return true
+        }
+        return false
+    }
+
+    private fun queryDayNight(config: Configuration = currentDayNightConfig()): DayNight {
         return when (uiStore.darkMode) {
             DarkMode.Auto -> if (config.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES) DayNight.Night else DayNight.Day
             DarkMode.ForceLight -> DayNight.Day
@@ -252,7 +285,7 @@ abstract class BaseActivity<D : Design<*>> : AppCompatActivity(),
         }
     }
 
-    private fun applyDayNight(config: Configuration = resources.configuration) {
+    private fun applyDayNight(config: Configuration = currentDayNightConfig()) {
         val dayNight = queryDayNight(config)
         when (dayNight) {
             DayNight.Night -> theme.applyStyle(R.style.AppThemeDark, true)

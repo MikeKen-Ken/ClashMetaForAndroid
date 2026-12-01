@@ -27,7 +27,11 @@ fun Configuration.applySimplifiedChinese() {
 }
 
 fun Context.wrapSimplifiedChinese(): Context {
-    val config = Configuration(resources.configuration)
-    config.applySimplifiedChinese()
+    // Use an empty delta Configuration so only locale is overridden.
+    // Copying resources.configuration freezes uiMode/fontScale/densityDpi
+    // and blocks runtime dark-mode updates until process restart.
+    val config = Configuration().apply {
+        applySimplifiedChinese()
+    }
     return createConfigurationContext(config)
 }
