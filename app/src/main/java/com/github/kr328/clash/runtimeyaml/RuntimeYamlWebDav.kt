@@ -40,9 +40,9 @@ internal object RuntimeYamlWebDav {
     }
 
     suspend fun upload(store: UiStore, bytes: ByteArray) = withContext(Dispatchers.IO) {
-        require(bytes.isNotEmpty()) { "Runtime YAML is empty" }
+        require(bytes.isNotEmpty()) { "运行时 YAML 为空" }
         require(bytes.size <= MAX_RUNTIME_YAML_BYTES) {
-            "Runtime YAML is larger than 10 MB"
+            "运行时 YAML 大小超过 10 MB"
         }
         val primary = putObject(store, FILE_NAME, bytes)
         if (primary.isSuccessful) return@withContext
@@ -89,13 +89,13 @@ internal object RuntimeYamlWebDav {
             .build()
         return http.newCall(request).execute().use { response ->
             if (response.code == 404) {
-                error("No runtime YAML on WebDAV yet. Upload from a running client first.")
+                error("WebDAV 上尚无运行时 YAML，请先从运行中的客户端上传")
             }
             check(response.isSuccessful) { "HTTP ${response.code}" }
-            val body = response.body ?: error("Empty WebDAV response")
+            val body = response.body ?: error("WebDAV 返回空响应")
             val declared = body.contentLength()
             if (declared > MAX_RUNTIME_YAML_BYTES) {
-                error("Runtime YAML is larger than 10 MB")
+                error("运行时 YAML 大小超过 10 MB")
             }
             body.byteStream().use { input ->
                 val output = ByteArrayOutputStream()
@@ -106,11 +106,11 @@ internal object RuntimeYamlWebDav {
                     if (count < 0) break
                     total += count
                     check(total <= MAX_RUNTIME_YAML_BYTES) {
-                        "Runtime YAML is larger than 10 MB"
+                        "运行时 YAML 大小超过 10 MB"
                     }
                     output.write(buffer, 0, count)
                 }
-                check(total > 0) { "Runtime YAML is empty" }
+                check(total > 0) { "运行时 YAML 为空" }
                 output.toByteArray()
             }
         }
@@ -129,7 +129,9 @@ internal object RuntimeYamlWebDav {
 
     private fun isNotFound(error: Throwable): Boolean {
         val message = error.message.orEmpty()
-        return message.contains("404") || message.contains("No runtime YAML on WebDAV")
+        return message.contains("404") ||
+            message.contains("No runtime YAML on WebDAV") ||
+            message.contains("尚无运行时 YAML")
     }
 
     private fun objectUrl(store: UiStore, relativePath: String): String {
@@ -139,7 +141,7 @@ internal object RuntimeYamlWebDav {
     private fun requireHttpsWebDavUrl(raw: String): String {
         val base = raw.trim().trimEnd('/')
         require(base.startsWith("https://", ignoreCase = true)) {
-            "WebDAV URL must be https"
+            "WebDAV 地址必须使用 HTTPS"
         }
         return base
     }

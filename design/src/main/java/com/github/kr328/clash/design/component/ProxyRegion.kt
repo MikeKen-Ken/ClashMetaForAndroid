@@ -1,5 +1,7 @@
 package com.github.kr328.clash.design.component
 
+import java.text.Collator
+import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 
 /**
@@ -87,80 +89,7 @@ object ProxyRegion {
         Rule("🇳🇿", listOf("新西兰", "奥克兰")),
     )
 
-    private val LABELS = mapOf(
-        "🇭🇰" to "Hong Kong",
-        "🇲🇴" to "Macao",
-        "🇹🇼" to "Taiwan",
-        "🇨🇳" to "China",
-        "🇯🇵" to "Japan",
-        "🇰🇷" to "South Korea",
-        "🇲🇳" to "Mongolia",
-        "🇸🇬" to "Singapore",
-        "🇮🇩" to "Indonesia",
-        "🇲🇾" to "Malaysia",
-        "🇹🇭" to "Thailand",
-        "🇻🇳" to "Vietnam",
-        "🇵🇭" to "Philippines",
-        "🇰🇭" to "Cambodia",
-        "🇱🇦" to "Laos",
-        "🇲🇲" to "Myanmar",
-        "🇮🇳" to "India",
-        "🇵🇰" to "Pakistan",
-        "🇧🇩" to "Bangladesh",
-        "🇱🇰" to "Sri Lanka",
-        "🇰🇿" to "Kazakhstan",
-        "🇦🇪" to "United Arab Emirates",
-        "🇸🇦" to "Saudi Arabia",
-        "🇶🇦" to "Qatar",
-        "🇮🇱" to "Israel",
-        "🇮🇷" to "Iran",
-        "🇹🇷" to "Turkey",
-        "🇧🇾" to "Belarus",
-        "🇷🇺" to "Russia",
-        "🇺🇦" to "Ukraine",
-        "🇷🇴" to "Romania",
-        "🇩🇪" to "Germany",
-        "🇫🇷" to "France",
-        "🇬🇧" to "United Kingdom",
-        "🇮🇪" to "Ireland",
-        "🇳🇱" to "Netherlands",
-        "🇧🇪" to "Belgium",
-        "🇱🇺" to "Luxembourg",
-        "🇨🇭" to "Switzerland",
-        "🇦🇹" to "Austria",
-        "🇮🇹" to "Italy",
-        "🇪🇸" to "Spain",
-        "🇵🇹" to "Portugal",
-        "🇬🇷" to "Greece",
-        "🇸🇪" to "Sweden",
-        "🇳🇴" to "Norway",
-        "🇫🇮" to "Finland",
-        "🇩🇰" to "Denmark",
-        "🇮🇸" to "Iceland",
-        "🇵🇱" to "Poland",
-        "🇨🇿" to "Czechia",
-        "🇸🇰" to "Slovakia",
-        "🇸🇮" to "Slovenia",
-        "🇭🇺" to "Hungary",
-        "🇧🇬" to "Bulgaria",
-        "🇷🇸" to "Serbia",
-        "🇭🇷" to "Croatia",
-        "🇺🇸" to "United States",
-        "🇨🇦" to "Canada",
-        "🇲🇽" to "Mexico",
-        "🇧🇷" to "Brazil",
-        "🇦🇷" to "Argentina",
-        "🇨🇱" to "Chile",
-        "🇨🇴" to "Colombia",
-        "🇵🇪" to "Peru",
-        "🇿🇦" to "South Africa",
-        "🇪🇬" to "Egypt",
-        "🇳🇬" to "Nigeria",
-        "🇰🇪" to "Kenya",
-        "🇲🇦" to "Morocco",
-        "🇦🇺" to "Australia",
-        "🇳🇿" to "New Zealand",
-    )
+    private val LABELS = RULES.associate { it.flag to it.keywords.first() }
 
     private val FLAGS = RULES.map { it.flag }
     private val resolveCache = ConcurrentHashMap<String, String>()
@@ -191,15 +120,16 @@ object ProxyRegion {
         return ""
     }
 
-    /** Countries present in [names], A-Z by the English name shown in the drawer. */
+    /** 代理节点中出现的国家/地区，按中文排序展示。 */
     fun listAvailable(names: Iterable<String>): List<Option> {
         val flags = LinkedHashSet<String>()
         for (name in names) {
             val flag = resolve(name)
             if (flag.isNotEmpty()) flags.add(flag)
         }
+        val collator = Collator.getInstance(Locale.SIMPLIFIED_CHINESE)
         return flags
             .map { flag -> Option(flag, LABELS[flag] ?: flag) }
-            .sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.label })
+            .sortedWith { a, b -> collator.compare(a.label, b.label) }
     }
 }

@@ -57,6 +57,7 @@ subprojects {
 
             minSdk = 21
             targetSdk = 35
+            resConfigs("zh-rCN")
 
             versionName = "2.11.22"
             versionCode = 211022

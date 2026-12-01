@@ -44,18 +44,18 @@ internal object ApkDownloader {
                 Log.i(TAG, "Starting APK download: $url")
                 downloadToFile(url, target, onProgress)
                 if (target.exists() && target.length() > 0L) {
-                    Log.i(TAG, "Download completed: ${target.length()} bytes")
+                    Log.i(TAG, "下载完成：${target.length()} bytes")
                     return@withContext target
                 }
-                lastError = IllegalStateException("Download failed: invalid file ($url)")
+                lastError = IllegalStateException("下载失败：文件无效（$url）")
             } catch (e: Exception) {
                 lastError = e
-                Log.i(TAG, "Download failed; trying next source: ${e.message}")
+                Log.i(TAG, "下载失败，尝试下一源：${e.message}")
                 if (target.exists()) target.delete()
             }
         }
 
-        throw lastError ?: IllegalStateException("Download failed: no available download source")
+        throw lastError ?: IllegalStateException("下载失败：无可用下载源")
     }
 
     private fun downloadToFile(
@@ -73,12 +73,12 @@ internal object ApkDownloader {
             val code = response.code
             if (!response.isSuccessful) {
                 val msg = when (code) {
-                    403 -> "Download rejected (HTTP 403): $url"
-                    else -> "Download failed: HTTP $code ($url)"
+                    403 -> "下载被拒绝（HTTP 403）：$url"
+                    else -> "下载失败：HTTP $code（$url）"
                 }
                 throw IllegalStateException(msg)
             }
-            val body = response.body ?: throw IllegalStateException("Download failed: empty response body ($url)")
+            val body = response.body ?: throw IllegalStateException("下载失败：空响应体（$url）")
             val total = body.contentLength()
             var downloaded = 0L
 
