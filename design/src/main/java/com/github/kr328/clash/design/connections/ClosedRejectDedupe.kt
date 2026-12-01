@@ -49,9 +49,21 @@ fun MutableList<ClosedEntry>.upsertClosedEntry(entry: ClosedEntry): Boolean {
 
 /** 从磁盘恢复后压实 REJECT 重复项 */
 fun List<ClosedEntry>.compactRejectClosedEntries(): List<ClosedEntry> {
-    val out = mutableListOf<ClosedEntry>()
+    val out = ArrayList<ClosedEntry>(size)
+    val indexByKey = HashMap<String, Int>()
     for (entry in this) {
-        out.upsertClosedEntry(entry)
+        val dedupeKey = entry.connection.rejectDedupeKey()
+        if (dedupeKey == null) {
+            out.add(entry)
+            continue
+        }
+        val existingIdx = indexByKey[dedupeKey]
+        if (existingIdx == null) {
+            indexByKey[dedupeKey] = out.size
+            out.add(entry)
+        } else if (entry.closedAt >= out[existingIdx].closedAt) {
+            out[existingIdx] = entry
+        }
     }
     return out
 }

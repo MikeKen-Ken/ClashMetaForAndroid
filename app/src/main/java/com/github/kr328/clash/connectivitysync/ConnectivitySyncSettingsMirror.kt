@@ -35,10 +35,14 @@ object ConnectivitySyncSettingsMirror {
 
     fun onAppVisibleChanged(context: Context, visible: Boolean) {
         this.visible = visible
-        if (visible) push(context)
-        if (!visible || job?.isActive == true) return
+        if (!visible) {
+            job?.cancel()
+            job = null
+            return
+        }
+        if (job?.isActive == true) return
         val appContext = context.applicationContext
-        job = Global.launch(Dispatchers.Main) {
+        job = Global.launch(Dispatchers.IO) {
             while (isActive && this@ConnectivitySyncSettingsMirror.visible) {
                 push(appContext)
                 delay(PUSH_INTERVAL_MS)
