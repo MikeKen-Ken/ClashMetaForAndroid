@@ -85,7 +85,7 @@ object Clash {
     fun queryTunnelState(): TunnelState {
         val json = Bridge.nativeQueryTunnelState()
 
-        return Json.decodeFromString(TunnelState.serializer(), json)
+        return BridgeJson.decodeFromString(TunnelState.serializer(), json)
     }
 
     fun queryTrafficNow(): Traffic {
@@ -151,7 +151,7 @@ object Clash {
     }
 
     fun queryGroupNames(excludeNotSelectable: Boolean): List<String> {
-        val names = Json.Default.decodeFromString(
+        val names = BridgeJson.decodeFromString(
             JsonArray.serializer(),
             Bridge.nativeQueryGroupNames(excludeNotSelectable)
         )
@@ -223,7 +223,7 @@ object Clash {
                 object : FetchCallback {
                     override fun report(statusJson: String) {
                         reportStatus(
-                            Json.Default.decodeFromString(
+                            BridgeJson.decodeFromString(
                                 FetchStatus.serializer(),
                                 statusJson
                             )
@@ -258,10 +258,10 @@ object Clash {
 
     fun queryProviders(): List<Provider> {
         val providers =
-            Json.Default.decodeFromString(JsonArray.serializer(), Bridge.nativeQueryProviders())
+            BridgeJson.decodeFromString(JsonArray.serializer(), Bridge.nativeQueryProviders())
 
         return List(providers.size) {
-            Json.Default.decodeFromJsonElement(Provider.serializer(), providers[it])
+            BridgeJson.decodeFromJsonElement(Provider.serializer(), providers[it])
         }
     }
 
@@ -307,7 +307,7 @@ object Clash {
     }
 
     fun queryConfiguration(): UiConfiguration {
-        return Json.Default.decodeFromString(
+        return BridgeJson.decodeFromString(
             UiConfiguration.serializer(),
             Bridge.nativeQueryConfiguration()
         )
@@ -318,7 +318,7 @@ object Clash {
     }
 
     fun queryConnections(): ConnectionsSnapshot {
-        return Json.Default.decodeFromString(
+        return BridgeJson.decodeFromString(
             ConnectionsSnapshot.serializer(),
             Bridge.nativeQueryConnections()
         )
@@ -389,7 +389,10 @@ object Clash {
         return Channel<LogMessage>(32).apply {
             Bridge.nativeSubscribeLogcat(object : LogcatInterface {
                 override fun received(jsonPayload: String) {
-                    trySend(Json.decodeFromString(LogMessage.serializer(), jsonPayload))
+                    val message = runCatching {
+                        BridgeJson.decodeFromString(LogMessage.serializer(), jsonPayload)
+                    }.getOrNull() ?: return
+                    trySend(message)
                 }
             })
             invokeOnClose {
