@@ -9,6 +9,11 @@ type nameScoreKey struct {
 
 // SortNamesByConnectivity 全局按惩罚有效延迟综合分降序，相同时保留原顺序。
 func SortNamesByConnectivity(names []string) []string {
+	return SortNamesByConnectivityForGroup(names, "")
+}
+
+// SortNamesByConnectivityForGroup 按策略组差异化评分降序排序（Auto/Google/Download-Auto）。
+func SortNamesByConnectivityForGroup(names []string, groupName string) []string {
 	if len(names) <= 1 {
 		return names
 	}
@@ -18,7 +23,7 @@ func SortNamesByConnectivity(names []string) []string {
 	for i, name := range names {
 		keys[i] = nameScoreKey{
 			index: i,
-			score: ctx.ScoreFor(name),
+			score: ctx.ScoreForGroup(name, groupName),
 		}
 	}
 

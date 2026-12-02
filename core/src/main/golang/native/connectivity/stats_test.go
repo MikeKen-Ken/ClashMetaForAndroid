@@ -21,16 +21,17 @@ func TestDecayWeightHalvesEveryHalfLife(t *testing.T) {
 
 func TestFailurePenaltyRaisesAvgDelay(t *testing.T) {
 	prior := 400.0
+	nowSec := time.Now().Unix()
 	mostlyFast := penalizedDelayScore(WeightedStats{
 		Success:  10,
 		Failure:  0,
 		DelaySum: 10 * 200,
-	}, prior)
+	}, prior, nowSec)
 	withFailure := penalizedDelayScore(WeightedStats{
 		Success:  10,
 		Failure:  1,
 		DelaySum: 10*200 + 5000,
-	}, prior)
+	}, prior, nowSec)
 	if mostlyFast <= withFailure {
 		t.Fatalf("mostlyFast=%v should beat withFailure=%v", mostlyFast, withFailure)
 	}
@@ -41,7 +42,7 @@ func TestSmoothedAvgUsesPriorForSmallSample(t *testing.T) {
 		Success:  1,
 		Failure:  0,
 		DelaySum: 100,
-	}, 400)
+	}, 400, time.Now().Unix())
 	if avg <= 100 || avg >= 400 {
 		t.Fatalf("smoothed avg=%v, want between 100 and 400", avg)
 	}
@@ -566,5 +567,217 @@ func TestMergeRawBlocksStaleNodeAfterLocalReset(t *testing.T) {
 	}
 	if res.Merged["node-b"].Days[today].Success != 10 {
 		t.Fatalf("node-b should still merge, got %+v", res.Merged["node-b"])
+	}
+}
+
+func TestJitterPenaltyPrefersSteadyOverJitteryNode(t *testing.T) {
+	prior := 400.0
+	nowSec := time.Now().Unix()
+	steady := penalizedDelayScore(WeightedStats{
+		Success:          10,
+		DelaySum:         2200,
+		JitterCount:      10,
+		JitterDelaySum:   2200,
+		JitterDelaySqSum: 10 * 220 * 220,
+	}, prior, nowSec)
+	jittery := penalizedDelayScore(WeightedStats{
+		Success:          10,
+		DelaySum:         2200,
+		JitterCount:      10,
+		JitterDelaySum:   2200,
+		JitterDelaySqSum: 5*80*80 + 5*360*360,
+	}, prior, nowSec)
+	if steady <= jittery {
+		t.Fatalf("steady (%v) should outrank jittery (%v) at identical mean delay", steady, jittery)
+	}
+}
+
+func TestRecentConsecutiveFailureDemotesAndDecaysAndClears(t *testing.T) {
+	prior := 300.0
+	nowSec := int64(1_800_000_000)
+	healthy := WeightedStats{Success: 50, DelaySum: 50 * 150}
+	justFailed := WeightedStats{
+		Success:             50,
+		Failure:             2,
+		DelaySum:            50*150 + 2*5000,
+		LastSuccessAt:       nowSec - 600,
+		LastFailureAt:       nowSec,
+		ConsecutiveFailures: 2,
+	}
+	fourHoursLater := justFailed
+	recovered := justFailed
+	recovered.LastSuccessAt = nowSec + 10
+
+	avgHealthy := smoothedEffectiveAvgDelay(healthy, prior, nowSec)
+	avgFailedNow := smoothedEffectiveAvgDelay(justFailed, prior, nowSec)
+	avgFailedLater := smoothedEffectiveAvgDelay(fourHoursLater, prior, nowSec+4*3600)
+	avgRecovered := smoothedEffectiveAvgDelay(recovered, prior, nowSec+20)
+
+	if avgFailedNow <= avgHealthy+1000 {
+		t.Fatalf("recent failure should strongly demote node: now=%v healthy=%v", avgFailedNow, avgHealthy)
+	}
+	if avgFailedLater >= avgFailedNow {
+		t.Fatalf("recent failure penalty should decay over time: later=%v now=%v", avgFailedLater, avgFailedNow)
+	}
+	if avgRecovered >= avgFailedNow {
+		t.Fatalf("recovery (ls > lf) should clear recent failure penalty: recovered=%v failed=%v", avgRecovered, avgFailedNow)
+	}
+}
+
+func TestMedianPriorIgnoresDeadNodesAndClamps(t *testing.T) {
+	byProxy := map[string]WeightedStats{
+		"dead-1": {Failure: 50, DelaySum: 50 * 5000},
+		"dead-2": {Failure: 50, DelaySum: 50 * 5000},
+		"fast-1": {Success: 10, DelaySum: 10 * 80},
+		"fast-2": {Success: 10, DelaySum: 10 * 90},
+		"mid-1":  {Success: 10, DelaySum: 10 * 220},
+	}
+	prior := computePriorEffectiveDelayMsFromProxies(byProxy)
+	if prior != 150.0 {
+		t.Fatalf("expected median(80, 90, 220)=90 clamped to 150.0, got %v", prior)
+	}
+	high := map[string]WeightedStats{
+		"slow-1": {Success: 10, DelaySum: 10 * 900},
+		"slow-2": {Success: 10, DelaySum: 10 * 1200},
+	}
+	if got := computePriorEffectiveDelayMsFromProxies(high); got != 600.0 {
+		t.Fatalf("expected upper clamp 600.0, got %v", got)
+	}
+}
+
+func TestSumAndSubtractPreserveJitterAndClearCfOnNewerSuccess(t *testing.T) {
+	day := todayKey(time.Now())
+	devA := map[string]proxyConnectivityEntry{
+		"node": {
+			Days:                map[string]dayCounts{day: {Success: 1, Failure: 2, DelaySum: 10100, JitterSuccess: 1, JitterDelaySum: 100, JitterDelaySqSum: 10000}},
+			LastSuccessAt:       100,
+			LastFailureAt:       200,
+			ConsecutiveFailures: 2,
+		},
+	}
+	devB := map[string]proxyConnectivityEntry{
+		"node": {
+			Days:                map[string]dayCounts{day: {Success: 2, DelaySum: 400, JitterSuccess: 2, JitterDelaySum: 400, JitterDelaySqSum: 80000}},
+			LastSuccessAt:       300,
+			LastFailureAt:       150,
+			ConsecutiveFailures: 0,
+		},
+	}
+	merged := sumStats(devA, devB)
+	got := merged["node"]
+	if got.ConsecutiveFailures != 0 || got.LastSuccessAt != 300 || got.LastFailureAt != 200 {
+		t.Fatalf("expected cf cleared because ls=300 > lf=200, got %+v", got)
+	}
+	if got.Days[day].JitterSuccess != 3 || got.Days[day].JitterDelaySum != 500 || got.Days[day].JitterDelaySqSum != 90000 {
+		t.Fatalf("expected additive jitter fields, got %+v", got.Days[day])
+	}
+	own := subtractStats(merged, devA)
+	if own["node"].Days[day].JitterSuccess != 2 || own["node"].Days[day].JitterDelaySqSum != 80000 {
+		t.Fatalf("expected subtract to preserve jitter deltas, got %+v", own["node"].Days[day])
+	}
+}
+
+func TestDifferentiatedThroughputScoringByGroupProfile(t *testing.T) {
+	nowSec := int64(1_800_000_000)
+	ctx := ScoreContext{
+		byProxy: map[string]WeightedStats{
+			"low-rtt-mid-pipe": {
+				Success:             20,
+				DelaySum:            20 * 60,
+				ThroughputKbps:      10_000, // 10 MB/s
+				ThroughputSamples:   5,
+				ThroughputUpdatedAt: nowSec,
+			},
+			"high-rtt-big-pipe": {
+				Success:             20,
+				DelaySum:            20 * 170,
+				ThroughputKbps:      35_000, // 35 MB/s
+				ThroughputSamples:   5,
+				ThroughputUpdatedAt: nowSec,
+			},
+			"low-rtt-throttled": {
+				Success:             20,
+				DelaySum:            20 * 60,
+				ThroughputKbps:      300, // 300 KB/s
+				ThroughputSamples:   5,
+				ThroughputUpdatedAt: nowSec,
+			},
+			"unstable-big-pipe": {
+				Success:             20,
+				Failure:             3,
+				DelaySum:            20*60 + 3*5000,
+				LastSuccessAt:       nowSec - 600,
+				LastFailureAt:       nowSec,
+				ConsecutiveFailures: 3,
+				ThroughputKbps:      50_000,
+				ThroughputSamples:   5,
+				ThroughputUpdatedAt: nowSec,
+			},
+		},
+		priorDelayMs: 200,
+		nowSec:       nowSec,
+	}
+
+	// Auto / Default: low-RTT 60ms (10MB/s) beats high-RTT 170ms (35MB/s); throttled 300KB/s gets demoted.
+	if ctx.ScoreForGroup("low-rtt-mid-pipe", "Auto") <= ctx.ScoreForGroup("high-rtt-big-pipe", "Auto") {
+		t.Fatal("Auto should prefer low-RTT 60ms over high-RTT 170ms even when 170ms has higher throughput")
+	}
+	if ctx.ScoreForGroup("low-rtt-mid-pipe", "Auto") <= ctx.ScoreForGroup("low-rtt-throttled", "Auto") {
+		t.Fatal("Auto should demote severely throttled 300KB/s node")
+	}
+
+	// Google: throttled 300KB/s loses to smooth 170ms high-throughput pipe.
+	if ctx.ScoreForGroup("high-rtt-big-pipe", "Google") <= ctx.ScoreForGroup("low-rtt-throttled", "Google") {
+		t.Fatal("Google should demote severely throttled node below capable node")
+	}
+
+	// Download-Auto: 35MB/s big pipe beats 10MB/s pipe, and stability still overrides a repeatedly failing pipe.
+	if ctx.ScoreForGroup("high-rtt-big-pipe", "Download-Auto") <= ctx.ScoreForGroup("low-rtt-throttled", "Download-Auto") {
+		t.Fatal("Download-Auto should strongly prefer big pipe over throttled node")
+	}
+	if ctx.ScoreForGroup("high-rtt-big-pipe", "Download-Auto") <= ctx.ScoreForGroup("unstable-big-pipe", "Download-Auto") {
+		t.Fatal("Download-Auto must still keep unstable failing node behind healthy big pipe")
+	}
+	// Unobserved throughput stays neutral (delta = 0).
+	if d := computeThroughputDeltaMs(WeightedStats{Success: 10}, ScoreProfileDownload, nowSec); d != 0 {
+		t.Fatalf("unobserved throughput delta = %v, want 0", d)
+	}
+}
+
+func TestPassiveThroughputEWMAAndSyncMerge(t *testing.T) {
+	ClearAll()
+	t.Cleanup(ClearAll)
+	now := time.Now()
+	today := todayKey(now)
+	persistStatsRecordBatch([]statsRecordSample{
+		{name: "pipe", delay: 80, timeout: 5000, at: now},
+		{name: "pipe", throughputKbps: 10_000, at: now.Add(time.Second)},
+		{name: "pipe", throughputKbps: 1_000, at: now.Add(2 * time.Second)},
+		{name: "pipe", throughputKbps: 20_000, at: now.Add(3 * time.Second)},
+	})
+	entry := statsCache["pipe"]
+	if entry.ThroughputKbps != 13758 || entry.ThroughputSamples != 3 || entry.Days[today].Success != 1 {
+		t.Fatalf("unexpected EWMA entry: %+v", entry)
+	}
+
+	devOlder := map[string]proxyConnectivityEntry{
+		"pipe": {
+			Days:                map[string]dayCounts{today: {Success: 1, DelaySum: 80}},
+			ThroughputKbps:      2000,
+			ThroughputSamples:   4,
+			ThroughputUpdatedAt: now.Unix() - 100,
+		},
+	}
+	devNewer := map[string]proxyConnectivityEntry{
+		"pipe": {
+			Days:                map[string]dayCounts{today: {Success: 1, DelaySum: 80}},
+			ThroughputKbps:      25000,
+			ThroughputSamples:   2,
+			ThroughputUpdatedAt: now.Unix(),
+		},
+	}
+	merged := sumStats(devOlder, devNewer)
+	if merged["pipe"].ThroughputKbps != 25000 || merged["pipe"].ThroughputSamples != 2 {
+		t.Fatalf("expected newest tpt to win in sumStats, got %+v", merged["pipe"])
 	}
 }

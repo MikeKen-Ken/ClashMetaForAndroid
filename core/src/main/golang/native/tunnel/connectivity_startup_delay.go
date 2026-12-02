@@ -186,7 +186,7 @@ func testStartupGroup(ctx context.Context, name string, reuse map[string]uint16)
 	if concurrency > len(members) {
 		concurrency = len(members)
 	}
-	orderedMembers := sortProxiesByConnectivityScore(members)
+	orderedMembers := sortProxiesByConnectivityScoreForGroup(members, name)
 	orderedNames := make([]string, len(orderedMembers))
 	for i, proxy := range orderedMembers {
 		orderedNames[i] = proxy.Name()

@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 
@@ -14,24 +15,68 @@ import (
 )
 
 const (
-	retentionDays               = 30
-	decayHalfLifeDays           = 3.0
-	priorVirtualSamples         = 20.0
-	fallbackDelayMs             = 400.0
-	scoreReferenceDelayMs       = 400.0
-	defaultPenaltyDelayMs       = 5000
-	maxSafeCount          int64 = 9_007_199_254_740_991
+	retentionDays                  = 30
+	decayHalfLifeDays              = 3.0
+	priorVirtualSamples            = 12.0
+	fallbackDelayMs                = 400.0
+	priorMinDelayMs                = 150.0
+	priorMaxDelayMs                = 600.0
+	scoreReferenceDelayMs          = 400.0
+	defaultPenaltyDelayMs          = 5000
+	jitterMaxSampleDelayMs         = 10000
+	jitterVirtualSamples           = 5.0
+	jitterPenaltyWeight            = 0.5
+	jitterMaxStddevMs              = 1000.0
+	recentFailureHalfLifeSecs      = 7200.0
+	recentFailureMaxAgeSecs        = 86400
+	recentFailurePenaltyPerStreak  = 600.0
+	recentFailureMaxPenaltyMs      = 3000.0
+	maxConsecutiveFailures   int64 = 20
+	throughputMaxKbps        int64 = 500_000
+	throughputMaxSamples     int64 = 200
+	throughputStaleResetSecs int64 = 7 * 86400
+	throughputRetentionSecs  int64 = 30 * 86400
+	throughputUpAlpha              = 0.45
+	throughputDownAlpha            = 0.15
+	maxSafeCount             int64 = 9_007_199_254_740_991
 )
 
+type ScoreProfile int
+
+const (
+	ScoreProfileDefault ScoreProfile = iota
+	ScoreProfileGoogle
+	ScoreProfileDownload
+)
+
+func ScoreProfileForGroup(groupName string) ScoreProfile {
+	lower := strings.ToLower(groupName)
+	if strings.Contains(lower, "download") {
+		return ScoreProfileDownload
+	}
+	if strings.Contains(lower, "google") {
+		return ScoreProfileGoogle
+	}
+	return ScoreProfileDefault
+}
+
 type dayCounts struct {
-	Success  int64 `json:"s"`
-	Failure  int64 `json:"f"`
-	DelaySum int64 `json:"ds,omitempty"`
+	Success          int64 `json:"s"`
+	Failure          int64 `json:"f"`
+	DelaySum         int64 `json:"ds,omitempty"`
+	JitterSuccess    int64 `json:"js,omitempty"`
+	JitterDelaySum   int64 `json:"jd,omitempty"`
+	JitterDelaySqSum int64 `json:"jd2,omitempty"`
 }
 
 type proxyConnectivityEntry struct {
-	Days          map[string]dayCounts `json:"days"`
-	LastSuccessAt int64                `json:"ls,omitempty"`
+	Days                map[string]dayCounts `json:"days"`
+	LastSuccessAt       int64                `json:"ls,omitempty"`
+	LastFailureAt       int64                `json:"lf,omitempty"`
+	ConsecutiveFailures int64                `json:"cf,omitempty"`
+	ThroughputKbps      int64                `json:"tp,omitempty"`
+	ThroughputSamples   int64                `json:"tpn,omitempty"`
+	ThroughputUpdatedAt int64                `json:"tpt,omitempty"`
 }
 
 type statsFileV2 struct {
@@ -60,11 +105,20 @@ type legacyEntry struct {
 	Failure int64 `json:"failure"`
 }
 
-// WeightedStats 指数衰减加权后的成功/失败/有效延迟总和（可为小数）。
+// WeightedStats 指数衰减加权后的成功/失败/有效延迟/抖动统计（可为小数），以及最近成功/失败状态。
 type WeightedStats struct {
-	Success  float64
-	Failure  float64
-	DelaySum float64
+	Success             float64
+	Failure             float64
+	DelaySum            float64
+	JitterCount         float64
+	JitterDelaySum      float64
+	JitterDelaySqSum    float64
+	LastSuccessAt       int64
+	LastFailureAt       int64
+	ConsecutiveFailures int64
+	ThroughputKbps      int64
+	ThroughputSamples   int64
+	ThroughputUpdatedAt int64
 }
 
 // ScoreContext 批量排序时一次性构建，避免重复扫描统计。
@@ -72,6 +126,7 @@ type ScoreContext struct {
 	byProxy       map[string]WeightedStats
 	lastSuccessAt map[string]int64
 	priorDelayMs  float64
+	nowSec        int64
 }
 
 var (
@@ -168,6 +223,11 @@ func sumWeightedDays(days map[string]dayCounts, today time.Time) WeightedStats {
 		stats.Success += float64(counts.Success) * weight
 		stats.Failure += float64(counts.Failure) * weight
 		stats.DelaySum += float64(counts.DelaySum) * weight
+		if counts.JitterSuccess > 0 && counts.JitterDelaySqSum > 0 {
+			stats.JitterCount += float64(counts.JitterSuccess) * weight
+			stats.JitterDelaySum += float64(counts.JitterDelaySum) * weight
+			stats.JitterDelaySqSum += float64(counts.JitterDelaySqSum) * weight
+		}
 	}
 	return stats
 }
@@ -190,6 +250,16 @@ func collectWeightedStatsFromCache(
 		if weighted.Success <= 0 && weighted.Failure <= 0 {
 			continue
 		}
+		ls := lastSuccessAtOf(entry)
+		lf := lastFailureAtOf(entry)
+		cf := consecutiveFailuresOf(entry, ls, lf)
+		tp, tpn, tpt := sanitizeThroughput(entry.ThroughputKbps, entry.ThroughputSamples, entry.ThroughputUpdatedAt, today.Unix())
+		weighted.LastSuccessAt = ls
+		weighted.LastFailureAt = lf
+		weighted.ConsecutiveFailures = cf
+		weighted.ThroughputKbps = tp
+		weighted.ThroughputSamples = tpn
+		weighted.ThroughputUpdatedAt = tpt
 		byProxy[name] = weighted
 		global.Success += weighted.Success
 		global.Failure += weighted.Failure
@@ -198,25 +268,137 @@ func collectWeightedStatsFromCache(
 	return global, byProxy
 }
 
-func computePriorEffectiveDelayMs(global WeightedStats) float64 {
-	trials := weightedTrialCount(global)
-	if trials <= 0 {
+func computePriorEffectiveDelayMsFromProxies(byProxy map[string]WeightedStats) float64 {
+	if len(byProxy) == 0 {
 		return fallbackDelayMs
 	}
-	avg := global.DelaySum / trials
-	if math.IsNaN(avg) || math.IsInf(avg, 0) || avg < 0 {
+	avgs := make([]float64, 0, len(byProxy))
+	for _, entry := range byProxy {
+		if entry.Success <= 0 {
+			continue
+		}
+		trials := weightedTrialCount(entry)
+		if trials <= 0 {
+			continue
+		}
+		avg := entry.DelaySum / trials
+		if math.IsNaN(avg) || math.IsInf(avg, 0) || avg < 0 {
+			continue
+		}
+		avgs = append(avgs, avg)
+	}
+	if len(avgs) == 0 {
 		return fallbackDelayMs
 	}
-	return avg
+	sort.Float64s(avgs)
+	mid := len(avgs) / 2
+	median := avgs[mid]
+	if len(avgs)%2 == 0 {
+		median = (avgs[mid-1] + avgs[mid]) / 2.0
+	}
+	if median < priorMinDelayMs {
+		return priorMinDelayMs
+	}
+	if median > priorMaxDelayMs {
+		return priorMaxDelayMs
+	}
+	return median
 }
 
-func smoothedEffectiveAvgDelay(stats WeightedStats, priorDelayMs float64) float64 {
+func computeJitterPenaltyMs(stats WeightedStats) float64 {
+	if stats.JitterCount < 2.0 || stats.JitterDelaySqSum <= 0 {
+		return 0
+	}
+	mean := stats.JitterDelaySum / stats.JitterCount
+	variance := stats.JitterDelaySqSum/stats.JitterCount - mean*mean
+	if variance < 0 {
+		variance = 0
+	}
+	stddev := math.Sqrt(variance)
+	if math.IsNaN(stddev) || math.IsInf(stddev, 0) {
+		return 0
+	}
+	if stddev > jitterMaxStddevMs {
+		stddev = jitterMaxStddevMs
+	}
+	confidence := stats.JitterCount / (stats.JitterCount + jitterVirtualSamples)
+	return jitterPenaltyWeight * stddev * confidence
+}
+
+func computeRecentFailurePenaltyMs(stats WeightedStats, nowSec int64) float64 {
+	if stats.ConsecutiveFailures <= 0 || stats.LastFailureAt <= 0 || stats.LastSuccessAt > stats.LastFailureAt {
+		return 0
+	}
+	ageSec := nowSec - stats.LastFailureAt
+	if ageSec < 0 {
+		ageSec = 0
+	}
+	if ageSec >= recentFailureMaxAgeSecs {
+		return 0
+	}
+	penalty := float64(stats.ConsecutiveFailures) * recentFailurePenaltyPerStreak * math.Pow(0.5, float64(ageSec)/recentFailureHalfLifeSecs)
+	if penalty > recentFailureMaxPenaltyMs {
+		return recentFailureMaxPenaltyMs
+	}
+	return penalty
+}
+
+func computeThroughputDeltaMs(stats WeightedStats, profile ScoreProfile, nowSec int64) float64 {
+	if stats.ThroughputKbps <= 0 || stats.ThroughputSamples <= 0 || stats.ThroughputUpdatedAt <= 0 {
+		return 0
+	}
+	ageSec := nowSec - stats.ThroughputUpdatedAt
+	if ageSec < 0 {
+		ageSec = 0
+	}
+	if ageSec >= throughputRetentionSecs {
+		return 0
+	}
+	freshness := math.Pow(0.5, float64(ageSec)/float64(throughputStaleResetSecs))
+	sampleConf := float64(stats.ThroughputSamples) / (float64(stats.ThroughputSamples) + 2.0)
+	w := freshness * sampleConf
+	tp := float64(stats.ThroughputKbps)
+
+	switch profile {
+	case ScoreProfileDownload:
+		if tp < 5120.0 {
+			return 500.0 * ((5120.0 - tp) / 5120.0) * w
+		}
+		gain := math.Min(1.0, math.Log2(tp/5120.0)/3.5)
+		return -180.0 * gain * w
+	case ScoreProfileGoogle:
+		if tp < 4096.0 {
+			return 350.0 * ((4096.0 - tp) / 4096.0) * w
+		}
+		if tp > 8192.0 {
+			bonus := math.Min(1.0, math.Log2(tp/8192.0)/3.0)
+			return -40.0 * bonus * w
+		}
+		return 0
+	default:
+		if tp < 2048.0 {
+			return 250.0 * ((2048.0 - tp) / 2048.0) * w
+		}
+		return 0
+	}
+}
+
+func smoothedEffectiveAvgDelayForProfile(stats WeightedStats, priorDelayMs float64, nowSec int64, profile ScoreProfile) float64 {
 	trials := weightedTrialCount(stats)
 	prior := priorDelayMs
 	if math.IsNaN(prior) || math.IsInf(prior, 0) || prior <= 0 {
 		prior = fallbackDelayMs
 	}
-	return (stats.DelaySum + priorVirtualSamples*prior) / (trials + priorVirtualSamples)
+	base := (stats.DelaySum + priorVirtualSamples*prior) / (trials + priorVirtualSamples)
+	total := base + computeJitterPenaltyMs(stats) + computeRecentFailurePenaltyMs(stats, nowSec) + computeThroughputDeltaMs(stats, profile, nowSec)
+	if total < 10.0 {
+		return 10.0
+	}
+	return total
+}
+
+func smoothedEffectiveAvgDelay(stats WeightedStats, priorDelayMs float64, nowSec int64) float64 {
+	return smoothedEffectiveAvgDelayForProfile(stats, priorDelayMs, nowSec, ScoreProfileDefault)
 }
 
 func connectivityScoreFromAvgDelay(avgDelayMs float64) float64 {
@@ -226,8 +408,13 @@ func connectivityScoreFromAvgDelay(avgDelayMs float64) float64 {
 	return 1.0 / (1.0 + avgDelayMs/scoreReferenceDelayMs)
 }
 
-func penalizedDelayScore(stats WeightedStats, priorDelayMs float64) float64 {
-	avg := smoothedEffectiveAvgDelay(stats, priorDelayMs)
+func penalizedDelayScore(stats WeightedStats, priorDelayMs float64, nowSec int64) float64 {
+	avg := smoothedEffectiveAvgDelay(stats, priorDelayMs, nowSec)
+	return connectivityScoreFromAvgDelay(avg)
+}
+
+func penalizedDelayScoreForGroup(stats WeightedStats, priorDelayMs float64, nowSec int64, groupName string) float64 {
+	avg := smoothedEffectiveAvgDelayForProfile(stats, priorDelayMs, nowSec, ScoreProfileForGroup(groupName))
 	return connectivityScoreFromAvgDelay(avg)
 }
 
@@ -245,12 +432,13 @@ func BuildScoreContext() ScoreContext {
 	statsMu.Lock()
 	defer statsMu.Unlock()
 	ensureStatsLoaded()
-	today := time.Now()
-	global, byProxy := collectWeightedStatsFromCache(statsCache, today)
+	now := time.Now()
+	_, byProxy := collectWeightedStatsFromCache(statsCache, now)
 	return ScoreContext{
 		byProxy:       byProxy,
 		lastSuccessAt: collectLastSuccessAt(statsCache),
-		priorDelayMs:  computePriorEffectiveDelayMs(global),
+		priorDelayMs:  computePriorEffectiveDelayMsFromProxies(byProxy),
+		nowSec:        now.Unix(),
 	}
 }
 
@@ -258,9 +446,21 @@ func (ctx ScoreContext) ScoreFor(proxyName string) float64 {
 	return connectivityScoreFromAvgDelay(ctx.EffectiveDelayFor(proxyName))
 }
 
+func (ctx ScoreContext) ScoreForGroup(proxyName, groupName string) float64 {
+	return connectivityScoreFromAvgDelay(ctx.EffectiveDelayForGroup(proxyName, groupName))
+}
+
 // EffectiveDelayFor exposes the same pooled cost shown in the score panel.
 func (ctx ScoreContext) EffectiveDelayFor(proxyName string) float64 {
-	return smoothedEffectiveAvgDelay(ctx.byProxy[proxyName], ctx.priorDelayMs)
+	return ctx.EffectiveDelayForGroup(proxyName, "")
+}
+
+func (ctx ScoreContext) EffectiveDelayForGroup(proxyName, groupName string) float64 {
+	nowSec := ctx.nowSec
+	if nowSec <= 0 {
+		nowSec = time.Now().Unix()
+	}
+	return smoothedEffectiveAvgDelayForProfile(ctx.byProxy[proxyName], ctx.priorDelayMs, nowSec, ScoreProfileForGroup(groupName))
 }
 
 // DisplayedEffectiveDelayMs is the card number. -1 means this node has no
@@ -414,7 +614,8 @@ func ReplaceRaw(raw string) bool {
 	}
 	for _, entry := range payload.Data {
 		for _, counts := range entry.Days {
-			if counts.Success < 0 || counts.Failure < 0 || counts.DelaySum < 0 {
+			if counts.Success < 0 || counts.Failure < 0 || counts.DelaySum < 0 ||
+				counts.JitterSuccess < 0 || counts.JitterDelaySum < 0 || counts.JitterDelaySqSum < 0 {
 				return false
 			}
 		}
@@ -436,6 +637,35 @@ func maxAllowedDayKey(now time.Time) string {
 	return now.AddDate(0, 0, 1).Format("2006-01-02")
 }
 
+func sanitizeThroughput(tp, tpn, tpt, nowUnix int64) (int64, int64, int64) {
+	if tp <= 0 || tpn <= 0 || tpt <= 0 || (nowUnix-tpt) >= throughputRetentionSecs {
+		return 0, 0, 0
+	}
+	if tp > throughputMaxKbps {
+		tp = throughputMaxKbps
+	}
+	if tpn > throughputMaxSamples {
+		tpn = throughputMaxSamples
+	}
+	return tp, tpn, tpt
+}
+
+func pickNewerThroughput(tpA, tpnA, tptA, tpB, tpnB, tptB int64) (int64, int64, int64) {
+	if tptB > tptA {
+		return tpB, tpnB, tptB
+	}
+	if tptB < tptA {
+		return tpA, tpnA, tptA
+	}
+	if tpB > tpA {
+		return tpB, tpnB, tptB
+	}
+	if tpB == tpA && tpnB > tpnA {
+		return tpB, tpnB, tptB
+	}
+	return tpA, tpnA, tptA
+}
+
 func pruneStatsData(
 	data map[string]proxyConnectivityEntry,
 	now time.Time,
@@ -443,18 +673,35 @@ func pruneStatsData(
 	pruned := make(map[string]proxyConnectivityEntry)
 	cutoff := cutoffDayKey(now)
 	maxDay := maxAllowedDayKey(now)
+	nowUnix := now.Unix()
 	for name, entry := range data {
 		days := make(map[string]dayCounts)
 		for day, counts := range entry.Days {
 			if day >= cutoff && day <= maxDay &&
-				(counts.Success > 0 || counts.Failure > 0 || counts.DelaySum > 0) {
-				days[day] = counts
+				(counts.Success > 0 || counts.Failure > 0 || counts.DelaySum > 0 ||
+					counts.JitterSuccess > 0 || counts.JitterDelaySum > 0 || counts.JitterDelaySqSum > 0) {
+				days[day] = dayCounts{
+					Success:          clampSafeCount(counts.Success),
+					Failure:          clampSafeCount(counts.Failure),
+					DelaySum:         clampSafeCount(counts.DelaySum),
+					JitterSuccess:    clampSafeCount(counts.JitterSuccess),
+					JitterDelaySum:   clampSafeCount(counts.JitterDelaySum),
+					JitterDelaySqSum: clampSafeCount(counts.JitterDelaySqSum),
+				}
 			}
 		}
 		if len(days) > 0 {
+			ls := lastSuccessAtOf(entry)
+			lf := lastFailureAtOf(entry)
+			tp, tpn, tpt := sanitizeThroughput(entry.ThroughputKbps, entry.ThroughputSamples, entry.ThroughputUpdatedAt, nowUnix)
 			pruned[name] = proxyConnectivityEntry{
-				Days:          days,
-				LastSuccessAt: lastSuccessAtOf(entry),
+				Days:                days,
+				LastSuccessAt:       ls,
+				LastFailureAt:       lf,
+				ConsecutiveFailures: consecutiveFailuresOf(entry, ls, lf),
+				ThroughputKbps:      tp,
+				ThroughputSamples:   tpn,
+				ThroughputUpdatedAt: tpt,
 			}
 		}
 	}
@@ -466,28 +713,51 @@ func subtractStats(
 	imported map[string]proxyConnectivityEntry,
 ) map[string]proxyConnectivityEntry {
 	result := make(map[string]proxyConnectivityEntry)
+	nowUnix := time.Now().Unix()
 	for name, entry := range current {
 		days := make(map[string]dayCounts)
 		previousDays := imported[name].Days
 		for day, counts := range entry.Days {
 			previous := previousDays[day]
 			own := dayCounts{
-				Success:  nonNegativeSubtract(counts.Success, previous.Success),
-				Failure:  nonNegativeSubtract(counts.Failure, previous.Failure),
-				DelaySum: nonNegativeSubtract(counts.DelaySum, previous.DelaySum),
+				Success:          nonNegativeSubtract(counts.Success, previous.Success),
+				Failure:          nonNegativeSubtract(counts.Failure, previous.Failure),
+				DelaySum:         nonNegativeSubtract(counts.DelaySum, previous.DelaySum),
+				JitterSuccess:    nonNegativeSubtract(counts.JitterSuccess, previous.JitterSuccess),
+				JitterDelaySum:   nonNegativeSubtract(counts.JitterDelaySum, previous.JitterDelaySum),
+				JitterDelaySqSum: nonNegativeSubtract(counts.JitterDelaySqSum, previous.JitterDelaySqSum),
 			}
-			if own.Success > 0 || own.Failure > 0 || own.DelaySum > 0 {
+			if own.Success > 0 || own.Failure > 0 || own.DelaySum > 0 ||
+				own.JitterSuccess > 0 || own.JitterDelaySum > 0 || own.JitterDelaySqSum > 0 {
 				days[day] = own
 			}
 		}
 		if len(days) > 0 {
+			ls := lastSuccessAtOf(entry)
+			lf := lastFailureAtOf(entry)
+			tp, tpn, tpt := sanitizeThroughput(entry.ThroughputKbps, entry.ThroughputSamples, entry.ThroughputUpdatedAt, nowUnix)
 			result[name] = proxyConnectivityEntry{
-				Days:          days,
-				LastSuccessAt: lastSuccessAtOf(entry),
+				Days:                days,
+				LastSuccessAt:       ls,
+				LastFailureAt:       lf,
+				ConsecutiveFailures: consecutiveFailuresOf(entry, ls, lf),
+				ThroughputKbps:      tp,
+				ThroughputSamples:   tpn,
+				ThroughputUpdatedAt: tpt,
 			}
 		}
 	}
 	return result
+}
+
+func clampSafeCount(value int64) int64 {
+	if value < 0 {
+		return 0
+	}
+	if value > maxSafeCount {
+		return maxSafeCount
+	}
+	return value
 }
 
 func lastSuccessAtOf(entry proxyConnectivityEntry) int64 {
@@ -495,6 +765,30 @@ func lastSuccessAtOf(entry proxyConnectivityEntry) int64 {
 		return 0
 	}
 	return entry.LastSuccessAt
+}
+
+func lastFailureAtOf(entry proxyConnectivityEntry) int64 {
+	if entry.LastFailureAt < 0 {
+		return 0
+	}
+	return entry.LastFailureAt
+}
+
+func clampConsecutiveFailures(cf int64) int64 {
+	if cf < 0 {
+		return 0
+	}
+	if cf > maxConsecutiveFailures {
+		return maxConsecutiveFailures
+	}
+	return cf
+}
+
+func consecutiveFailuresOf(entry proxyConnectivityEntry, ls, lf int64) int64 {
+	if ls > lf {
+		return 0
+	}
+	return clampConsecutiveFailures(entry.ConsecutiveFailures)
 }
 
 func maxLastSuccessAt(left, right int64) int64 {
@@ -538,13 +832,36 @@ func sumStats(parts ...map[string]proxyConnectivityEntry) map[string]proxyConnec
 			for day, counts := range entry.Days {
 				current := target.Days[day]
 				target.Days[day] = dayCounts{
-					Success:  safeAddCount(current.Success, counts.Success),
-					Failure:  safeAddCount(current.Failure, counts.Failure),
-					DelaySum: safeAddCount(current.DelaySum, counts.DelaySum),
+					Success:          safeAddCount(current.Success, counts.Success),
+					Failure:          safeAddCount(current.Failure, counts.Failure),
+					DelaySum:         safeAddCount(current.DelaySum, counts.DelaySum),
+					JitterSuccess:    safeAddCount(current.JitterSuccess, counts.JitterSuccess),
+					JitterDelaySum:   safeAddCount(current.JitterDelaySum, counts.JitterDelaySum),
+					JitterDelaySqSum: safeAddCount(current.JitterDelaySqSum, counts.JitterDelaySqSum),
 				}
 			}
 			target.LastSuccessAt = maxLastSuccessAt(target.LastSuccessAt, entry.LastSuccessAt)
+			entryLf := lastFailureAtOf(entry)
+			entryCf := clampConsecutiveFailures(entry.ConsecutiveFailures)
+			if entryLf > target.LastFailureAt {
+				target.LastFailureAt = entryLf
+				target.ConsecutiveFailures = entryCf
+			} else if entryLf == target.LastFailureAt && entryCf > target.ConsecutiveFailures {
+				target.ConsecutiveFailures = entryCf
+			}
+			nowUnix := time.Now().Unix()
+			eTp, eTpn, eTpt := sanitizeThroughput(entry.ThroughputKbps, entry.ThroughputSamples, entry.ThroughputUpdatedAt, nowUnix)
+			target.ThroughputKbps, target.ThroughputSamples, target.ThroughputUpdatedAt = pickNewerThroughput(
+				target.ThroughputKbps, target.ThroughputSamples, target.ThroughputUpdatedAt,
+				eTp, eTpn, eTpt,
+			)
 			merged[name] = target
+		}
+	}
+	for name, entry := range merged {
+		if entry.LastSuccessAt > entry.LastFailureAt {
+			entry.ConsecutiveFailures = 0
+			merged[name] = entry
 		}
 	}
 	return pruneStatsData(merged, time.Now())
@@ -560,7 +877,8 @@ func decodeStatsData(raw string) (map[string]proxyConnectivityEntry, error) {
 	}
 	for _, entry := range payload.Data {
 		for _, counts := range entry.Days {
-			if counts.Success < 0 || counts.Failure < 0 || counts.DelaySum < 0 {
+			if counts.Success < 0 || counts.Failure < 0 || counts.DelaySum < 0 ||
+				counts.JitterSuccess < 0 || counts.JitterDelaySum < 0 || counts.JitterDelaySqSum < 0 {
 				return nil, errors.New("negative connectivity statistics")
 			}
 		}
@@ -787,7 +1105,7 @@ func QueryScoreRows(names []string) []ScoreRow {
 	for i, name := range names {
 		stats := ctx.byProxy[name]
 		hasStats := stats.Success > 0 || stats.Failure > 0
-		avg := smoothedEffectiveAvgDelay(stats, ctx.priorDelayMs)
+		avg := smoothedEffectiveAvgDelay(stats, ctx.priorDelayMs, ctx.nowSec)
 		keys[i] = keyed{
 			index:     i,
 			rankScore: connectivityScoreFromAvgDelay(avg),

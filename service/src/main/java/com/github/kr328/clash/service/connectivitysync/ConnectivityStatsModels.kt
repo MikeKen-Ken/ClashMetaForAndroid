@@ -7,12 +7,20 @@ internal data class DayCounts(
     val s: Long = 0,
     val f: Long = 0,
     val ds: Long = 0,
+    val js: Long = 0,
+    val jd: Long = 0,
+    val jd2: Long = 0,
 )
 
 @Serializable
 internal data class ProxyEntry(
     val days: Map<String, DayCounts> = emptyMap(),
     val ls: Long = 0,
+    val lf: Long = 0,
+    val cf: Long = 0,
+    val tp: Long = 0,
+    val tpn: Long = 0,
+    val tpt: Long = 0,
 )
 
 internal typealias StatsData = Map<String, ProxyEntry>
