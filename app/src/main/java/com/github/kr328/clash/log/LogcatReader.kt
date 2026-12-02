@@ -19,21 +19,25 @@ class LogcatReader(context: Context, file: LogFile) : AutoCloseable {
         var lastTime = Date(0)
         return reader.lineSequence()
             .map { it.trim() }
-            .filter { !it.startsWith("#") }
-            .map { it.split(":", limit = 3) }
-            .map {
-                val time = it[0].toLongOrNull()?.let { Date(it) } ?: lastTime
-                val logMessage = if (it[0].toLongOrNull() != null) {
+            .filter { it.isNotEmpty() && !it.startsWith("#") }
+            .map { line ->
+                val parts = line.split(":", limit = 3)
+                val parsedTime = parts.getOrNull(0)?.toLongOrNull()
+                val time = parsedTime?.let { Date(it) } ?: lastTime
+                val logMessage = if (parsedTime != null && parts.size >= 3) {
+                    val level = LogMessage.Level.values().firstOrNull {
+                        it.name.equals(parts[1], ignoreCase = true)
+                    } ?: LogMessage.Level.Unknown
                     LogMessage(
                         time = time,
-                        level = LogMessage.Level.valueOf(it[1]),
-                        message = it[2]
+                        level = level,
+                        message = parts[2]
                     )
                 } else {
                     LogMessage(
                         time = time,
-                        level = LogMessage.Level.Warning, // or any default level
-                        message = it.joinToString(":")
+                        level = LogMessage.Level.Warning,
+                        message = line
                     )
                 }
                 lastTime = time

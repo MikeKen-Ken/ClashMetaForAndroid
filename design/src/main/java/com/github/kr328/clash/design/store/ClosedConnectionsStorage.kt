@@ -3,10 +3,13 @@ package com.github.kr328.clash.design.store
 import android.content.Context
 import com.github.kr328.clash.design.adapter.ClosedEntry
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
 import java.io.File
+import java.util.UUID
 
 /**
  * 已关闭连接持久化（与桌面端一致）：
@@ -24,6 +27,7 @@ object ClosedConnectionsStorage {
 
     private val json = Json { ignoreUnknownKeys = true }
     private val listSerializer = ListSerializer(ClosedEntry.serializer())
+    private val mutex = Mutex()
 
     fun file(context: Context): File = File(context.filesDir, FILE_NAME)
 
@@ -38,15 +42,17 @@ object ClosedConnectionsStorage {
 
     suspend fun load(context: Context, maxCount: Int = DEFAULT_MAX_CLOSED_COUNT): List<ClosedEntry> =
         withContext(Dispatchers.IO) {
-            try {
-                val f = file(context)
-                if (!f.exists()) return@withContext emptyList()
-                val text = f.readText()
-                if (text.isBlank()) return@withContext emptyList()
-                val loaded = json.decodeFromString(listSerializer, text)
-                trimToMaxCount(loaded, maxCount)
-            } catch (_: Throwable) {
-                emptyList()
+            mutex.withLock {
+                try {
+                    val f = file(context)
+                    if (!f.exists()) return@withLock emptyList()
+                    val text = f.readText()
+                    if (text.isBlank()) return@withLock emptyList()
+                    val loaded = json.decodeFromString(listSerializer, text)
+                    trimToMaxCount(loaded, maxCount)
+                } catch (_: Throwable) {
+                    emptyList()
+                }
             }
         }
 
@@ -55,14 +61,25 @@ object ClosedConnectionsStorage {
         entries: List<ClosedEntry>,
         maxCount: Int = DEFAULT_MAX_CLOSED_COUNT,
     ) = withContext(Dispatchers.IO) {
-        try {
-            val trimmed = trimToMaxCount(entries, maxCount)
-            val f = file(context)
-            if (trimmed.isEmpty()) {
-                if (f.exists()) f.delete()
-                return@withContext
+        mutex.withLock {
+            var tmp: File? = null
+            try {
+                val trimmed = trimToMaxCount(entries, maxCount)
+                val f = file(context)
+                if (trimmed.isEmpty()) {
+                    if (f.exists()) f.delete()
+                    return@withLock
+                }
+                f.parentFile?.mkdirs()
+                tmp = File(f.parentFile, "${f.name}.${UUID.randomUUID()}.tmp")
+                tmp.writeText(json.encodeToString(listSerializer, trimmed))
+                if (!tmp.renameTo(f)) {
+                    tmp.copyTo(f, overwrite = true)
+                }
+            } catch (_: Throwable) {
+            } finally {
+                tmp?.delete()
             }
-            f.writeText(json.encodeToString(listSerializer, trimmed))
-        } catch (_: Throwable) { }
+        }
     }
 }

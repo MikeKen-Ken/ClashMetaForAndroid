@@ -3,12 +3,19 @@ package com.github.kr328.clash.update
 import android.util.Log
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
+import androidx.lifecycle.Lifecycle
 import com.github.kr328.clash.design.R
 import com.github.kr328.clash.design.store.UiStore
 import com.github.kr328.clash.design.ui.ToastDuration
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.coroutines.resume
 
 /**
@@ -23,8 +30,11 @@ object AppUpdateFlow {
         IgnoreVersion,
     }
 
+    private val flowMutex = Mutex()
+    private val manualPendingCount = AtomicInteger(0)
+
     @Volatile
-    private var inProgress: Boolean = false
+    private var silentJob: Job? = null
 
     @Volatile
     private var lastFailedAttemptAtMs: Long = 0L
@@ -46,40 +56,50 @@ object AppUpdateFlow {
         onUpdateBadgeChanged: (Boolean) -> Unit = {},
         showToast: suspend (text: CharSequence, duration: ToastDuration) -> Unit,
     ) {
-        if (inProgress) return
-        inProgress = true
+        manualPendingCount.incrementAndGet()
         try {
-            showToast(activity.getText(R.string.app_update_checking), ToastDuration.Short)
-
-            val result = withContext(Dispatchers.IO) {
-                AppUpdate.check(activity)
-            }
-            uiStore.lastAppUpdateCheckAt = System.currentTimeMillis()
-            lastFailedAttemptAtMs = 0L
-
-            when (result) {
-                is AppUpdateCheckResult.UpToDate -> {
-                    cachedAvailableKey = null
-                    onUpdateBadgeChanged(false)
-                    showToast(activity.getText(R.string.app_update_latest), ToastDuration.Long)
-                }
-                is AppUpdateCheckResult.Available -> {
-                    val key = AppUpdatePolicy.versionKey(result.remote.versionCode, result.remote.versionName)
-                    cachedAvailableKey = key
-                    onUpdateBadgeChanged(true)
-                    promptAndInstall(activity, uiStore, result, key, onUpdateBadgeChanged, showToast)
+            silentJob?.let { activeSilent ->
+                if (activeSilent.isActive) {
+                    activeSilent.cancel()
                 }
             }
-        } catch (e: Exception) {
-            showToast(
-                activity.getString(
-                    R.string.app_update_failed,
-                    e.message ?: e.javaClass.simpleName,
-                ),
-                ToastDuration.Long,
-            )
+            flowMutex.withLock {
+                try {
+                    showToast(activity.getText(R.string.app_update_checking), ToastDuration.Short)
+
+                    val result = withContext(Dispatchers.IO) {
+                        AppUpdate.check(activity)
+                    }
+                    uiStore.lastAppUpdateCheckAt = System.currentTimeMillis()
+                    lastFailedAttemptAtMs = 0L
+
+                    when (result) {
+                        is AppUpdateCheckResult.UpToDate -> {
+                            cachedAvailableKey = null
+                            onUpdateBadgeChanged(false)
+                            showToast(activity.getText(R.string.app_update_latest), ToastDuration.Long)
+                        }
+                        is AppUpdateCheckResult.Available -> {
+                            val key = AppUpdatePolicy.versionKey(result.remote.versionCode, result.remote.versionName)
+                            cachedAvailableKey = key
+                            onUpdateBadgeChanged(true)
+                            promptAndInstall(activity, uiStore, result, key, onUpdateBadgeChanged, showToast)
+                        }
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    showToast(
+                        activity.getString(
+                            R.string.app_update_failed,
+                            e.message ?: e.javaClass.simpleName,
+                        ),
+                        ToastDuration.Long,
+                    )
+                }
+            }
         } finally {
-            inProgress = false
+            manualPendingCount.decrementAndGet()
         }
     }
 
@@ -89,61 +109,68 @@ object AppUpdateFlow {
         onUpdateBadgeChanged: (Boolean) -> Unit,
         showToast: suspend (text: CharSequence, duration: ToastDuration) -> Unit,
     ) {
-        if (inProgress) return
-        val nowMs = System.currentTimeMillis()
-        if (!AppUpdatePolicy.shouldRunAutoCheck(
-                enabled = uiStore.autoCheckAppUpdate,
-                lastSuccessAtMs = uiStore.lastAppUpdateCheckAt,
-                lastFailureAtMs = lastFailedAttemptAtMs,
-                nowMs = nowMs,
-            )
-        ) {
-            return
-        }
-
-        inProgress = true
+        if (manualPendingCount.get() > 0 || !flowMutex.tryLock()) return
         try {
-            val result = withContext(Dispatchers.IO) {
-                AppUpdate.check(activity)
+            if (manualPendingCount.get() > 0) return
+            val nowMs = System.currentTimeMillis()
+            if (!AppUpdatePolicy.shouldRunAutoCheck(
+                    enabled = uiStore.autoCheckAppUpdate,
+                    lastSuccessAtMs = uiStore.lastAppUpdateCheckAt,
+                    lastFailureAtMs = lastFailedAttemptAtMs,
+                    nowMs = nowMs,
+                )
+            ) {
+                return
             }
-            uiStore.lastAppUpdateCheckAt = System.currentTimeMillis()
-            lastFailedAttemptAtMs = 0L
 
-            when (result) {
-                is AppUpdateCheckResult.UpToDate -> {
-                    cachedAvailableKey = null
-                    onUpdateBadgeChanged(false)
+            coroutineScope {
+                silentJob = coroutineContext[Job]
+                val result = withContext(Dispatchers.IO) {
+                    AppUpdate.check(activity)
                 }
-                is AppUpdateCheckResult.Available -> {
-                    val key = AppUpdatePolicy.versionKey(result.remote.versionCode, result.remote.versionName)
-                    cachedAvailableKey = key
+                uiStore.lastAppUpdateCheckAt = System.currentTimeMillis()
+                lastFailedAttemptAtMs = 0L
 
-                    val ignoredKey = uiStore.ignoredAppUpdateVersion
-                    if (AppUpdatePolicy.isIgnored(ignoredKey, result.remote.versionCode, result.remote.versionName)) {
+                when (result) {
+                    is AppUpdateCheckResult.UpToDate -> {
+                        cachedAvailableKey = null
                         onUpdateBadgeChanged(false)
-                        return
                     }
+                    is AppUpdateCheckResult.Available -> {
+                        val key = AppUpdatePolicy.versionKey(result.remote.versionCode, result.remote.versionName)
+                        cachedAvailableKey = key
 
-                    onUpdateBadgeChanged(true)
+                        val ignoredKey = uiStore.ignoredAppUpdateVersion
+                        if (AppUpdatePolicy.isIgnored(ignoredKey, result.remote.versionCode, result.remote.versionName)) {
+                            onUpdateBadgeChanged(false)
+                            return@coroutineScope
+                        }
 
-                    val canPrompt = !activity.isFinishing && !activity.isDestroyed &&
-                        AppUpdatePolicy.shouldShowAutoPrompt(
-                            ignoredKey = ignoredKey,
-                            promptedInSessionKey = promptedVersionKeyInSession,
-                            versionCode = result.remote.versionCode,
-                            versionName = result.remote.versionName,
-                        )
-                    if (!canPrompt) return
+                        onUpdateBadgeChanged(true)
 
-                    promptedVersionKeyInSession = key
-                    promptAndInstall(activity, uiStore, result, key, onUpdateBadgeChanged, showToast)
+                        val canPrompt = !activity.isFinishing && !activity.isDestroyed &&
+                            activity.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) &&
+                            AppUpdatePolicy.shouldShowAutoPrompt(
+                                ignoredKey = ignoredKey,
+                                promptedInSessionKey = promptedVersionKeyInSession,
+                                versionCode = result.remote.versionCode,
+                                versionName = result.remote.versionName,
+                            )
+                        if (!canPrompt) return@coroutineScope
+
+                        promptedVersionKeyInSession = key
+                        promptAndInstall(activity, uiStore, result, key, onUpdateBadgeChanged, showToast)
+                    }
                 }
             }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             lastFailedAttemptAtMs = System.currentTimeMillis()
             Log.i(TAG, "Silent update check skipped due to error: ${e.message ?: e.javaClass.simpleName}")
         } finally {
-            inProgress = false
+            silentJob = null
+            flowMutex.unlock()
         }
     }
 
@@ -184,6 +211,7 @@ object AppUpdateFlow {
             }
             activity.startActivity(AppUpdate.installIntent(activity, apk))
         } catch (e: Exception) {
+            if (e is CancellationException) throw e
             showToast(
                 activity.getString(
                     R.string.app_update_failed,

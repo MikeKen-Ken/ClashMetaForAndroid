@@ -82,19 +82,94 @@ fun Long.toSpeedString(): String {
 fun Double.toProgress(): Int {
     return this.toInt()
 }
-fun Long.toDateStr(): String {
-    val simpleDateFormat =SimpleDateFormat("yyyy-MM-dd HH:mm:ss")
-    return simpleDateFormat.format(Date(this))
+private val dateStrFormatter = object : ThreadLocal<SimpleDateFormat>() {
+    override fun initialValue(): SimpleDateFormat =
+        SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.getDefault())
 }
 
-/** Format connection start time (RFC3339) for display, e.g. "10:30:00" or "01-31 10:30". Returns "" if parse fails. */
+private val connectionStartFormatter = object : ThreadLocal<SimpleDateFormat>() {
+    override fun initialValue(): SimpleDateFormat =
+        SimpleDateFormat("HH:mm:ss", Locale.getDefault())
+}
+
+fun Long.toDateStr(): String {
+    val formatter = dateStrFormatter.get()!!
+    formatter.timeZone = TimeZone.getDefault()
+    return formatter.format(Date(this))
+}
+
+/** Format connection start time (RFC3339) for display, e.g. "10:30:00". Returns "" if parse fails. */
 fun String.formatConnectionStartTime(): String {
-    if (isEmpty()) return ""
-    val normalized = if (endsWith("Z")) dropLast(1) + "+00:00" else this
-    return try {
-        val parsed = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ssXXX", Locale.ROOT).parse(normalized)
-        if (parsed != null) SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(parsed) else ""
-    } catch (_: Exception) {
-        ""
+    val millis = parseRfc3339Millis(this) ?: return ""
+    val formatter = connectionStartFormatter.get()!!
+    formatter.timeZone = TimeZone.getDefault()
+    return formatter.format(Date(millis))
+}
+
+private fun parseRfc3339Millis(value: String): Long? {
+    val len = value.length
+    if (len < 20) return null
+    if (value[4] != '-' || value[7] != '-' ||
+        (value[10] != 'T' && value[10] != 't') ||
+        value[13] != ':' || value[16] != ':'
+    ) {
+        return null
     }
+
+    val year = parseDigits(value, 0, 4) ?: return null
+    val month = parseDigits(value, 5, 7) ?: return null
+    val day = parseDigits(value, 8, 10) ?: return null
+    val hour = parseDigits(value, 11, 13) ?: return null
+    val minute = parseDigits(value, 14, 16) ?: return null
+    val second = parseDigits(value, 17, 19) ?: return null
+
+    var idx = 19
+    var millis = 0
+    if (idx < len && value[idx] == '.') {
+        idx++
+        val fracStart = idx
+        var fracWeight = 100
+        while (idx < len && value[idx] in '0'..'9') {
+            if (fracWeight > 0) {
+                millis += (value[idx] - '0') * fracWeight
+                fracWeight /= 10
+            }
+            idx++
+        }
+        if (idx == fracStart) return null
+    }
+
+    val offsetMinutes = when {
+        idx == len - 1 && (value[idx] == 'Z' || value[idx] == 'z') -> 0
+        idx + 6 == len && (value[idx] == '+' || value[idx] == '-') && value[idx + 3] == ':' -> {
+            val sign = if (value[idx] == '+') 1 else -1
+            val offHour = parseDigits(value, idx + 1, idx + 3) ?: return null
+            val offMin = parseDigits(value, idx + 4, idx + 6) ?: return null
+            if (offHour > 23 || offMin > 59) return null
+            sign * (offHour * 60 + offMin)
+        }
+        else -> return null
+    }
+
+    return try {
+        val cal = GregorianCalendar(TimeZone.getTimeZone("UTC")).apply {
+            isLenient = false
+            clear()
+            set(year, month - 1, day, hour, minute, second)
+            set(Calendar.MILLISECOND, millis)
+        }
+        cal.timeInMillis - offsetMinutes * 60_000L
+    } catch (_: Exception) {
+        null
+    }
+}
+
+private fun parseDigits(value: String, start: Int, end: Int): Int? {
+    var acc = 0
+    for (i in start until end) {
+        val ch = value[i]
+        if (ch !in '0'..'9') return null
+        acc = acc * 10 + (ch - '0')
+    }
+    return acc
 }

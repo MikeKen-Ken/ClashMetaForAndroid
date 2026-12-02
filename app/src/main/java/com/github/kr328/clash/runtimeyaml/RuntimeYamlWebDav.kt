@@ -39,18 +39,23 @@ internal object RuntimeYamlWebDav {
             store.webdavUrl.trim().startsWith("https://", ignoreCase = true)
     }
 
-    suspend fun upload(store: UiStore, bytes: ByteArray) = withContext(Dispatchers.IO) {
+    suspend fun upload(
+        store: UiStore,
+        bytes: ByteArray,
+        remoteFileName: String = FILE_NAME,
+    ) = withContext(Dispatchers.IO) {
         require(bytes.isNotEmpty()) { "运行时 YAML 为空" }
         require(bytes.size <= MAX_RUNTIME_YAML_BYTES) {
             "运行时 YAML 大小超过 10 MB"
         }
-        val primary = putObject(store, FILE_NAME, bytes)
+        val primary = putObject(store, remoteFileName, bytes)
         if (primary.isSuccessful) return@withContext
         if (primary != 404) {
             error("HTTP $primary")
         }
         ensureCollection(store)
-        val nested = putObject(store, "$LEGACY_DIR/$LEGACY_FILE_NAME", bytes)
+        val legacyName = if (remoteFileName == FILE_NAME_ALL) LEGACY_FILE_NAME_ALL else LEGACY_FILE_NAME
+        val nested = putObject(store, "$LEGACY_DIR/$legacyName", bytes)
         check(nested.isSuccessful) { "HTTP $nested" }
     }
 

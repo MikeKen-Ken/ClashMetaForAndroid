@@ -10,6 +10,8 @@ import com.github.kr328.clash.design.dialog.AppBottomSheetDialog
 import com.github.kr328.clash.design.util.applyLinearAdapter
 import com.github.kr328.clash.design.util.layoutInflater
 import com.google.android.material.button.MaterialButton
+import java.text.Collator
+import java.util.Locale
 
 /**
  * One button on the proxy page. Tapping it opens a bottom drawer of countries.
@@ -19,6 +21,7 @@ class ProxyRegionBar(
     private val allLabel: String,
     private val onSelected: (String) -> Unit,
 ) {
+    private val labelCollator = Collator.getInstance(Locale.SIMPLIFIED_CHINESE)
     private var regions: List<ProxyRegion.Option> = emptyList()
     private var selectedFlag: String = ""
 
@@ -34,7 +37,7 @@ class ProxyRegionBar(
                 shown.add(ProxyRegion.Option(selectedFlag, label))
             }
         }
-        shown.sortWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.label })
+        shown.sortWith { a, b -> labelCollator.compare(a.label, b.label) }
         this.regions = shown
         this.selectedFlag = if (shown.any { it.flag == selectedFlag }) selectedFlag else ""
         button.text = button.context.getString(R.string.proxy_region_button, labelOf(this.selectedFlag))

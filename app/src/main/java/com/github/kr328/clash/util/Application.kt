@@ -66,16 +66,23 @@ object ApplicationObserver {
 fun Context.verifyApk(): Boolean {
     return try {
         val info = applicationInfo
-        val sources = info.splitSourceDirs ?: arrayOf(info.sourceDir) ?: return false
+        val sources = (listOfNotNull(info.sourceDir) + info.splitSourceDirs.orEmpty()).distinct()
+        if (sources.isEmpty()) return false
 
         val regexNativeLibrary = Regex("lib/(\\S+)/libclash.so")
         val availableAbi = Build.SUPPORTED_ABIS.toSet()
         val apkAbi = sources
             .asSequence()
             .filter { File(it).exists() }
-            .flatMap { ZipFile(it).entries().asSequence() }
-            .mapNotNull { regexNativeLibrary.matchEntire(it.name) }
-            .mapNotNull { it.groups[1]?.value }
+            .flatMap { path ->
+                ZipFile(path).use { zf ->
+                    zf.entries().asSequence()
+                        .mapNotNull { regexNativeLibrary.matchEntire(it.name) }
+                        .mapNotNull { it.groups[1]?.value }
+                        .toList()
+                        .asSequence()
+                }
+            }
             .toSet()
 
         availableAbi.intersect(apkAbi).isNotEmpty()

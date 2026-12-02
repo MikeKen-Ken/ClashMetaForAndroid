@@ -30,6 +30,10 @@ func openUrl(ctx context.Context, url string) (io.ReadCloser, error) {
 	if err != nil {
 		return nil, err
 	}
+	if response.StatusCode < http.StatusOK || response.StatusCode >= http.StatusMultipleChoices {
+		_ = response.Body.Close()
+		return nil, fmt.Errorf("HTTP %s", response.Status)
+	}
 
 	return response.Body, nil
 }
@@ -107,7 +111,7 @@ func FetchAndValid(
 
 	defer runtime.GC()
 
-	rawCfg, err := UnmarshalAndPatch(path)
+	rawCfg, _, err := UnmarshalAndPatch(path)
 	if err != nil {
 		return err
 	}

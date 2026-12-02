@@ -54,11 +54,16 @@ func QueryProviders() []*Provider {
 			updatedAt = s.UpdatedAt()
 		}
 
+		var updatedAtMs int64
+		if !updatedAt.IsZero() && updatedAt.Unix() > 0 {
+			updatedAtMs = updatedAt.UnixMilli()
+		}
+
 		result = append(result, &Provider{
 			Name:        p.Name(),
 			VehicleType: p.VehicleType().String(),
 			Type:        p.Type().String(),
-			UpdatedAt:   updatedAt.UnixNano() / 1000 / 1000,
+			UpdatedAt:   updatedAtMs,
 		})
 	}
 

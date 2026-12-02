@@ -12,3 +12,17 @@ Cursor 侧的保证机制是 `.cursor/rules/upstream-review.mdc`（`alwaysApply:
 4. 扫完后 MUST 更新该 JSON：`reviewedThrough` 改为当时的上游 tip；摘入写入 `ported`，明确跳过写入 `skipped`。
 
 本仓不跟上游整树 rebase。只摘冲突面小的补丁。内核改动提交到自有 mihomo 并发布 `Prerelease-Alpha`，再更新父仓 gitlink。桌面 sidecar 跟 `version.txt`，不要再钉 `mihomo.pin.json`。
+
+## Agent skills
+
+### Issue tracker
+
+Issues and specs are tracked as local Markdown files under `.scratch/<feature-slug>/`. See `docs/agents/issue-tracker.md`.
+
+### Triage labels
+
+Standard 5-role triage vocabulary (`needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`). See `docs/agents/triage-labels.md`.
+
+### Domain docs
+
+Single-context layout (`GLOSSARY.md` at repo root and `docs/ADR/`). See `docs/agents/domain.md`.

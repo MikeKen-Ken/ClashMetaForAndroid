@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.ServiceConnection
 import android.net.Uri
 import android.os.IBinder
+import android.os.SystemClock
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import com.github.kr328.clash.common.compat.startForegroundServiceCompat
@@ -21,13 +22,15 @@ import com.github.kr328.clash.design.util.showExceptionToast
 import com.github.kr328.clash.log.LogcatFilter
 import com.github.kr328.clash.log.LogcatReader
 import com.github.kr328.clash.util.logsDir
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.selects.select
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import java.io.OutputStreamWriter
 import kotlin.coroutines.resume
-import kotlin.coroutines.suspendCoroutine
+import kotlin.coroutines.resumeWithException
 import com.github.kr328.clash.design.R
 
 class LogcatActivity : BaseActivity<LogcatDesign>() {
@@ -47,7 +50,11 @@ class LogcatActivity : BaseActivity<LogcatDesign>() {
 
     private suspend fun mainLocalFile(file: LogFile) {
         val messages = try {
-            LogcatReader(this, file).readAll()
+            withContext(Dispatchers.IO) {
+                LogcatReader(this@LogcatActivity, file).use { it.readAll() }
+            }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             Log.e("Fail to read log file ${file.fileName}: ${e.message}")
             return showInvalid()
@@ -98,7 +105,16 @@ class LogcatActivity : BaseActivity<LogcatDesign>() {
 
         startForegroundServiceCompat(LogcatService::class.intent)
 
-        val logcat = bindLogcatService()
+        val logcat = try {
+            bindLogcatService()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.e("Fail to bind LogcatService: ${e.message}")
+            Toast.makeText(this, e.message ?: getString(R.string.error), Toast.LENGTH_LONG).show()
+            finish()
+            return
+        }
         val ticker = ticker(500)
 
         var initial = true
@@ -132,32 +148,56 @@ class LogcatActivity : BaseActivity<LogcatDesign>() {
     }
 
     override fun onDestroy() {
-        conn?.apply(this::unbindService)
+        conn?.let { runCatching { unbindService(it) } }
+        conn = null
 
         super.onDestroy()
     }
 
     private suspend fun bindLogcatService(): LogcatService {
-        return suspendCoroutine { ctx ->
-            bindService(LogcatService::class.intent, object : ServiceConnection {
+        return suspendCancellableCoroutine { ctx ->
+            val connection = object : ServiceConnection {
                 override fun onServiceConnected(name: ComponentName?, service: IBinder?) {
-                    val srv = service!!.queryLocalInterface("") as LogcatService
-
-                    ctx.resume(srv)
-
+                    val srv = service?.queryLocalInterface("") as? LogcatService
+                    if (srv == null) {
+                        runCatching { unbindService(this) }
+                        if (ctx.isActive) {
+                            ctx.resumeWithException(IllegalStateException("LogcatService unavailable"))
+                        }
+                        return
+                    }
+                    if (!ctx.isActive) {
+                        runCatching { unbindService(this) }
+                        return
+                    }
                     conn = this
+                    ctx.resume(srv)
                 }
 
                 override fun onServiceDisconnected(name: ComponentName?) {
                     conn = null
                 }
-            }, Context.BIND_AUTO_CREATE)
+            }
+            ctx.invokeOnCancellation {
+                runCatching { unbindService(connection) }
+                if (conn === connection) {
+                    conn = null
+                }
+            }
+            if (!bindService(LogcatService::class.intent, connection, Context.BIND_AUTO_CREATE)) {
+                runCatching { unbindService(connection) }
+                if (ctx.isActive) {
+                    ctx.resumeWithException(IllegalStateException("Unable to bind LogcatService"))
+                }
+            }
         }
     }
 
     @Suppress("BlockingMethodInNonBlockingContext")
     private suspend fun writeLogTo(messages: List<LogMessage>, file: LogFile, uri: Uri) {
-        LogcatFilter(OutputStreamWriter(contentResolver.openOutputStream(uri)), this).use {
+        val outputStream = contentResolver.openOutputStream(uri)
+            ?: throw IllegalStateException("Unable to open output stream for $uri")
+        LogcatFilter(OutputStreamWriter(outputStream), this).use {
             withContext(Dispatchers.Main) {
                 withModelProgressBar {
                     configure {
@@ -168,13 +208,26 @@ class LogcatActivity : BaseActivity<LogcatDesign>() {
                     withContext(Dispatchers.IO) {
                         it.writeHeader(file.date)
 
-                        messages.forEachIndexed { idx, msg ->
-                            configure {
-                                isIndeterminate = false
-                                progress = idx
-                            }
+                        configure {
+                            isIndeterminate = false
+                            progress = 0
+                        }
 
+                        var lastProgressUpdateMs = SystemClock.elapsedRealtime()
+                        messages.forEachIndexed { idx, msg ->
                             it.writeMessage(msg)
+
+                            val now = SystemClock.elapsedRealtime()
+                            if ((idx and 127) == 0 || now - lastProgressUpdateMs >= 50L) {
+                                lastProgressUpdateMs = now
+                                configure {
+                                    progress = idx + 1
+                                }
+                            }
+                        }
+
+                        configure {
+                            progress = messages.size
                         }
                     }
                 }

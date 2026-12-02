@@ -3,11 +3,15 @@ package connectivity
 import (
 	"math"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
-const statsRecordBatchLimit = 64
-const statsRecordBatchWindow = 5 * time.Millisecond
+const (
+	statsRecordBatchLimit  = 64
+	statsRecordBatchWindow = 5 * time.Millisecond
+	statsAsyncFlushDelay   = 15 * time.Second
+)
 
 type statsRecordSample struct {
 	name           string
@@ -17,12 +21,14 @@ type statsRecordSample struct {
 }
 
 type statsRecordRequest struct {
-	sample statsRecordSample
-	done   chan struct{}
+	sample    statsRecordSample
+	done      chan struct{}
+	flushOnly bool
 }
 
 type statsRecordBatchWriter struct {
 	once     sync.Once
+	started  atomic.Bool
 	requests chan statsRecordRequest
 }
 
@@ -34,7 +40,13 @@ func (w *statsRecordBatchWriter) ensureStarted() {
 		// without limit. Acknowledgement remains synchronous: when URLTest
 		// returns, its sample is already durable.
 		w.requests = make(chan statsRecordRequest, statsRecordBatchLimit)
-		go runStatsRecordBatches(w.requests, persistStatsRecordBatch)
+		w.started.Store(true)
+		go runStatsRecordBatchesWithFlush(
+			w.requests,
+			persistStatsRecordBatchWithMode,
+			flushDirtyConnectivityStats,
+			statsAsyncFlushDelay,
+		)
 	})
 }
 
@@ -53,11 +65,74 @@ func (w *statsRecordBatchWriter) recordAsync(sample statsRecordSample) {
 	}
 }
 
+func (w *statsRecordBatchWriter) flush() {
+	if !w.started.Load() {
+		flushDirtyConnectivityStats()
+		return
+	}
+	done := make(chan struct{})
+	w.requests <- statsRecordRequest{flushOnly: true, done: done}
+	<-done
+}
+
+func stopTimer(t *time.Timer) {
+	if t == nil {
+		return
+	}
+	if !t.Stop() {
+		select {
+		case <-t.C:
+		default:
+		}
+	}
+}
+
 func runStatsRecordBatches(
 	requests <-chan statsRecordRequest,
 	persist func([]statsRecordSample),
 ) {
-	for first := range requests {
+	runStatsRecordBatchesWithFlush(
+		requests,
+		func(samples []statsRecordSample, _ bool) {
+			persist(samples)
+		},
+		nil,
+		0,
+	)
+}
+
+func runStatsRecordBatchesWithFlush(
+	requests <-chan statsRecordRequest,
+	persist func([]statsRecordSample, bool),
+	flushDirty func(),
+	asyncFlushDelay time.Duration,
+) {
+	var debounceTimer *time.Timer
+	var debounceC <-chan time.Time
+
+	for {
+		var first statsRecordRequest
+		var ok bool
+		select {
+		case first, ok = <-requests:
+			if !ok {
+				if debounceTimer != nil {
+					stopTimer(debounceTimer)
+					if flushDirty != nil {
+						flushDirty()
+					}
+				}
+				return
+			}
+		case <-debounceC:
+			debounceTimer = nil
+			debounceC = nil
+			if flushDirty != nil {
+				flushDirty()
+			}
+			continue
+		}
+
 		batch := []statsRecordRequest{first}
 		timer := time.NewTimer(statsRecordBatchWindow)
 	collect:
@@ -72,61 +147,89 @@ func runStatsRecordBatches(
 				break collect
 			}
 		}
-		if !timer.Stop() {
-			select {
-			case <-timer.C:
-			default:
+		stopTimer(timer)
+
+		hasSync := false
+		samples := make([]statsRecordSample, 0, len(batch))
+		for _, request := range batch {
+			if request.done != nil {
+				hasSync = true
+			}
+			if !request.flushOnly {
+				samples = append(samples, request.sample)
 			}
 		}
-
-		samples := make([]statsRecordSample, len(batch))
-		for i, request := range batch {
-			samples[i] = request.sample
-		}
-		persist(samples)
+		persist(samples, hasSync)
 		for _, request := range batch {
 			if request.done != nil {
 				close(request.done)
 			}
 		}
+
+		if hasSync {
+			stopTimer(debounceTimer)
+			debounceTimer = nil
+			debounceC = nil
+		} else if debounceTimer == nil && flushDirty != nil && asyncFlushDelay > 0 {
+			debounceTimer = time.NewTimer(asyncFlushDelay)
+			debounceC = debounceTimer.C
+		}
 	}
 }
 
 func persistStatsRecordBatch(samples []statsRecordSample) {
+	persistStatsRecordBatchWithMode(samples, true)
+}
+
+func persistStatsRecordBatchWithMode(samples []statsRecordSample, syncPersist bool) {
+	now := time.Now()
 	statsMu.Lock()
 	defer statsMu.Unlock()
-	ensureStatsLoaded()
+	ensureStatsLoadedAt(now)
+	if len(samples) > 0 {
+		if pruneDay := todayKey(now); pruneDay != lastPrunedDay {
+			pruneExpiredEntries(now)
+			lastPrunedDay = pruneDay
+		}
+	}
 
 	for _, sample := range samples {
 		entry := statsCache[sample.name]
 		nowUnix := sample.at.Unix()
+		entry.LastSuccessAt = lastSuccessAtOfWithNow(entry, nowUnix)
+		entry.LastFailureAt = lastFailureAtOfWithNow(entry, nowUnix)
+		entry.ConsecutiveFailures = consecutiveFailuresOf(entry, entry.LastSuccessAt, entry.LastFailureAt)
 		if sample.throughputKbps > 0 {
 			sampleKbps := sample.throughputKbps
 			if sampleKbps > throughputMaxKbps {
 				sampleKbps = throughputMaxKbps
 			}
-			if entry.ThroughputKbps <= 0 || entry.ThroughputSamples <= 0 || entry.ThroughputUpdatedAt <= 0 ||
-				(nowUnix-entry.ThroughputUpdatedAt) > throughputStaleResetSecs {
+			tp, tpn, tpt := sanitizeThroughput(entry.ThroughputKbps, entry.ThroughputSamples, entry.ThroughputUpdatedAt, nowUnix)
+			if tp <= 0 || tpn <= 0 || tpt <= 0 || (nowUnix-tpt) > throughputStaleResetSecs {
 				entry.ThroughputKbps = sampleKbps
 				entry.ThroughputSamples = 1
 			} else {
 				alpha := throughputDownAlpha
-				if sampleKbps >= entry.ThroughputKbps {
+				if sampleKbps >= tp {
 					alpha = throughputUpAlpha
 				}
-				next := int64(math.Round(float64(entry.ThroughputKbps)*(1.0-alpha) + float64(sampleKbps)*alpha))
+				next := int64(math.Round(float64(tp)*(1.0-alpha) + float64(sampleKbps)*alpha))
 				if next < 1 {
 					next = 1
 				} else if next > throughputMaxKbps {
 					next = throughputMaxKbps
 				}
 				entry.ThroughputKbps = next
-				if entry.ThroughputSamples < throughputMaxSamples {
-					entry.ThroughputSamples++
+				if tpn < throughputMaxSamples {
+					entry.ThroughputSamples = tpn + 1
+				} else {
+					entry.ThroughputSamples = tpn
 				}
 			}
-			if nowUnix > entry.ThroughputUpdatedAt {
+			if nowUnix > tpt {
 				entry.ThroughputUpdatedAt = nowUnix
+			} else {
+				entry.ThroughputUpdatedAt = tpt
 			}
 			statsCache[sample.name] = entry
 			continue
@@ -149,12 +252,18 @@ func persistStatsRecordBatch(samples []statsRecordSample) {
 			if nowUnix > entry.LastSuccessAt {
 				entry.LastSuccessAt = nowUnix
 			}
+			if entry.LastFailureAt >= entry.LastSuccessAt && entry.LastSuccessAt > 0 {
+				entry.LastFailureAt = entry.LastSuccessAt - 1
+			}
 			entry.ConsecutiveFailures = 0
 		} else {
 			counts.Failure = safeAddCount(counts.Failure, 1)
 			counts.DelaySum = safeAddCount(counts.DelaySum, int64(defaultPenaltyDelayMs))
 			if nowUnix > entry.LastFailureAt {
 				entry.LastFailureAt = nowUnix
+			}
+			if entry.LastFailureAt < entry.LastSuccessAt {
+				entry.LastFailureAt = entry.LastSuccessAt
 			}
 			if entry.ConsecutiveFailures < maxConsecutiveFailures {
 				entry.ConsecutiveFailures++
@@ -164,6 +273,10 @@ func persistStatsRecordBatch(samples []statsRecordSample) {
 		statsCache[sample.name] = entry
 	}
 
-	pruneExpiredEntries(time.Now())
-	_ = persistConnectivityStats()
+	if len(samples) > 0 {
+		statsDirty = true
+	}
+	if syncPersist && statsDirty {
+		_ = persistConnectivityStats()
+	}
 }

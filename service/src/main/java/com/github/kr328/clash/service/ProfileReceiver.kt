@@ -76,7 +76,7 @@ class ProfileReceiver : BroadcastReceiver() {
             intent.send(context, 0, null)
         }
 
-        fun scheduleNext(context: Context, imported: Imported) {
+        fun scheduleNext(context: Context, imported: Imported, minDelayMs: Long = 0L) {
             val intent = pendingIntentOf(context, imported)
 
             context.getSystemService<AlarmManager>()?.cancel(intent)
@@ -94,7 +94,7 @@ class ProfileReceiver : BroadcastReceiver() {
             if (last <= 0L)
                 return
 
-            val interval = (imported.interval - (current - last)).coerceAtLeast(0)
+            val interval = (imported.interval - (current - last)).coerceAtLeast(minDelayMs)
 
             context.getSystemService<AlarmManager>()
                 ?.set(AlarmManager.RTC, current + interval, intent)

@@ -1,10 +1,15 @@
 package com.github.kr328.clash
 
 import com.github.kr328.clash.design.ConnectionsDesign
+import com.github.kr328.clash.design.store.ClosedConnectionsStorage
+import com.github.kr328.clash.design.store.LastConnectionsSnapshotStorage
 import com.github.kr328.clash.util.scheduleClashMutation
 import com.github.kr328.clash.util.withClash
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -15,9 +20,18 @@ class ConnectionsActivity : BaseActivity<ConnectionsDesign>() {
     private val blockedIps = linkedSetOf<String>()
     private val pendingCloseAfterRule = linkedSetOf<String>()
 
+    companion object {
+        private val persistScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    }
+
     override fun onStop() {
-        (design as? ConnectionsDesign)?.let { d ->
-            launch { d.persistState() }
+        (design as? ConnectionsDesign)?.capturePersistSnapshot()?.let { snap ->
+            persistScope.launch {
+                snap.lastSnapshot?.let {
+                    LastConnectionsSnapshotStorage.save(snap.appContext, it)
+                }
+                ClosedConnectionsStorage.save(snap.appContext, snap.closedEntries, snap.closedLimit)
+            }
         }
         super.onStop()
     }
@@ -172,14 +186,17 @@ class ConnectionsActivity : BaseActivity<ConnectionsDesign>() {
     private suspend fun refreshConnections(design: ConnectionsDesign) {
         try {
             val snapshot = withClash { queryConnections() }
-            if (blockedIps.isNotEmpty()) {
+            val blockedToClose = if (blockedIps.isEmpty()) {
+                emptyList()
+            } else {
+                snapshot.connections.filter { conn -> conn.metadata?.sourceIP in blockedIps }
+            }
+            if (blockedToClose.isNotEmpty()) {
                 withClash {
-                    snapshot.connections
-                        .filter { conn -> conn.metadata?.sourceIP in blockedIps }
-                        .forEach { conn -> closeConnection(conn.id) }
+                    blockedToClose.forEach { conn -> closeConnection(conn.id) }
                 }
             }
-            val filtered = if (blockedIps.isEmpty()) {
+            val filtered = if (blockedToClose.isEmpty()) {
                 snapshot
             } else {
                 snapshot.copy(

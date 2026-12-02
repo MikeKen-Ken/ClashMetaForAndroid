@@ -55,19 +55,35 @@ class ProfileManager(private val context: Context) : IProfileManager,
     }
 
     override suspend fun importRuntimeYaml(name: String, sourcePath: String): UUID =
+        importRuntimeYaml(name, sourcePath, alreadyValidated = false)
+
+    internal suspend fun importRuntimeYaml(
+        name: String,
+        sourcePath: String,
+        alreadyValidated: Boolean,
+    ): UUID =
         importRuntimeYamlForSlot(
             name = name,
             sourcePath = sourcePath,
             slotSource = RuntimeYamlProfileSlot.SOURCE,
             resolveSlot = RuntimeYamlProfileSlot::resolve,
+            alreadyValidated = alreadyValidated,
         )
 
     override suspend fun importRuntimeYamlAll(name: String, sourcePath: String): UUID =
+        importRuntimeYamlAll(name, sourcePath, alreadyValidated = false)
+
+    internal suspend fun importRuntimeYamlAll(
+        name: String,
+        sourcePath: String,
+        alreadyValidated: Boolean,
+    ): UUID =
         importRuntimeYamlForSlot(
             name = name,
             sourcePath = sourcePath,
             slotSource = RuntimeYamlProfileSlot.SOURCE_ALL,
             resolveSlot = RuntimeYamlProfileSlot::resolveAll,
+            alreadyValidated = alreadyValidated,
         )
 
     private suspend fun importRuntimeYamlForSlot(
@@ -75,6 +91,7 @@ class ProfileManager(private val context: Context) : IProfileManager,
         sourcePath: String,
         slotSource: String,
         resolveSlot: (List<RuntimeYamlProfileSlot.Candidate>) -> UUID?,
+        alreadyValidated: Boolean = false,
     ): UUID =
         runtimeYamlImportLock.withLock {
             val uuid = resolveSlot(
@@ -114,7 +131,7 @@ class ProfileManager(private val context: Context) : IProfileManager,
                         source.path == rootPath || source.path.startsWith(rootPath + File.separator)
                     }
                     require(allowed) { "Runtime YAML must be imported from app storage" }
-                    RuntimeYamlImporter.writeCandidate(configFile, source)
+                    RuntimeYamlImporter.writeCandidate(configFile, source, alreadyValidated = alreadyValidated)
                 }
                 commit(uuid)
                 committed = true
@@ -205,11 +222,6 @@ class ProfileManager(private val context: Context) : IProfileManager,
 
     override suspend fun update(uuid: UUID) {
         scheduleUpdate(uuid, true)
-        ImportedDao().queryByUUID(uuid)?.let {
-            if (it.type == Profile.Type.Url && it.source.startsWith("https://",true)) {
-                updateFlow(it)
-            }
-        }
     }
 
     suspend fun updateFlow(old: Imported) {

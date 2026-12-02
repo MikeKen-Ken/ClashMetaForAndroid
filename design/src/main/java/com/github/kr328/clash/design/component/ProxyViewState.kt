@@ -72,7 +72,7 @@ class ProxyViewState(
             if (curLink == null) {
                 subtitle = curProxy.type.name
             } else {
-                if (linkNow !== curLink.now) {
+                if (linkNow != curLink.now) {
                     linkNow = curLink.now
 
                     subtitle = "%s(%s)".format(
@@ -119,7 +119,7 @@ class ProxyViewState(
             }
         }
 
-        if (parentNow !== curParent.now || parentNowIsManual != curParent.nowIsManual) {
+        if (parentNow != curParent.now || parentNowIsManual != curParent.nowIsManual) {
             parentNow = curParent.now
             parentNowIsManual = curParent.nowIsManual
             // 始终高亮 core 的「当前节点」；仅当该节点为手动选择时显示手动标志

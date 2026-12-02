@@ -26,6 +26,58 @@ fun Connection.rejectDedupeKey(): String? {
 
 /**
  * 写入已关闭列表：REJECT 按 [rejectDedupeKey] 只保留 [closedAt] 最新的一条；其它连接仍按 id 追加。
+ * 使用增量索引 [rejectIndexByKey] 与 [closedIds] 保持 O(1) 插入/替换。
+ * @return 列表是否发生变化
+ */
+fun MutableList<ClosedEntry>.upsertClosedEntry(
+    entry: ClosedEntry,
+    rejectIndexByKey: MutableMap<String, Int>,
+    closedIds: MutableSet<String>,
+): Boolean {
+    val dedupeKey = entry.connection.rejectDedupeKey()
+    if (dedupeKey == null) {
+        add(entry)
+        closedIds.add(entry.connection.id)
+        return true
+    }
+    val index = rejectIndexByKey[dedupeKey]
+    if (index == null || index !in indices || this[index].connection.rejectDedupeKey() != dedupeKey) {
+        rejectIndexByKey[dedupeKey] = size
+        add(entry)
+        closedIds.add(entry.connection.id)
+        return true
+    }
+    val existing = this[index]
+    if (entry.closedAt > existing.closedAt ||
+        (entry.closedAt == existing.closedAt && entry.connection.id != existing.connection.id)
+    ) {
+        this[index] = entry
+        if (existing.connection.id != entry.connection.id) {
+            closedIds.remove(existing.connection.id)
+            closedIds.add(entry.connection.id)
+        }
+        return true
+    }
+    return false
+}
+
+/** 重建 [rejectIndexByKey] 与 [closedIds]（仅在初始化加载或裁剪排序后调用）。 */
+fun List<ClosedEntry>.rebuildClosedIndexes(
+    rejectIndexByKey: MutableMap<String, Int>,
+    closedIds: MutableSet<String>,
+) {
+    rejectIndexByKey.clear()
+    closedIds.clear()
+    forEachIndexed { index, entry ->
+        closedIds.add(entry.connection.id)
+        entry.connection.rejectDedupeKey()?.let { key ->
+            rejectIndexByKey[key] = index
+        }
+    }
+}
+
+/**
+ * 写入已关闭列表：REJECT 按 [rejectDedupeKey] 只保留 [closedAt] 最新的一条；其它连接仍按 id 追加。
  * @return 列表是否发生变化
  */
 fun MutableList<ClosedEntry>.upsertClosedEntry(entry: ClosedEntry): Boolean {
@@ -40,7 +92,9 @@ fun MutableList<ClosedEntry>.upsertClosedEntry(entry: ClosedEntry): Boolean {
         return true
     }
     val existing = this[index]
-    if (entry.closedAt >= existing.closedAt) {
+    if (entry.closedAt > existing.closedAt ||
+        (entry.closedAt == existing.closedAt && entry.connection.id != existing.connection.id)
+    ) {
         this[index] = entry
         return true
     }

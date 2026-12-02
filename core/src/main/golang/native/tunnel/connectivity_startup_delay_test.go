@@ -247,3 +247,39 @@ func TestCanReuseStartupDelayRespectsTimeout(t *testing.T) {
 		t.Fatalf("expected Auto to record 1800ms after re-probing, got %d", got)
 	}
 }
+
+func TestStartStartupDelayTestClearsCancelOnNaturalCompletion(t *testing.T) {
+	oldProxies, oldProviders := coreTunnel.Proxies(), coreTunnel.Providers()
+	t.Cleanup(func() {
+		StopStartupDelayTest()
+		coreTunnel.UpdateProxies(oldProxies, oldProviders)
+	})
+
+	StopStartupDelayTest()
+	coreTunnel.UpdateProxies(map[string]C.Proxy{}, nil)
+
+	StartStartupDelayTest()
+	startupDelayTest.Lock()
+	done := startupDelayTest.done
+	startupDelayTest.Unlock()
+	if done == nil {
+		t.Fatal("expected StartStartupDelayTest to set done channel")
+	}
+	select {
+	case <-done:
+	case <-time.After(time.Second):
+		t.Fatal("startup delay test did not finish")
+	}
+
+	deadline := time.Now().Add(time.Second)
+	for time.Now().Before(deadline) {
+		startupDelayTest.Lock()
+		cleared := startupDelayTest.cancel == nil && startupDelayTest.done == nil
+		startupDelayTest.Unlock()
+		if cleared {
+			return
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	t.Fatal("expected startupDelayTest.cancel and done to be cleared after natural completion")
+}

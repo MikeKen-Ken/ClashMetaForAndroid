@@ -8,7 +8,7 @@ import com.github.kr328.clash.design.util.getPixels
 import com.github.kr328.clash.design.util.resolveThemedColor
 import com.github.kr328.clash.design.util.resolveThemedResourceId
 
-class ProxyViewConfig(val context: Context, var proxyLine: Int) {
+class ProxyViewConfig(val context: Context, proxyLine: Int) {
     var showDetail: Boolean = true
     private val colorSurface = context.resolveThemedColor(com.google.android.material.R.attr.colorSurface)
 
@@ -40,16 +40,33 @@ class ProxyViewConfig(val context: Context, var proxyLine: Int) {
         R.color.color_delay_slow_selected,
     )
     val cardStrokeColor = context.resolveThemedColor(R.attr.colorCardStroke)
-    val unselectedBackground: Int
-        get() = if (proxyLine == 1) Color.TRANSPARENT else colorSurface
 
+    private val contentPadding2 = context.getPixels(R.dimen.proxy_content_padding).toFloat()
+    private val contentPadding3 = context.getPixels(R.dimen.proxy_content_padding_grid3).toFloat()
+    private val textMargin2 = context.getPixels(R.dimen.proxy_text_margin).toFloat()
+    private val textMargin3 = context.getPixels(R.dimen.proxy_text_margin_grid3).toFloat()
+    private val textSize2 = context.getPixels(R.dimen.proxy_text_size).toFloat()
+    private val textSize3 = context.getPixels(R.dimen.proxy_text_size_grid3).toFloat()
+
+    var unselectedBackground: Int = if (proxyLine == 1) Color.TRANSPARENT else colorSurface
+        private set
     val layoutPadding = context.getPixels(R.dimen.proxy_layout_padding).toFloat()
-    val contentPadding
-        get() = if (proxyLine==2) context.getPixels(R.dimen.proxy_content_padding).toFloat() else context.getPixels(R.dimen.proxy_content_padding_grid3).toFloat()
-    val textMargin
-        get() = if (proxyLine==2) context.getPixels(R.dimen.proxy_text_margin).toFloat() else context.getPixels(R.dimen.proxy_text_margin_grid3).toFloat()
-    val textSize
-        get() = if (proxyLine==2) context.getPixels(R.dimen.proxy_text_size).toFloat() else context.getPixels(R.dimen.proxy_text_size_grid3).toFloat()
+    var contentPadding: Float = if (proxyLine == 2) contentPadding2 else contentPadding3
+        private set
+    var textMargin: Float = if (proxyLine == 2) textMargin2 else textMargin3
+        private set
+    var textSize: Float = if (proxyLine == 2) textSize2 else textSize3
+        private set
+
+    var proxyLine: Int = proxyLine
+        set(value) {
+            if (field == value) return
+            field = value
+            unselectedBackground = if (value == 1) Color.TRANSPARENT else colorSurface
+            contentPadding = if (value == 2) contentPadding2 else contentPadding3
+            textMargin = if (value == 2) textMargin2 else textMargin3
+            textSize = if (value == 2) textSize2 else textSize3
+        }
 
     val cardRadius = context.getPixels(R.dimen.proxy_card_radius).toFloat()
 }

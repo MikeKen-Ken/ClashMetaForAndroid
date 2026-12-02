@@ -136,7 +136,9 @@ Java_com_github_kr328_clash_core_bridge_Bridge_nativeStartTun(JNIEnv *env, jobje
     scoped_string _dns = get_string(dns);
     jobject _interface = new_global(cb);
 
-    startTun(fd, _stack, _gateway, _portal, _dns, _interface);
+    if (startTun(fd, _stack, _gateway, _portal, _dns, _interface) != 0) {
+        __android_log_print(ANDROID_LOG_ERROR, "ClashMetaForAndroid", "startTun failed");
+    }
 }
 
 JNIEXPORT void JNICALL
@@ -400,6 +402,13 @@ Java_com_github_kr328_clash_core_bridge_Bridge_nativeQueryRuntimeYamlByProfile(J
     return new_string(response);
 }
 
+JNIEXPORT jint JNICALL
+Java_com_github_kr328_clash_core_bridge_Bridge_nativeQueryActiveConnectionCount(JNIEnv *env, jobject thiz) {
+    TRACE_METHOD();
+
+    return (jint) queryActiveConnectionCount();
+}
+
 JNIEXPORT jstring JNICALL
 Java_com_github_kr328_clash_core_bridge_Bridge_nativeQueryConnections(JNIEnv *env, jobject thiz) {
     TRACE_METHOD();
@@ -578,6 +587,7 @@ static void call_tun_interface_mark_socket_impl(void *tun_interface, int fd) {
     (*env)->CallVoidMethod(env, (jobject) tun_interface,
                            (jmethodID) m_tun_interface_mark_socket,
                            (jint) fd);
+    jni_catch_exception(env);
 }
 
 static int call_tun_interface_query_socket_uid_impl(void *tun_interface, int protocol,
@@ -586,16 +596,60 @@ static int call_tun_interface_query_socket_uid_impl(void *tun_interface, int pro
 
     ATTACH_JNI();
 
-    jstring jsource = new_string(source);
-    jstring jtarget = new_string(target);
+    if (source == NULL || target == NULL) {
+        return -1;
+    }
+
+    jstring jsource = (*env)->NewStringUTF(env, source);
+    if (jni_catch_exception(env) || jsource == NULL) {
+        if (jsource != NULL) (*env)->DeleteLocalRef(env, jsource);
+        return -1;
+    }
+    jstring jtarget = (*env)->NewStringUTF(env, target);
+    if (jni_catch_exception(env) || jtarget == NULL) {
+        (*env)->DeleteLocalRef(env, jsource);
+        if (jtarget != NULL) (*env)->DeleteLocalRef(env, jtarget);
+        return -1;
+    }
     int uid = (*env)->CallIntMethod(env, (jobject) tun_interface,
                                     (jmethodID) m_tun_interface_query_socket_uid,
                                     (jint) protocol,
                                     jsource,
                                     jtarget);
-    if (jsource != NULL) (*env)->DeleteLocalRef(env, jsource);
-    if (jtarget != NULL) (*env)->DeleteLocalRef(env, jtarget);
+    (*env)->DeleteLocalRef(env, jsource);
+    (*env)->DeleteLocalRef(env, jtarget);
+    if (jni_catch_exception(env)) {
+        return -1;
+    }
     return uid;
+}
+
+static void complete_completable_exceptionally(JNIEnv *env, jobject completable,
+                                               const char *exception) {
+    jstring jmsg = new_string(exception);
+    if (jni_catch_exception(env)) {
+        if (jmsg != NULL) (*env)->DeleteLocalRef(env, jmsg);
+        jmsg = NULL;
+    }
+    jthrowable _exception = (jthrowable)
+            (*env)->NewObject(env,
+                              (jclass) c_clash_exception,
+                              (jmethodID) m_clash_exception,
+                              jmsg
+            );
+    if (jni_catch_exception(env)) {
+        if (_exception != NULL) (*env)->DeleteLocalRef(env, _exception);
+        _exception = NULL;
+    }
+    if (_exception != NULL) {
+        (*env)->CallBooleanMethod(env,
+                                  completable,
+                                  (jmethodID) m_completable_complete_exceptionally,
+                                  (jobject) _exception);
+        jni_catch_exception(env);
+        (*env)->DeleteLocalRef(env, _exception);
+    }
+    if (jmsg != NULL) (*env)->DeleteLocalRef(env, jmsg);
 }
 
 static void call_completable_complete_impl(void *completable, const char *exception) {
@@ -608,21 +662,9 @@ static void call_completable_complete_impl(void *completable, const char *except
                                   (jobject) completable,
                                   (jmethodID) m_completable_complete,
                                   (jobject) o_unit);
+        jni_catch_exception(env);
     } else {
-        jstring jmsg = new_string(exception);
-        jthrowable _exception = (jthrowable)
-                (*env)->NewObject(env,
-                                  (jclass) c_clash_exception,
-                                  (jmethodID) m_clash_exception,
-                                  jmsg
-                );
-
-        (*env)->CallBooleanMethod(env,
-                                  (jobject) completable,
-                                  (jmethodID) m_completable_complete_exceptionally,
-                                  (jobject) _exception);
-        if (jmsg != NULL) (*env)->DeleteLocalRef(env, jmsg);
-        if (_exception != NULL) (*env)->DeleteLocalRef(env, _exception);
+        complete_completable_exceptionally(env, (jobject) completable, exception);
     }
 }
 
@@ -634,26 +676,20 @@ static void call_completable_complete_string_impl(void *completable, const char 
 
     if (exception == NULL) {
         jstring jresult = new_string(result);
-        (*env)->CallBooleanMethod(env,
-                                  (jobject) completable,
-                                  (jmethodID) m_completable_complete,
-                                  (jobject) jresult);
+        if (jni_catch_exception(env)) {
+            if (jresult != NULL) (*env)->DeleteLocalRef(env, jresult);
+            return;
+        }
+        if (jresult != NULL || result == NULL) {
+            (*env)->CallBooleanMethod(env,
+                                      (jobject) completable,
+                                      (jmethodID) m_completable_complete,
+                                      (jobject) jresult);
+            jni_catch_exception(env);
+        }
         if (jresult != NULL) (*env)->DeleteLocalRef(env, jresult);
     } else {
-        jstring jmsg = new_string(exception);
-        jthrowable _exception = (jthrowable)
-                (*env)->NewObject(env,
-                                  (jclass) c_clash_exception,
-                                  (jmethodID) m_clash_exception,
-                                  jmsg
-                );
-
-        (*env)->CallBooleanMethod(env,
-                                  (jobject) completable,
-                                  (jmethodID) m_completable_complete_exceptionally,
-                                  (jobject) _exception);
-        if (jmsg != NULL) (*env)->DeleteLocalRef(env, jmsg);
-        if (_exception != NULL) (*env)->DeleteLocalRef(env, _exception);
+        complete_completable_exceptionally(env, (jobject) completable, exception);
     }
 }
 
@@ -663,12 +699,18 @@ static void call_fetch_callback_report_impl(void *fetch_callback, const char *st
     ATTACH_JNI();
 
     jstring _status_json = new_string(status_json);
-
-    (*env)->CallVoidMethod(env,
-                           (jobject) fetch_callback,
-                           (jmethodID) m_fetch_callback_report,
-                           _status_json);
-    if (_status_json != NULL) (*env)->DeleteLocalRef(env, _status_json);
+    if (jni_catch_exception(env)) {
+        if (_status_json != NULL) (*env)->DeleteLocalRef(env, _status_json);
+        return;
+    }
+    if (_status_json != NULL) {
+        (*env)->CallVoidMethod(env,
+                               (jobject) fetch_callback,
+                               (jmethodID) m_fetch_callback_report,
+                               _status_json);
+        jni_catch_exception(env);
+        (*env)->DeleteLocalRef(env, _status_json);
+    }
 }
 
 static void call_fetch_callback_complete_impl(void *fetch_callback, const char *error) {
@@ -678,13 +720,22 @@ static void call_fetch_callback_complete_impl(void *fetch_callback, const char *
 
     jstring _error = NULL;
 
-    if (error != NULL)
+    if (error != NULL) {
         _error = new_string(error);
+        if (jni_catch_exception(env)) {
+            if (_error != NULL) (*env)->DeleteLocalRef(env, _error);
+            return;
+        }
+        if (_error == NULL) {
+            return;
+        }
+    }
 
     (*env)->CallVoidMethod(env,
                            (jobject) fetch_callback,
                            (jmethodID) m_fetch_callback_complete,
                            _error);
+    jni_catch_exception(env);
     if (_error != NULL) (*env)->DeleteLocalRef(env, _error);
 }
 
@@ -694,6 +745,10 @@ static int call_logcat_interface_received_impl(void *callback, const char *paylo
     ATTACH_JNI();
 
     jstring jpayload = new_string(payload);
+    if (jni_catch_exception(env) || jpayload == NULL) {
+        if (jpayload != NULL) (*env)->DeleteLocalRef(env, jpayload);
+        return 1;
+    }
     (*env)->CallVoidMethod(env,
                            (jobject) callback,
                            (jmethodID) m_logcat_interface_received,
@@ -713,6 +768,10 @@ static void call_health_check_callback_on_triggered_impl(void *callback, const c
     ATTACH_JNI();
 
     jstring jgroup = new_string(group_name);
+    if (jni_catch_exception(env) || jgroup == NULL) {
+        if (jgroup != NULL) (*env)->DeleteLocalRef(env, jgroup);
+        return;
+    }
     (*env)->CallVoidMethod(env,
                            (jobject) callback,
                            (jmethodID) m_health_check_callback_on_triggered,
@@ -728,6 +787,14 @@ static int open_content_impl(const char *url, char *error, int error_length) {
     ATTACH_JNI();
 
     jstring jurl = new_string(url);
+    if (jni_catch_exception(env) || jurl == NULL) {
+        if (jurl != NULL) (*env)->DeleteLocalRef(env, jurl);
+        if (error != NULL && error_length > 0) {
+            strncpy(error, "jni string allocation failed", error_length - 1);
+            error[error_length - 1] = '\0';
+        }
+        return -1;
+    }
     int fd = (*env)->CallStaticIntMethod(env, c_content, m_open, jurl);
     if (jurl != NULL) (*env)->DeleteLocalRef(env, jurl);
 

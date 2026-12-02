@@ -80,17 +80,16 @@ class ConfigurationModule(service: Service) : Module<ConfigurationModule.LoadExc
                 }
                 val session = Clash.queryOverride(Clash.OverrideSlot.Session)
                 session.mode = store.persistedProxyModeOrDefault()
-                session.proxyDelayTestTimeoutMs = readProxyDelayTestTimeoutFromMainProcessPreferences(service)
-                session.proxyDelayTestConcurrency = readProxyDelayTestConcurrencyFromMainProcessPreferences(service)
-                session.autoDelayDetection = readAutoDelayDetectionFromMainProcessPreferences(service)
-                session.autoDelayDetectionIntervalMinutes =
-                    readAutoDelayDetectionIntervalFromMainProcessPreferences(service)
-                // 网络/覆写/日志等 UI 主要写 Persist；Session 若残留非空会在合并时盖住 Persist，导致「退出再进又变回去」。
-                override.logLevel?.let { session.logLevel = it }
-                override.allowLan?.let { session.allowLan = it }
-                override.bindAddress?.trim()?.takeIf { it.isNotEmpty() }?.let { session.bindAddress = it }
-                override.tun.strictRoute?.let { session.tun.strictRoute = it }
-                override.proxyAdsBlock?.let { session.proxyAdsBlock = it }
+                session.proxyDelayTestTimeoutMs = resolveProxyDelayTestTimeout(service, store)
+                session.proxyDelayTestConcurrency = resolveProxyDelayTestConcurrency(service, store)
+                session.autoDelayDetection = resolveAutoDelayDetection(service, store)
+                session.autoDelayDetectionIntervalMinutes = resolveAutoDelayDetectionInterval(service, store)
+                // 网络/覆写/日志等 UI 主要写 Persist；直接镜像 Persist 值（含 null 重置），避免 Session 残留旧非空值。
+                session.logLevel = override.logLevel
+                session.allowLan = override.allowLan
+                session.bindAddress = override.bindAddress?.trim()?.takeIf { it.isNotEmpty() }
+                session.tun.strictRoute = override.tun.strictRoute
+                session.proxyAdsBlock = override.proxyAdsBlock
                 Clash.patchOverride(Clash.OverrideSlot.Session, session)
 
                 Clash.setHealthCheckWorkerLimit(session.proxyDelayTestConcurrency ?: 30)
@@ -182,28 +181,50 @@ private fun readProxyUiModeFromMainProcessPreferences(context: Context): TunnelS
 }
 
 @Suppress("DEPRECATION")
-private fun readProxyDelayTestTimeoutFromMainProcessPreferences(context: Context): Int? {
+private fun resolveProxyDelayTestTimeout(context: Context, store: ServiceStore): Int? {
+    if (store.persistedProxyDelayTestTimeoutMs > 0) {
+        return store.persistedProxyDelayTestTimeoutMs
+    }
     val prefs = context.applicationContext.getSharedPreferences(UI_PREF_NAME, Context.MODE_MULTI_PROCESS)
     val timeout = prefs.getInt(UI_PREF_KEY_PROXY_DELAY_TEST_TIMEOUT_MS, 0)
-    return if (timeout > 0) timeout else null
+    return if (timeout > 0) {
+        store.persistedProxyDelayTestTimeoutMs = timeout
+        timeout
+    } else {
+        null
+    }
 }
 
 @Suppress("DEPRECATION")
-private fun readAutoDelayDetectionFromMainProcessPreferences(context: Context): Boolean {
+private fun resolveAutoDelayDetection(context: Context, store: ServiceStore): Boolean {
+    if (store.persistedAutoDelayDetectionSet) {
+        return store.persistedAutoDelayDetection
+    }
     val prefs = context.applicationContext.getSharedPreferences(UI_PREF_NAME, Context.MODE_MULTI_PROCESS)
-    return prefs.getBoolean(UI_PREF_KEY_AUTO_DELAY_DETECTION, false)
+    val enabled = prefs.getBoolean(UI_PREF_KEY_AUTO_DELAY_DETECTION, false)
+    store.persistedAutoDelayDetection = enabled
+    store.persistedAutoDelayDetectionSet = true
+    return enabled
 }
 
 @Suppress("DEPRECATION")
-private fun readAutoDelayDetectionIntervalFromMainProcessPreferences(context: Context): Int {
+private fun resolveAutoDelayDetectionInterval(context: Context, store: ServiceStore): Int {
+    if (store.persistedAutoDelayDetectionIntervalMinutes > 0) {
+        return store.persistedAutoDelayDetectionIntervalMinutes
+    }
     val prefs = context.applicationContext.getSharedPreferences(UI_PREF_NAME, Context.MODE_MULTI_PROCESS)
-    val minutes = prefs.getInt(UI_PREF_KEY_AUTO_DELAY_DETECTION_INTERVAL, 5)
-    return if (minutes > 0) minutes else 5
+    val minutes = prefs.getInt(UI_PREF_KEY_AUTO_DELAY_DETECTION_INTERVAL, 5).let { if (it > 0) it else 5 }
+    store.persistedAutoDelayDetectionIntervalMinutes = minutes
+    return minutes
 }
 
 @Suppress("DEPRECATION")
-private fun readProxyDelayTestConcurrencyFromMainProcessPreferences(context: Context): Int {
+private fun resolveProxyDelayTestConcurrency(context: Context, store: ServiceStore): Int {
+    if (store.persistedProxyDelayTestConcurrency > 0) {
+        return normalizeProxyDelayTestConcurrency(store.persistedProxyDelayTestConcurrency)
+    }
     val prefs = context.applicationContext.getSharedPreferences(UI_PREF_NAME, Context.MODE_MULTI_PROCESS)
-    val raw = prefs.getInt(UI_PREF_KEY_PROXY_DELAY_TEST_CONCURRENCY, 30)
-    return normalizeProxyDelayTestConcurrency(raw)
+    val normalized = normalizeProxyDelayTestConcurrency(prefs.getInt(UI_PREF_KEY_PROXY_DELAY_TEST_CONCURRENCY, 30))
+    store.persistedProxyDelayTestConcurrency = normalized
+    return normalized
 }

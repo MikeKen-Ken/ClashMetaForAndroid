@@ -6,6 +6,7 @@ import com.github.kr328.clash.core.util.parseInetSocketAddress
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.channels.ReceiveChannel
+import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.jsonPrimitive
@@ -129,11 +130,13 @@ object Clash {
             }
 
             override fun querySocketUid(protocol: Int, source: String, target: String): Int {
-                return querySocketUid(
-                    protocol,
-                    parseInetSocketAddress(source),
-                    parseInetSocketAddress(target)
-                )
+                return runCatching {
+                    querySocketUid(
+                        protocol,
+                        parseInetSocketAddress(source),
+                        parseInetSocketAddress(target)
+                    )
+                }.getOrDefault(-1)
             }
         })
     }
@@ -257,12 +260,10 @@ object Clash {
     }
 
     fun queryProviders(): List<Provider> {
-        val providers =
-            BridgeJson.decodeFromString(JsonArray.serializer(), Bridge.nativeQueryProviders())
-
-        return List(providers.size) {
-            BridgeJson.decodeFromJsonElement(Provider.serializer(), providers[it])
-        }
+        return BridgeJson.decodeFromString(
+            ListSerializer(Provider.serializer()),
+            Bridge.nativeQueryProviders()
+        )
     }
 
     fun updateProvider(type: Provider.Type, name: String): CompletableDeferred<Unit> {
@@ -315,6 +316,10 @@ object Clash {
 
     fun queryRuntimeYamlByProfile(profilePath: File): String {
         return Bridge.nativeQueryRuntimeYamlByProfile(profilePath.absolutePath)
+    }
+
+    fun queryActiveConnectionCount(): Int {
+        return Bridge.nativeQueryActiveConnectionCount()
     }
 
     fun queryConnections(): ConnectionsSnapshot {

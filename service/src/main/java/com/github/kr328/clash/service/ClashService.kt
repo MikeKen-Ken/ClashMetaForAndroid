@@ -74,8 +74,11 @@ class ClashService : BaseService() {
     override fun onCreate() {
         super.onCreate()
 
-        if (StatusProvider.serviceRunning)
+        if (StatusProvider.serviceRunning) {
+            StaticNotificationModule.createNotificationChannel(this)
+            StaticNotificationModule.notifyLoadingNotification(this)
             return stopSelf()
+        }
 
         selfStarted = true
         StatusProvider.serviceRunning = true

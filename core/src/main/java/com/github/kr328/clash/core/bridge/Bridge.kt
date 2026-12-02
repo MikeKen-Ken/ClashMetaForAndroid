@@ -59,6 +59,7 @@ object Bridge {
     external fun nativeClearOverride(slot: Int)
     external fun nativeQueryConfiguration(): String
     external fun nativeQueryRuntimeYamlByProfile(profilePath: String): String
+    external fun nativeQueryActiveConnectionCount(): Int
     external fun nativeQueryConnections(): String
     external fun nativeCloseConnection(id: String): Boolean
     external fun nativeCloseAllConnections()

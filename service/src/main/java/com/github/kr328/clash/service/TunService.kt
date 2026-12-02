@@ -5,6 +5,7 @@ import android.content.Intent
 import android.net.ProxyInfo
 import android.net.VpnService
 import android.os.Build
+import android.os.ParcelFileDescriptor
 import com.github.kr328.clash.common.log.Log
 import com.github.kr328.clash.service.clash.clashRuntime
 import com.github.kr328.clash.service.clash.module.*
@@ -88,8 +89,11 @@ class TunService : VpnService(), CoroutineScope by CoroutineScope(Dispatchers.De
     override fun onCreate() {
         super.onCreate()
 
-        if (StatusProvider.serviceRunning)
+        if (StatusProvider.serviceRunning) {
+            StaticNotificationModule.createNotificationChannel(this)
+            StaticNotificationModule.notifyLoadingNotification(this)
             return stopSelf()
+        }
 
         selfStarted = true
         StatusProvider.serviceRunning = true
@@ -228,7 +232,12 @@ class TunService : VpnService(), CoroutineScope by CoroutineScope(Dispatchers.De
             )
         }
 
-        attach(device)
+        try {
+            attach(device)
+        } catch (t: Throwable) {
+            runCatching { ParcelFileDescriptor.adoptFd(device.fd).close() }
+            throw t
+        }
     }
 
     companion object {

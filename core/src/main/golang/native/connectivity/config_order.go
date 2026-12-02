@@ -15,7 +15,7 @@ func proxyNameFromMapping(item map[string]any) string {
 	return name
 }
 
-func sortProxyMappings(proxies []map[string]any) {
+func sortProxyMappingsWithContext(ctx ScoreContext, proxies []map[string]any) {
 	if len(proxies) <= 1 {
 		return
 	}
@@ -23,7 +23,7 @@ func sortProxyMappings(proxies []map[string]any) {
 	for i, item := range proxies {
 		names[i] = proxyNameFromMapping(item)
 	}
-	sorted := SortNamesByConnectivity(names)
+	sorted := SortNamesWithContext(ctx, names, "")
 	indexByName := make(map[string]int, len(sorted))
 	for i, name := range sorted {
 		indexByName[name] = i
@@ -49,6 +49,10 @@ func shouldApplyConnectivityOrder(group map[string]any) bool {
 }
 
 func sortGroupProxiesField(group map[string]any) {
+	sortGroupProxiesFieldWithContext(BuildScoreContext(), group)
+}
+
+func sortGroupProxiesFieldWithContext(ctx ScoreContext, group map[string]any) {
 	if !shouldApplyConnectivityOrder(group) {
 		return
 	}
@@ -70,7 +74,7 @@ func sortGroupProxiesField(group map[string]any) {
 		if len(names) <= 1 {
 			return
 		}
-		sorted := SortNamesByConnectivityForGroup(names, groupName)
+		sorted := SortNamesWithContext(ctx, names, groupName)
 		out := make([]any, len(sorted))
 		for i, name := range sorted {
 			out[i] = name
@@ -80,7 +84,7 @@ func sortGroupProxiesField(group map[string]any) {
 		if len(list) <= 1 {
 			return
 		}
-		group["proxies"] = SortNamesByConnectivityForGroup(list, groupName)
+		group["proxies"] = SortNamesWithContext(ctx, list, groupName)
 	}
 }
 
@@ -89,12 +93,13 @@ func ApplyProxyOrderToRawConfig(cfg *config.RawConfig) {
 	if cfg == nil {
 		return
 	}
+	ctx := BuildScoreContext()
 	if len(cfg.Proxy) > 1 {
-		sortProxyMappings(cfg.Proxy)
+		sortProxyMappingsWithContext(ctx, cfg.Proxy)
 	}
 	for _, group := range cfg.ProxyGroup {
 		if group != nil {
-			sortGroupProxiesField(group)
+			sortGroupProxiesFieldWithContext(ctx, group)
 		}
 	}
 }
@@ -106,16 +111,5 @@ func ApplyProxyOrderToRawConfig(cfg *config.RawConfig) {
 // 重排会让实际生效节点从 DIRECT 变成别的成员（例如 Direct 组变成 Auto）。
 // 这只改变生成的运行时配置；订阅/配置源文件保持不变。
 func ApplyManualProxyOrderToRawConfig(cfg *config.RawConfig) {
-	if cfg == nil {
-		return
-	}
-	if len(cfg.Proxy) > 1 {
-		sortProxyMappings(cfg.Proxy)
-	}
-	for _, group := range cfg.ProxyGroup {
-		if group != nil {
-			// sortGroupProxiesField 只处理 url-test / fallback，选择组原样保留
-			sortGroupProxiesField(group)
-		}
-	}
+	ApplyProxyOrderToRawConfig(cfg)
 }

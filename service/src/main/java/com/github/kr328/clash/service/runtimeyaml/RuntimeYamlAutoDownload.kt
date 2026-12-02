@@ -4,9 +4,11 @@ import android.content.Context
 import android.util.AtomicFile
 import com.github.kr328.clash.common.log.Log
 import com.github.kr328.clash.service.ProfileManager
+import com.github.kr328.clash.service.store.ServiceStore
 import com.github.kr328.clash.service.util.importedDir
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -105,7 +107,7 @@ internal object RuntimeYamlAutoDownload {
         isAll: Boolean,
     ) {
         val text = RuntimeYamlAutoDownloadPolicy.decodeUtf8(fetched.bytes)
-        RuntimeYamlValidator.validate(text)
+        RuntimeYamlValidator.validate(text, byteLength = fetched.bytes.size)
         val localText = if (isAll) readLocalAll(context, profiles) else readLocal(context, profiles)
         if (RuntimeYamlAutoDownloadPolicy.sameContent(localText, text)) {
             Log.i("Runtime YAML auto download (${if (isAll) "all" else "primary"}): unchanged")
@@ -118,12 +120,20 @@ internal object RuntimeYamlAutoDownload {
                 cache.writeText(text, Charsets.UTF_8)
             }
             if (isAll) {
-                profiles.importRuntimeYamlAll(SLOT_ALL_NAME, cache.absolutePath)
+                profiles.importRuntimeYamlAll(SLOT_ALL_NAME, cache.absolutePath, alreadyValidated = true)
+                if (!ServiceStore(context).runtimeYamlFilterUdp) {
+                    val all = profiles.queryAll()
+                    val primary = all.firstOrNull { RuntimeYamlProfileSlot.isManagedPrimary(it.source) }
+                    val companion = all.firstOrNull { RuntimeYamlProfileSlot.isHiddenCompanion(it.source) && it.imported }
+                    if (primary?.active == true && companion != null && !companion.active) {
+                        profiles.setActive(companion)
+                    }
+                }
             } else {
-                profiles.importRuntimeYaml(SLOT_NAME, cache.absolutePath)
+                profiles.importRuntimeYaml(SLOT_NAME, cache.absolutePath, alreadyValidated = true)
             }
         } finally {
-            withContext(Dispatchers.IO) {
+            withContext(NonCancellable + Dispatchers.IO) {
                 cache.delete()
             }
         }

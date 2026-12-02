@@ -33,6 +33,7 @@ import java.util.*
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.coroutines.resume
 import kotlin.coroutines.suspendCoroutine
+import kotlinx.coroutines.suspendCancellableCoroutine
 import com.github.kr328.clash.design.R
 
 abstract class BaseActivity<D : Design<*>> : AppCompatActivity(),
@@ -83,10 +84,16 @@ abstract class BaseActivity<D : Design<*>> : AppCompatActivity(),
     }
 
     suspend fun setContentDesign(design: D) {
-        suspendCoroutine<Unit> {
-            window.decorView.post {
+        suspendCancellableCoroutine<Unit> { cont ->
+            val runnable = Runnable {
                 this.design = design
-                it.resume(Unit)
+                if (cont.isActive) {
+                    cont.resume(Unit)
+                }
+            }
+            window.decorView.post(runnable)
+            cont.invokeOnCancellation {
+                window.decorView.removeCallbacks(runnable)
             }
         }
     }
@@ -96,6 +103,10 @@ abstract class BaseActivity<D : Design<*>> : AppCompatActivity(),
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        when (queryDayNight()) {
+            DayNight.Night -> setTheme(R.style.AppThemeDark)
+            DayNight.Day -> setTheme(R.style.AppThemeLight)
+        }
         super.onCreate(savedInstanceState)
         applyDayNight()
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {

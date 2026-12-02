@@ -33,6 +33,7 @@ private const val LOG_FLUSH_FAKE_IP = "FakeIpFlush"
 class ClashManager(private val context: Context) : IClashManager,
     CoroutineScope by CoroutineScope(Dispatchers.IO) {
     private val store = ServiceStore(context)
+    private val sessionOverrideLock = Any()
     private var logReceiver: ReceiveChannel<LogMessage>? = null
 
     override fun queryTunnelState(): TunnelState {
@@ -103,44 +104,65 @@ class ClashManager(private val context: Context) : IClashManager,
 
     override fun patchOverride(slot: Clash.OverrideSlot, configuration: ConfigurationOverride) {
         if (slot == Clash.OverrideSlot.Persist) {
-            val outcome = Clash.withPersistOverrideSync {
-                val previous = Clash.queryOverride(Clash.OverrideSlot.Persist)
-                val decision =
-                    ConfigurationOverrideClassifier.classify(slot, previous, configuration)
+            val (previous, decision) = Clash.withPersistOverrideSync {
+                val prev = Clash.queryOverride(Clash.OverrideSlot.Persist)
+                val dec = ConfigurationOverrideClassifier.classify(slot, prev, configuration)
                 Clash.patchOverride(Clash.OverrideSlot.Persist, configuration)
-                previous to decision
+                prev to dec
             }
-            val previous = outcome.first
-            val decision = outcome.second
+            // 与 ConfigurationModule 一致：运行配置/导出 YAML 合并时 Session 会参与；
+            // 仅写 Persist 不同步 Session 会导致 Persist 已更新但运行配置仍显示旧值，直到下次整包 load。
+            // Must sync Session before firing override/runtime notifications.
+            syncPersistMirroredFieldsToSession(configuration)
             runCatching {
                 context.sendDebugUiLog(
                     DBG_TAG_OVERRIDE,
                     "Binder patchPersist decision=$decision 旧=${previous.persistSummaryForDebug()} 新=${configuration.persistSummaryForDebug()}",
                 )
             }
-            when (decision) {
-                OverrideReloadDecision.FullConfigurationReload -> context.sendOverrideChanged()
-                OverrideReloadDecision.RuntimeLightOnly -> {
-                    if (OverrideRuntimeApplier.apply(previous, configuration)) {
-                        context.sendRuntimeConfigUpdated()
-                    }
-                }
-            }
-            // 与 ConfigurationModule 一致：运行配置/导出 YAML 合并时 Session 会参与；
-            // 仅写 Persist 不同步 Session 会导致 Persist 已更新但运行配置仍显示旧值，直到下次整包 load。
-            syncPersistMirroredFieldsToSession(configuration)
+            notifyOverrideDecision(decision, previous, configuration)
             return
         }
 
-        val previous = queryOverride(slot)
-        val decision = ConfigurationOverrideClassifier.classify(slot, previous, configuration)
-
-        Clash.patchOverride(slot, configuration)
+        val (previous, decision) = if (slot == Clash.OverrideSlot.Session) {
+            synchronized(sessionOverrideLock) {
+                val prev = queryOverride(slot)
+                val dec = ConfigurationOverrideClassifier.classify(slot, prev, configuration)
+                Clash.patchOverride(slot, configuration)
+                prev to dec
+            }
+        } else {
+            val prev = queryOverride(slot)
+            val dec = ConfigurationOverrideClassifier.classify(slot, prev, configuration)
+            Clash.patchOverride(slot, configuration)
+            prev to dec
+        }
 
         if (slot == Clash.OverrideSlot.Session) {
             configuration.mode?.let { store.persistedProxyUiMode = it.name }
+            configuration.proxyDelayTestTimeoutMs?.takeIf { it > 0 }?.let {
+                store.persistedProxyDelayTestTimeoutMs = it
+            }
+            configuration.proxyDelayTestConcurrency?.takeIf { it > 0 }?.let {
+                store.persistedProxyDelayTestConcurrency = it
+            }
+            configuration.autoDelayDetection?.let {
+                store.persistedAutoDelayDetection = it
+                store.persistedAutoDelayDetectionSet = true
+            }
+            configuration.autoDelayDetectionIntervalMinutes?.takeIf { it > 0 }?.let {
+                store.persistedAutoDelayDetectionIntervalMinutes = it
+            }
         }
 
+        notifyOverrideDecision(decision, previous, configuration)
+    }
+
+    private fun notifyOverrideDecision(
+        decision: OverrideReloadDecision,
+        previous: ConfigurationOverride,
+        configuration: ConfigurationOverride,
+    ) {
         when (decision) {
             OverrideReloadDecision.FullConfigurationReload -> context.sendOverrideChanged()
             OverrideReloadDecision.RuntimeLightOnly -> {
@@ -156,39 +178,48 @@ class ClashManager(private val context: Context) : IClashManager,
      * 避免仅 Binder 更新 Persist 时 Session 残留旧值（运行配置 YAML 与真实合并态不一致）。
      */
     private fun syncPersistMirroredFieldsToSession(persist: ConfigurationOverride) {
-        val prevSession = Clash.queryOverride(Clash.OverrideSlot.Session)
-        var nextSession = prevSession
-        var dirty = false
-        persist.logLevel?.let { v ->
-            if (nextSession.logLevel != v) {
-                nextSession = nextSession.copy(logLevel = v)
+        synchronized(sessionOverrideLock) {
+            val prevSession = Clash.queryOverride(Clash.OverrideSlot.Session)
+            var nextSession = prevSession
+            var dirty = false
+            if (nextSession.logLevel != persist.logLevel) {
+                nextSession = nextSession.copy(logLevel = persist.logLevel)
                 dirty = true
             }
-        }
-        persist.allowLan?.let { v ->
-            if (nextSession.allowLan != v) {
-                nextSession = nextSession.copy(allowLan = v)
+            if (nextSession.allowLan != persist.allowLan) {
+                nextSession = nextSession.copy(allowLan = persist.allowLan)
                 dirty = true
             }
-        }
-        persist.bindAddress?.trim()?.takeIf { it.isNotEmpty() }?.let { v ->
-            if (nextSession.bindAddress?.trim().orEmpty() != v) {
-                nextSession = nextSession.copy(bindAddress = v)
+            val normalizedBind = persist.bindAddress?.trim()?.takeIf { it.isNotEmpty() }
+            if (nextSession.bindAddress?.trim()?.takeIf { it.isNotEmpty() } != normalizedBind) {
+                nextSession = nextSession.copy(bindAddress = normalizedBind)
                 dirty = true
             }
-        }
-        persist.tun.strictRoute?.let { v ->
-            if (nextSession.tun.strictRoute != v) {
-                nextSession = nextSession.copy(tun = nextSession.tun.copy(strictRoute = v))
+            if (nextSession.tun.strictRoute != persist.tun.strictRoute) {
+                nextSession = nextSession.copy(tun = nextSession.tun.copy(strictRoute = persist.tun.strictRoute))
                 dirty = true
             }
+            if (nextSession.proxyAdsBlock != persist.proxyAdsBlock) {
+                nextSession = nextSession.copy(proxyAdsBlock = persist.proxyAdsBlock)
+                dirty = true
+            }
+            if (!dirty) return
+            Clash.patchOverride(Clash.OverrideSlot.Session, nextSession)
         }
-        if (!dirty) return
-        patchOverride(Clash.OverrideSlot.Session, nextSession)
     }
 
     override fun clearOverride(slot: Clash.OverrideSlot) {
-        Clash.clearOverride(slot)
+        if (slot == Clash.OverrideSlot.Session) {
+            synchronized(sessionOverrideLock) {
+                Clash.clearOverride(slot)
+            }
+        } else {
+            Clash.clearOverride(slot)
+            if (slot == Clash.OverrideSlot.Persist) {
+                syncPersistMirroredFieldsToSession(ConfigurationOverride())
+            }
+        }
+        context.sendOverrideChanged()
     }
 
     override fun addTemporaryRule(rule: TemporaryRule) {
@@ -224,6 +255,10 @@ class ClashManager(private val context: Context) : IClashManager,
             Clash.patchOverride(Clash.OverrideSlot.Persist, persist)
         }
         context.sendOverrideChanged()
+    }
+
+    override fun queryActiveConnectionCount(): Int {
+        return Clash.queryActiveConnectionCount()
     }
 
     override fun queryConnections(): ConnectionsSnapshot {

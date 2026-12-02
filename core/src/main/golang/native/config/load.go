@@ -5,6 +5,8 @@ import (
 	"os"
 	P "path"
 	"runtime"
+	"sync"
+	"sync/atomic"
 
 	"cfa/native/app"
 	"cfa/native/connectivity"
@@ -15,27 +17,33 @@ import (
 	"github.com/metacubex/mihomo/log"
 )
 
-func UnmarshalAndPatch(profilePath string) (*config.RawConfig, error) {
+var (
+	loadMu  sync.Mutex
+	loadGen atomic.Uint64
+)
+
+func UnmarshalAndPatch(profilePath string) (*config.RawConfig, ProcessedConfigMeta, error) {
 	configPath := P.Join(profilePath, "config.yaml")
 
 	configData, err := os.ReadFile(configPath)
 	if err != nil {
-		return nil, err
+		return nil, ProcessedConfigMeta{}, err
 	}
 
 	rawConfig, err := config.UnmarshalRawConfig(configData)
 	if err != nil {
-		return nil, err
+		return nil, ProcessedConfigMeta{}, err
 	}
 
-	if err := process(rawConfig, profilePath); err != nil {
-		return nil, err
+	meta, err := process(rawConfig, profilePath)
+	if err != nil {
+		return nil, ProcessedConfigMeta{}, err
 	}
 
 	// 启动/重载即按历史积分排 url-test/fallback，无需先点测速。
 	connectivity.ApplyProxyOrderToRawConfig(rawConfig)
 
-	return rawConfig, nil
+	return rawConfig, meta, nil
 }
 
 func Parse(rawConfig *config.RawConfig) (*config.Config, error) {
@@ -48,36 +56,50 @@ func Parse(rawConfig *config.RawConfig) (*config.Config, error) {
 }
 
 func Load(path string) error {
-	rawCfg, err := UnmarshalAndPatch(path)
-	if err != nil {
-		log.Errorln("Load %s: %s", path, err.Error())
-
-		return err
-	}
-
-	return loadRawConfig(rawCfg, path)
+	return loadProfile(path)
 }
 
 // LoadWithManualConnectivityOrder reloads a profile and applies connectivity score order.
 // Do not call this after an in-session delay test while the VPN is up: ApplyConfig
 // suspends the tunnel, recreates adapters (wiping delay results), and resets DNS.
 func LoadWithManualConnectivityOrder(path string) error {
-	rawCfg, err := UnmarshalAndPatch(path)
+	return loadProfile(path)
+}
+
+func loadProfile(path string) error {
+	gen := loadGen.Add(1)
+	rawCfg, meta, err := UnmarshalAndPatch(path)
 	if err != nil {
 		log.Errorln("Load %s: %s", path, err.Error())
 		return err
 	}
-	connectivity.ApplyManualProxyOrderToRawConfig(rawCfg)
-	return loadRawConfig(rawCfg, path)
+
+	return loadRawConfig(rawCfg, meta, path, gen)
 }
 
-func loadRawConfig(rawCfg *config.RawConfig, path string) error {
+func loadRawConfig(rawCfg *config.RawConfig, meta ProcessedConfigMeta, path string, gen uint64) error {
+	if loadGen.Load() != gen {
+		log.Infoln("Load %s aborted: superseded", path)
+		return nil
+	}
+
 	cfg, err := Parse(rawCfg)
 	if err != nil {
 		log.Errorln("Load %s: %s", path, err.Error())
 
 		return err
 	}
+
+	loadMu.Lock()
+	defer loadMu.Unlock()
+
+	if loadGen.Load() != gen {
+		destroyProviders(cfg)
+		log.Infoln("Load %s aborted before apply: superseded", path)
+		return nil
+	}
+
+	applyProcessedConfigMeta(meta)
 
 	// like hub.Parse()
 	tunnel.StopConnectivityMaintenance()
@@ -124,12 +146,18 @@ func savedProxySelections() map[string]string {
 }
 
 func LoadDefault() {
+	loadGen.Add(1)
+
 	cfg, err := config.Parse([]byte{})
 	if err != nil {
 		panic(err.Error())
 	}
 
+	loadMu.Lock()
+	defer loadMu.Unlock()
+
 	tunnel.StopConnectivityMaintenance()
 	tunnel.StopStartupDelayTest()
+	tunnel.SetNonProxyMode(false)
 	hub.ApplyConfig(cfg)
 }

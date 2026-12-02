@@ -3,12 +3,22 @@ package app
 import (
 	"strconv"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"time"
 )
 
 var appVersionName string
 var platformVersion int
-var installedAppsUid = map[int]string{}
+var installedAppsUid atomic.Pointer[map[int]string]
+var timeZoneMu sync.Mutex
+var lastZoneName string
+var lastZoneOffset int
+
+func init() {
+	empty := map[int]string{}
+	installedAppsUid.Store(&empty)
+}
 
 func ApplyVersionName(versionName string) {
 	appVersionName = versionName
@@ -41,13 +51,23 @@ func NotifyInstallAppsChanged(uidList string) {
 		}
 	}
 
-	installedAppsUid = uids
+	installedAppsUid.Store(&uids)
 }
 
 func QueryAppByUid(uid int) string {
-	return installedAppsUid[uid]
+	if m := installedAppsUid.Load(); m != nil {
+		return (*m)[uid]
+	}
+	return ""
 }
 
 func NotifyTimeZoneChanged(name string, offset int) {
+	timeZoneMu.Lock()
+	defer timeZoneMu.Unlock()
+	if name == lastZoneName && offset == lastZoneOffset {
+		return
+	}
+	lastZoneName = name
+	lastZoneOffset = offset
 	time.Local = time.FixedZone(name, offset)
 }

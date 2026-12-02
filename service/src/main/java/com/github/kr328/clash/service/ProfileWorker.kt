@@ -27,18 +27,7 @@ class ProfileWorker : BaseService() {
         get() = this
 
     private val jobs = mutableListOf<Job>()
-
-    private fun enqueueJob(job: Job) {
-        synchronized(jobs) {
-            jobs.add(job)
-        }
-    }
-
-    private fun dequeueJob(): Job? {
-        synchronized(jobs) {
-            return jobs.removeFirstOrNull()
-        }
-    }
+    private var lastStartId: Int = -1
 
     override fun onCreate() {
         super.onCreate()
@@ -51,10 +40,28 @@ class ProfileWorker : BaseService() {
             delay(TimeUnit.SECONDS.toMillis(10))
 
             while (true) {
-                dequeueJob()?.join() ?: break
-            }
+                val next = synchronized(jobs) {
+                    jobs.removeFirstOrNull()
+                }
+                if (next != null) {
+                    next.join()
+                    continue
+                }
 
-            stopSelf()
+                val stopId = synchronized(jobs) {
+                    if (jobs.isEmpty()) lastStartId else null
+                } ?: continue
+
+                if (stopId < 0) {
+                    stopSelf()
+                    break
+                }
+
+                if (stopSelfResult(stopId)) {
+                    break
+                }
+                delay(100)
+            }
         }
     }
 
@@ -67,24 +74,28 @@ class ProfileWorker : BaseService() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         super.onStartCommand(intent, flags, startId)
 
-        when (intent?.action) {
+        val job = when (intent?.action) {
             Intents.ACTION_PROFILE_REQUEST_UPDATE -> {
-                intent.uuid?.also {
-                    val job = launch {
-                        run(it)
+                intent.uuid?.let { uuid ->
+                    launch {
+                        run(uuid)
                     }
-
-                    enqueueJob(job)
                 }
             }
             Intents.ACTION_PROFILE_SCHEDULE_UPDATES -> {
-                val job = launch {
+                launch {
                     ProfileReceiver.rescheduleAll(service)
 
                     delay(TimeUnit.SECONDS.toMillis(30))
                 }
+            }
+            else -> null
+        }
 
-                enqueueJob(job)
+        synchronized(jobs) {
+            lastStartId = startId
+            if (job != null) {
+                jobs.add(job)
             }
         }
 
@@ -93,17 +104,34 @@ class ProfileWorker : BaseService() {
 
     private suspend fun run(uuid: UUID) {
         val imported = ImportedDao().queryByUUID(uuid) ?: return
+        var succeeded = false
 
         try {
             processing(imported.name) {
                 ProfileProcessor.update(this, imported.uuid, null)
             }
+            succeeded = true
 
             completed(imported.uuid, imported.name)
-
-            ProfileReceiver.scheduleNext(this, imported)
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             failed(imported.uuid, imported.name, e.message ?: "Unknown")
+        } finally {
+            withContext(NonCancellable) {
+                runCatching {
+                    val latest = ImportedDao().queryByUUID(uuid) ?: return@runCatching
+                    val minDelayMs = if (succeeded) {
+                        0L
+                    } else {
+                        maxOf(
+                            TimeUnit.MINUTES.toMillis(15),
+                            minOf(latest.interval, TimeUnit.HOURS.toMillis(1)),
+                        )
+                    }
+                    ProfileReceiver.scheduleNext(this@ProfileWorker, latest, minDelayMs)
+                }
+            }
         }
     }
 

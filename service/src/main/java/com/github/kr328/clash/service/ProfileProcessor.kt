@@ -15,6 +15,7 @@ import com.github.kr328.clash.service.util.importedDir
 import com.github.kr328.clash.service.util.pendingDir
 import com.github.kr328.clash.service.util.processingDir
 import com.github.kr328.clash.service.util.sendProfileChanged
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -29,6 +30,87 @@ import java.util.concurrent.TimeUnit
 object ProfileProcessor {
     private val profileLock = Mutex()
     private val processLock = Mutex()
+    private val userInfoClient by lazy {
+        OkHttpClient.Builder()
+            .connectTimeout(15, TimeUnit.SECONDS)
+            .readTimeout(15, TimeUnit.SECONDS)
+            .build()
+    }
+
+    private data class SubscriptionUserInfo(
+        val upload: Long = 0L,
+        val download: Long = 0L,
+        val total: Long = 0L,
+        val expire: Long = 0L,
+    )
+
+    private fun parseSubscriptionUserInfo(header: String): SubscriptionUserInfo {
+        var upload = 0L
+        var download = 0L
+        var total = 0L
+        var expire = 0L
+        for (flag in header.split(";")) {
+            val idx = flag.indexOf('=')
+            if (idx <= 0) continue
+            val key = flag.substring(0, idx).trim().lowercase(Locale.ROOT)
+            val value = flag.substring(idx + 1).trim()
+            if (value.isEmpty()) continue
+            when {
+                key.contains("upload") -> {
+                    upload = value.substringBefore('.').toBigDecimalOrNull()?.longValueExactOrNull() ?: upload
+                }
+                key.contains("download") -> {
+                    download = value.substringBefore('.').toBigDecimalOrNull()?.longValueExactOrNull() ?: download
+                }
+                key.contains("total") -> {
+                    total = value.substringBefore('.').toBigDecimalOrNull()?.longValueExactOrNull() ?: total
+                }
+                key.contains("expire") -> {
+                    value.toDoubleOrNull()?.let { seconds ->
+                        if (seconds.isFinite() && seconds >= 0) {
+                            expire = (seconds * 1000.0).toLong()
+                        }
+                    }
+                }
+            }
+        }
+        return SubscriptionUserInfo(upload, download, total, expire)
+    }
+
+    private fun BigDecimal.longValueExactOrNull(): Long? = runCatching { longValueExact() }.getOrNull()
+
+    private fun fetchSubscriptionUserInfo(context: Context, url: String): SubscriptionUserInfo? {
+        if (!url.startsWith("https://", true)) return null
+        return runCatching {
+            val versionName = context.packageManager.getPackageInfo(context.packageName, 0).versionName
+            val ua = "ClashMetaForAndroid/$versionName"
+            val headReq = Request.Builder()
+                .url(url)
+                .head()
+                .header("User-Agent", ua)
+                .build()
+            userInfoClient.newCall(headReq).execute().use { resp ->
+                val raw = resp.headers["subscription-userinfo"]
+                if (resp.isSuccessful && !raw.isNullOrBlank()) {
+                    return@runCatching parseSubscriptionUserInfo(raw)
+                }
+            }
+            val rangeReq = Request.Builder()
+                .url(url)
+                .get()
+                .header("User-Agent", ua)
+                .header("Range", "bytes=0-0")
+                .build()
+            userInfoClient.newCall(rangeReq).execute().use { resp ->
+                val raw = resp.headers["subscription-userinfo"]
+                if (resp.isSuccessful && !raw.isNullOrBlank()) {
+                    parseSubscriptionUserInfo(raw)
+                } else {
+                    null
+                }
+            }
+        }.getOrNull()
+    }
 
     suspend fun apply(context: Context, uuid: UUID, callback: IFetchObserver? = null) {
         withContext(NonCancellable) {
@@ -66,115 +148,69 @@ object ProfileProcessor {
                     fetchException = e
                 }
 
-                profileLock.withLock {
-                    if (PendingDao().queryByUUID(snapshot.uuid) == snapshot) {
-                        val old = ImportedDao().queryByUUID(snapshot.uuid)
-                        val metadataOnlyFallback = fetchException != null && snapshot.type == Profile.Type.Url && old != null
-
-                        if (fetchException != null && !metadataOnlyFallback) {
-                            throw fetchException as Exception
-                        }
-
-                        if (!metadataOnlyFallback) {
-                            context.importedDir.resolve(snapshot.uuid.toString())
-                                .deleteRecursively()
-                            context.processingDir
-                                .copyRecursively(context.importedDir.resolve(snapshot.uuid.toString()))
-                        }
-
-                        var upload: Long = 0
-                        var download: Long = 0
-                        var total: Long = 0
-                        var expire: Long = 0
-                        if (metadataOnlyFallback && old != null) {
-                            upload = old.upload
-                            download = old.download
-                            total = old.total
-                            expire = old.expire
-                        }
-                        if (snapshot?.type == Profile.Type.Url) {
-                            if (!metadataOnlyFallback && snapshot.source.startsWith("https://", true)) {
-                                val client = OkHttpClient()
-                                val versionName = context.packageManager.getPackageInfo(context.packageName, 0).versionName
-                                val request = Request.Builder()
-                                    .url(snapshot.source)
-                                    .header("User-Agent", "ClashMetaForAndroid/$versionName")
-                                    .build()
-
-                                client.newCall(request).execute().use { response ->
-                                    val userinfo = response.headers["subscription-userinfo"]
-                                    if (response.isSuccessful && userinfo != null) {
-                                        val flags = userinfo.split(";")
-                                        for (flag in flags) {
-                                            val info = flag.split("=")
-                                            when {
-                                                info[0].contains("upload") && info[1].isNotEmpty() -> upload =
-                                                    BigDecimal(info[1].split('.').first()).longValueExact()
-
-                                                info[0].contains("download") && info[1].isNotEmpty() -> download =
-                                                    BigDecimal(info[1].split('.').first()).longValueExact()
-
-                                                info[0].contains("total") && info[1].isNotEmpty() -> total =
-                                                    BigDecimal(info[1].split('.').first()).longValueExact()
-
-                                                info[0].contains("expire") && info[1].isNotEmpty() ->  expire =
-                                                    (info[1].toDouble() * 1000).toLong()
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                            val new = Imported(
-                                snapshot.uuid,
-                                snapshot.name,
-                                snapshot.type,
-                                snapshot.source,
-                                snapshot.interval,
-                                upload,
-                                download,
-                                total,
-                                expire,
-                                old?.createdAt ?: System.currentTimeMillis()
-                            )
-                            if (old != null) {
-                                ImportedDao().update(new)
-                            } else {
-                                ImportedDao().insert(new)
-                            }
-
-                            PendingDao().remove(snapshot.uuid)
-
-                            context.pendingDir.resolve(snapshot.uuid.toString())
-                                .deleteRecursively()
-
-                            context.sendProfileChanged(snapshot.uuid)
-                        } else if (snapshot?.type == Profile.Type.File) {
-                            val new = Imported(
-                                snapshot.uuid,
-                                snapshot.name,
-                                snapshot.type,
-                                snapshot.source,
-                                snapshot.interval,
-                                upload,
-                                download,
-                                total,
-                                expire,
-                                old?.createdAt ?: System.currentTimeMillis()
-                            )
-                            if (old != null) {
-                                ImportedDao().update(new)
-                            } else {
-                                ImportedDao().insert(new)
-                            }
-
-                            PendingDao().remove(snapshot.uuid)
-
-                            context.pendingDir.resolve(snapshot.uuid.toString())
-                                .deleteRecursively()
-
-                            context.sendProfileChanged(snapshot.uuid)
-                        }
+                val userInfo = if (fetchException == null && snapshot.type == Profile.Type.Url) {
+                    withContext(Dispatchers.IO) {
+                        fetchSubscriptionUserInfo(context, snapshot.source)
                     }
+                } else {
+                    null
+                }
+                val fetchError = fetchException
+
+                profileLock.withLock {
+                    if (PendingDao().queryByUUID(snapshot.uuid) != snapshot) {
+                        if (fetchError != null) {
+                            throw fetchError
+                        }
+                        return@withLock
+                    }
+
+                    val old = ImportedDao().queryByUUID(snapshot.uuid)
+                    val metadataOnlyFallback = fetchError != null &&
+                        snapshot.type == Profile.Type.Url &&
+                        old != null &&
+                        old.source == snapshot.source
+
+                    if (fetchError != null && !metadataOnlyFallback) {
+                        throw fetchError
+                    }
+
+                    if (!metadataOnlyFallback) {
+                        context.importedDir.resolve(snapshot.uuid.toString())
+                            .deleteRecursively()
+                        context.processingDir
+                            .copyRecursively(context.importedDir.resolve(snapshot.uuid.toString()))
+                    }
+
+                    val upload = if (metadataOnlyFallback && old != null) old.upload else (userInfo?.upload ?: 0L)
+                    val download = if (metadataOnlyFallback && old != null) old.download else (userInfo?.download ?: 0L)
+                    val total = if (metadataOnlyFallback && old != null) old.total else (userInfo?.total ?: 0L)
+                    val expire = if (metadataOnlyFallback && old != null) old.expire else (userInfo?.expire ?: 0L)
+
+                    val new = Imported(
+                        snapshot.uuid,
+                        snapshot.name,
+                        snapshot.type,
+                        snapshot.source,
+                        snapshot.interval,
+                        upload,
+                        download,
+                        total,
+                        expire,
+                        old?.createdAt ?: System.currentTimeMillis()
+                    )
+                    if (old != null) {
+                        ImportedDao().update(new)
+                    } else {
+                        ImportedDao().insert(new)
+                    }
+
+                    PendingDao().remove(snapshot.uuid)
+
+                    context.pendingDir.resolve(snapshot.uuid.toString())
+                        .deleteRecursively()
+
+                    context.sendProfileChanged(snapshot.uuid)
                 }
             }
         }
@@ -208,11 +244,30 @@ object ProfileProcessor {
                     }
                 }.await()
 
+                val userInfo = if (snapshot.type == Profile.Type.Url) {
+                    withContext(Dispatchers.IO) {
+                        fetchSubscriptionUserInfo(context, snapshot.source)
+                    }
+                } else {
+                    null
+                }
+
                 profileLock.withLock {
-                    if (ImportedDao().exists(snapshot.uuid)) {
+                    val latest = ImportedDao().queryByUUID(snapshot.uuid)
+                    if (latest != null) {
                         context.importedDir.resolve(snapshot.uuid.toString()).deleteRecursively()
                         context.processingDir
                             .copyRecursively(context.importedDir.resolve(snapshot.uuid.toString()))
+                        if (userInfo != null) {
+                            ImportedDao().update(
+                                latest.copy(
+                                    upload = userInfo.upload,
+                                    download = userInfo.download,
+                                    total = userInfo.total,
+                                    expire = userInfo.expire,
+                                )
+                            )
+                        }
 
                         context.sendProfileChanged(snapshot.uuid)
                     }

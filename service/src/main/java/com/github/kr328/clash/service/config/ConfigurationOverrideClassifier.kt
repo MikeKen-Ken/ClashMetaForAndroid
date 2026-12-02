@@ -109,7 +109,7 @@ internal object ConfigurationOverrideClassifier {
             kinds.collectBindDelta(prev.bindAddress, next.bindAddress)
 
             addIf(prev.mode != next.mode, Kind.MODE)
-            addIf(prev.logLevel != next.logLevel, Kind.LOG_LEVEL)
+            kinds.collectLogLevelDelta(prev.logLevel, next.logLevel)
             addIf(prev.ipv6 != next.ipv6, Kind.IPV6)
 
             addIf(prev.hosts != next.hosts, Kind.HOSTS)
@@ -141,6 +141,20 @@ internal object ConfigurationOverrideClassifier {
             )
 
             return kinds
+        }
+
+        private fun MutableSet<Kind>.collectLogLevelDelta(
+            prev: com.github.kr328.clash.core.model.LogMessage.Level?,
+            next: com.github.kr328.clash.core.model.LogMessage.Level?,
+        ) {
+            if (prev == next) return
+            if (next == null && prev != null) {
+                this += Kind.LEGACY_REQUIRES_LOAD
+                return
+            }
+            if (next != null) {
+                this += Kind.LOG_LEVEL
+            }
         }
 
         /** allow-lan 从显式布尔回落为覆写默认值（Kotlin null）时需整包 reload。 */
