@@ -106,7 +106,7 @@ func QueryProxyGroup(name string, sortMode SortMode, uiSubtitlePattern *regexp2.
 
 	testURL, _ := delayTestSpec(g)
 	scoreCtx := connectivity.BuildScoreContext()
-	proxies := convertProxies(g.Proxies(), testURL, uiSubtitlePattern, scoreCtx)
+	proxies := convertProxies(g.Proxies(), testURL, uiSubtitlePattern, scoreCtx, name)
 	// 	proxies := collectProviders(g.Providers(), uiSubtitlePattern)
 
 	sortProxyViews(proxies, sortMode, g.Type(), name)
@@ -216,7 +216,7 @@ func PatchSelector(selector, name string) bool {
 	return true
 }
 
-func convertProxies(proxies []C.Proxy, testURL string, uiSubtitlePattern *regexp2.Regexp, scoreCtx connectivity.ScoreContext) []*Proxy {
+func convertProxies(proxies []C.Proxy, testURL string, uiSubtitlePattern *regexp2.Regexp, scoreCtx connectivity.ScoreContext, groupName string) []*Proxy {
 	result := make([]*Proxy, 0, 128)
 
 	for _, p := range proxies {
@@ -240,7 +240,7 @@ func convertProxies(proxies []C.Proxy, testURL string, uiSubtitlePattern *regexp
 			Subtitle:       strings.TrimSpace(subtitle),
 			Type:           p.Type().String(),
 			Delay:          int(latestProxyDelayForURL(p, testURL)),
-			EffectiveDelay: scoreCtx.DisplayedEffectiveDelayMs(name),
+			EffectiveDelay: scoreCtx.DisplayedEffectiveDelayMsForGroup(name, groupName),
 		})
 	}
 	return result

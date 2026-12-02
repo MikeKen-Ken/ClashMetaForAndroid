@@ -466,11 +466,17 @@ func (ctx ScoreContext) EffectiveDelayForGroup(proxyName, groupName string) floa
 // DisplayedEffectiveDelayMs is the card number. -1 means this node has no
 // samples of its own, so the global prior must not be shown as its delay.
 func (ctx ScoreContext) DisplayedEffectiveDelayMs(proxyName string) int {
+	return ctx.DisplayedEffectiveDelayMsForGroup(proxyName, "")
+}
+
+// DisplayedEffectiveDelayMsForGroup returns the card number adjusted by the
+// group's scoring profile so displayed delays agree with per-group sort order.
+func (ctx ScoreContext) DisplayedEffectiveDelayMsForGroup(proxyName, groupName string) int {
 	stats, ok := ctx.byProxy[proxyName]
 	if !ok || (stats.Success <= 0 && stats.Failure <= 0) {
 		return -1
 	}
-	ms := ctx.EffectiveDelayFor(proxyName)
+	ms := ctx.EffectiveDelayForGroup(proxyName, groupName)
 	if math.IsNaN(ms) || math.IsInf(ms, 0) || ms < 0 {
 		return -1
 	}

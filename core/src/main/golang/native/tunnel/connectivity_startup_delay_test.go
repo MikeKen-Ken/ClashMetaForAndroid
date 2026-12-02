@@ -195,3 +195,55 @@ type startupDirectMember struct {
 func directMember() startupDirectMember { return startupDirectMember{} }
 
 func (startupDirectMember) Name() string { return "DIRECT" }
+
+func TestCanReuseStartupDelayRespectsTimeout(t *testing.T) {
+	if canReuseStartupDelay(startupDelayReuseEntry{delay: 0, timeoutMs: 1500}, 5000) {
+		t.Fatal("1500ms timeout must not be reused by a 5000ms group")
+	}
+	if !canReuseStartupDelay(startupDelayReuseEntry{delay: 0, timeoutMs: 5000}, 1500) {
+		t.Fatal("5000ms timeout should be reused by a stricter 1500ms group")
+	}
+	if !canReuseStartupDelay(startupDelayReuseEntry{delay: 1800, timeoutMs: 5000}, 1500) {
+		t.Fatal("positive latency should be reused and evaluated against current group timeout")
+	}
+
+	oldProxies, oldProviders := coreTunnel.Proxies(), coreTunnel.Providers()
+	t.Cleanup(func() {
+		StopStartupDelayTest()
+		coreTunnel.UpdateProxies(oldProxies, oldProviders)
+	})
+
+	shared := newStartupLeaf("shared-1800", 1800)
+	dlAuto := &startupTestGroup{
+		name:    "Download-Auto",
+		kind:    C.Fallback,
+		members: []C.Proxy{shared},
+		url:     "https://dl.example/204",
+		timeout: 1500,
+	}
+	auto := &startupTestGroup{
+		name:    "Auto",
+		kind:    C.Fallback,
+		members: []C.Proxy{shared},
+		url:     "https://auto.example/204",
+		timeout: 5000,
+	}
+	global := &startupGlobalGroup{providers: []P.ProxyProvider{startupProvider{members: []C.Proxy{
+		startupTestProxy{group: dlAuto},
+		startupTestProxy{group: auto},
+	}}}}
+	coreTunnel.UpdateProxies(map[string]C.Proxy{
+		"GLOBAL":        startupTestProxy{group: global},
+		"Download-Auto": startupTestProxy{group: dlAuto},
+		"Auto":          startupTestProxy{group: auto},
+	}, nil)
+
+	runStartupDelayTest(context.Background())
+
+	if got := shared.probes.Load(); got != 2 {
+		t.Fatalf("expected 2 probes (1500ms timeout + 5000ms re-probe), got %d", got)
+	}
+	if got := latestProxyDelayForURL(shared, "https://auto.example/204"); got != 1800 {
+		t.Fatalf("expected Auto to record 1800ms after re-probing, got %d", got)
+	}
+}
