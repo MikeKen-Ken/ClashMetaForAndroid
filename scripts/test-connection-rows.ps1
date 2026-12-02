@@ -6,6 +6,7 @@ $compiler = Get-ChildItem (Join-Path $gradleHome 'wrapper/dists/gradle-8.10.2-bi
 if (-not $compiler) { throw 'Cached Kotlin compiler from Gradle 8.10.2 is required.' }
 $output = Join-Path $env:TEMP ('clash-connection-rows-' + [guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $output | Out-Null
+try {
 # Compile the production row builder and formatting functions. Remove only
 # Android parcel/serialization scaffolding from the production DTOs.
 $model = Get-Content (Join-Path $root 'core/src/main/java/com/github/kr328/clash/core/model/Connection.kt') -Raw
@@ -62,4 +63,7 @@ if ($Benchmark) {
     if ($LASTEXITCODE -ne 0) { throw 'Connection row benchmark failed.' }
     if ($ReportPath) { $report | Set-Content -LiteralPath $ReportPath -Encoding utf8 }
     $report
+}
+} finally {
+    Remove-Item -LiteralPath $output -Recurse -Force -ErrorAction SilentlyContinue
 }

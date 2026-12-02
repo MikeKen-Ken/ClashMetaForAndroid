@@ -14,6 +14,7 @@ import com.google.zxing.BarcodeFormat
 import com.google.zxing.MultiFormatWriter
 import com.github.kr328.clash.util.withClash
 import com.github.kr328.clash.util.withProfile
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.isActive
@@ -52,9 +53,7 @@ class RunningConfigActivity : BaseActivity<RunningConfigDesign>() {
     }
 
     override fun onDestroy() {
-        runBlocking {
-            RuntimeLanShareServer.stop()
-        }
+        RuntimeLanShareServer.stopAsync()
         super.onDestroy()
     }
 
@@ -83,7 +82,7 @@ class RunningConfigActivity : BaseActivity<RunningConfigDesign>() {
                 exportFile.delete()
             }
         }
-        currentRuntimeYaml = runtimeYaml
+        currentRuntimeYaml = runtimeYaml.takeIf { it.isNotBlank() }
         val display = if (runtimeYaml.isBlank()) profileYaml else runtimeYaml
         return if (display.isBlank()) getString(R.string.running_config_empty) else display
     }
@@ -94,21 +93,30 @@ class RunningConfigActivity : BaseActivity<RunningConfigDesign>() {
             return
         }
 
-        val runtimeYaml = currentRuntimeYaml ?: loadConfigText().also {
-            design.setConfigText(it)
+        if (currentRuntimeYaml.isNullOrBlank()) {
+            loadConfigText().also { design.setConfigText(it) }
+        }
+        val runtimeYaml = currentRuntimeYaml
+        if (runtimeYaml.isNullOrBlank()) {
+            design.showToast(R.string.running_config_share_start_failed, ToastDuration.Long)
+            return
         }
         val shareInfo = try {
             RuntimeLanShareServer.start(runtimeYaml)
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             design.showToast(R.string.running_config_share_start_failed, ToastDuration.Long)
             return
         }
-        showQrDialog(shareInfo.primaryUrl, shareInfo.ttlSecs)
+        val size = (resources.displayMetrics.density * 240).toInt()
+        val qr = withContext(Dispatchers.Default) {
+            createQrBitmap(shareInfo.primaryUrl, size, size)
+        }
+        showQrDialog(shareInfo.primaryUrl, shareInfo.ttlSecs, qr)
     }
 
-    private fun showQrDialog(url: String, ttlSecs: Long) {
-        val size = (resources.displayMetrics.density * 240).toInt()
-        val qr = createQrBitmap(url, size, size)
+    private fun showQrDialog(url: String, ttlSecs: Long, qr: Bitmap) {
 
         val container = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -131,12 +139,15 @@ class RunningConfigActivity : BaseActivity<RunningConfigDesign>() {
 
     private fun createQrBitmap(content: String, width: Int, height: Int): Bitmap {
         val matrix = MultiFormatWriter().encode(content, BarcodeFormat.QR_CODE, width, height)
-        val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.RGB_565)
-        for (x in 0 until width) {
-            for (y in 0 until height) {
-                bitmap.setPixel(x, y, if (matrix[x, y]) Color.BLACK else Color.WHITE)
+        val pixels = IntArray(width * height)
+        for (y in 0 until height) {
+            val offset = y * width
+            for (x in 0 until width) {
+                pixels[offset + x] = if (matrix[x, y]) Color.BLACK else Color.WHITE
             }
         }
-        return bitmap
+        return Bitmap.createBitmap(width, height, Bitmap.Config.RGB_565).apply {
+            setPixels(pixels, 0, width, 0, 0, width, height)
+        }
     }
 }

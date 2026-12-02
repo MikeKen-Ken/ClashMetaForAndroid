@@ -11,6 +11,7 @@ import com.github.kr328.clash.util.clashDir
 import com.github.kr328.clash.util.scheduleClashMutation
 import com.github.kr328.clash.util.withClash
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.selects.select
@@ -89,15 +90,14 @@ class MetaFeatureSettingsActivity : BaseActivity<MetaFeatureSettingsDesign>() {
     )
 
     private suspend fun importGeoFile(uri: Uri?, importType: MetaFeatureSettingsDesign.Request) {
-        val cursor: Cursor? = uri?.let {
-            contentResolver.query(it, null, null, null, null, null)
-        }
+        if (uri == null) return
+        val cursor: Cursor? = contentResolver.query(uri, null, null, null, null, null)
         cursor?.use {
             if (it.moveToFirst()) {
                 val columnIndex = it.getColumnIndex(OpenableColumns.DISPLAY_NAME)
                 val displayName: String =
-                    if (columnIndex != -1) it.getString(columnIndex) else "";
-                val ext = "." + displayName.substringAfterLast(".")
+                    if (columnIndex != -1) it.getString(columnIndex).orEmpty() else ""
+                val ext = ("." + displayName.substringAfterLast(".", "")).lowercase()
 
                 if (!validDatabaseExtensions.contains(ext)) {
                     MaterialAlertDialogBuilder(this)
@@ -120,16 +120,33 @@ class MetaFeatureSettingsActivity : BaseActivity<MetaFeatureSettingsDesign>() {
                     else -> ""
                 }
 
-                withContext(Dispatchers.IO) {
-                    val outputFile = File(clashDir, outputFileName);
-                    contentResolver.openInputStream(uri).use { ins ->
-                        FileOutputStream(outputFile).use { outs ->
-                            ins?.copyTo(outs)
+                try {
+                    withContext(Dispatchers.IO) {
+                        val ins = contentResolver.openInputStream(uri)
+                            ?: throw IllegalStateException("Unable to open input stream")
+                        ins.use { input ->
+                            clashDir.mkdirs()
+                            val outputFile = File(clashDir, outputFileName)
+                            val tmpFile = File(clashDir, "$outputFileName.${java.util.UUID.randomUUID()}.tmp")
+                            try {
+                                FileOutputStream(tmpFile).use { outs ->
+                                    input.copyTo(outs)
+                                }
+                                if (!tmpFile.renameTo(outputFile)) {
+                                    tmpFile.copyTo(outputFile, overwrite = true)
+                                }
+                            } finally {
+                                tmpFile.delete()
+                            }
                         }
                     }
+                    Toast.makeText(this, getString(R.string.geofile_imported, displayName),
+                        Toast.LENGTH_LONG).show()
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    Toast.makeText(this, R.string.geofile_import_failed, Toast.LENGTH_LONG).show()
                 }
-                Toast.makeText(this, getString(R.string.geofile_imported, displayName),
-                    Toast.LENGTH_LONG).show()
                 return
             }
         }

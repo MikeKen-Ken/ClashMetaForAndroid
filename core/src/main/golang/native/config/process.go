@@ -10,6 +10,7 @@ import (
 	"github.com/dlclark/regexp2"
 
 	"cfa/native/common"
+	"cfa/native/tunnel"
 
 	"github.com/metacubex/mihomo/adapter/provider"
 	"github.com/metacubex/mihomo/common/orderedmap"
@@ -21,24 +22,40 @@ import (
 )
 
 var processors = []processor{
-	patchExternalController, // must before patchOverride, so we only apply ExternalController in Override settings
-	patchOverride,
-	patchTemporaryRules, // must run before direct/global mode replaces the rule list
-	patchProxyAdsBlock,  // must run before direct/global/offline overrides so mode overrides keep only their MATCH rule
-	patchDirectGlobalFromSession,
-	patchProxyGroupTimeout,
-	patchGeneral,
-	patchProfile,
-	patchDns,
-	patchTun,
-	patchListeners,
-	patchProviders,
-	validConfig,
+	pureProcessor(patchExternalController), // must before patchOverride, so we only apply ExternalController in Override settings
+	pureProcessor(patchOverride),
+	pureProcessor(patchTemporaryRules), // must run before direct/global mode replaces the rule list
+	patchProxyAdsBlockWithMeta,         // must run before direct/global/offline overrides so mode overrides keep only their MATCH rule
+	patchDirectGlobalFromSessionWithMeta,
+	patchProxyGroupTimeoutWithMeta,
+	pureProcessor(patchGeneral),
+	pureProcessor(patchProfile),
+	pureProcessor(patchDns),
+	pureProcessor(patchTun),
+	pureProcessor(patchListeners),
+	pureProcessor(patchProviders),
+	pureProcessor(validConfig),
 }
 
 var processMu sync.Mutex
 
-type processor func(cfg *config.RawConfig, profileDir string) error
+// ProcessedConfigMeta holds runtime singleton state derived by process() so
+// read-only callers (queryRuntimeYamlByProfile, FetchAndValid) stay pure and
+// mutations are applied only after Parse succeeds in loadRawConfig.
+type ProcessedConfigMeta struct {
+	NonProxyMode             bool
+	HealthCheckWorkerLimit   int
+	HasProxyAdsRuleIdxUpdate bool
+	ProxyAdsRuleIdx          *int
+}
+
+type processor func(cfg *config.RawConfig, profileDir string, meta *ProcessedConfigMeta) error
+
+func pureProcessor(fn func(cfg *config.RawConfig, profileDir string) error) processor {
+	return func(cfg *config.RawConfig, profileDir string, _ *ProcessedConfigMeta) error {
+		return fn(cfg, profileDir)
+	}
+}
 
 const (
 	proxyAdsBlockRule   = "RULE-SET,ads,REJECT"
@@ -46,7 +63,31 @@ const (
 )
 
 // 关闭「代理广告拦截」时记录被移除的规则位置，再次开启时按原顺序写回（同进程内有效）。
-var savedProxyAdsRuleIdx *int
+var (
+	savedProxyAdsRuleMu  sync.Mutex
+	savedProxyAdsRuleIdx *int
+)
+
+func getSavedProxyAdsRuleIdx() *int {
+	savedProxyAdsRuleMu.Lock()
+	defer savedProxyAdsRuleMu.Unlock()
+	if savedProxyAdsRuleIdx == nil {
+		return nil
+	}
+	v := *savedProxyAdsRuleIdx
+	return &v
+}
+
+func setSavedProxyAdsRuleIdx(idx *int) {
+	savedProxyAdsRuleMu.Lock()
+	defer savedProxyAdsRuleMu.Unlock()
+	if idx == nil {
+		savedProxyAdsRuleIdx = nil
+		return
+	}
+	v := *idx
+	savedProxyAdsRuleIdx = &v
+}
 
 type overrideProxyAdsBlock struct {
 	ProxyAdsBlock *bool `json:"proxy-ads-block"`
@@ -182,16 +223,23 @@ func resolveGlobalTarget(cfg *config.RawConfig) string {
 	return "DIRECT"
 }
 
-func patchDirectGlobalFromSession(cfg *config.RawConfig, _ string) error {
+func patchDirectGlobalFromSessionWithMeta(cfg *config.RawConfig, _ string, meta *ProcessedConfigMeta) error {
 	_, extendedMode := prepareSessionOverrideForDecode(ReadOverride(OverrideSlotSession))
-	return patchDirectGlobalMode(cfg, extendedMode)
+	return patchDirectGlobalModeWithMeta(cfg, extendedMode, meta)
 }
 
-// patchDirectGlobalMode: when session mode is direct/global/offline, force mode=rule and override rules
+func patchDirectGlobalMode(cfg *config.RawConfig, extendedMode string) error {
+	return patchDirectGlobalModeWithMeta(cfg, extendedMode, nil)
+}
+
+// patchDirectGlobalModeWithMeta: when session mode is direct/global/offline, force mode=rule and override rules
 // so that traffic uses MATCH,Direct / MATCH,Auto / MATCH,REJECT (falling back when Direct/Auto groups are absent).
 // 不修改 dns.nameserver / nameserver，保留配置原有 DNS。
-func patchDirectGlobalMode(cfg *config.RawConfig, extendedMode string) error {
+func patchDirectGlobalModeWithMeta(cfg *config.RawConfig, extendedMode string, meta *ProcessedConfigMeta) error {
 	if extendedMode == extendedUiModeOffline {
+		if meta != nil {
+			meta.NonProxyMode = true
+		}
 		cfg.Mode = T.Rule
 		cfg.Rule = []string{"MATCH,REJECT"}
 		cfg.DNS.NameServerPolicy = nil
@@ -202,18 +250,27 @@ func patchDirectGlobalMode(cfg *config.RawConfig, extendedMode string) error {
 
 	switch cfg.Mode {
 	case T.Direct:
+		if meta != nil {
+			meta.NonProxyMode = true
+		}
 		cfg.Mode = T.Rule
 		cfg.Rule = []string{"MATCH," + resolveDirectTarget(cfg)}
 		cfg.DNS.NameServerPolicy = nil
 		cfg.DNS.ProxyServerNameserverPolicy = nil
 		log.Infoln("Applied direct mode overrides (rules)")
 	case T.Global:
+		if meta != nil {
+			meta.NonProxyMode = false
+		}
 		cfg.Mode = T.Rule
 		cfg.Rule = []string{"MATCH," + resolveGlobalTarget(cfg)}
 		cfg.DNS.NameServerPolicy = nil
 		cfg.DNS.ProxyServerNameserverPolicy = nil
 		log.Infoln("Applied global mode overrides (rules)")
 	default:
+		if meta != nil {
+			meta.NonProxyMode = false
+		}
 		// rule or other: no override
 	}
 	return nil
@@ -305,7 +362,11 @@ func isAllowedTemporaryRule(ruleType, payload, target string, targets map[string
 	return true
 }
 
-func patchProxyAdsBlock(cfg *config.RawConfig, _ string) error {
+func patchProxyAdsBlock(cfg *config.RawConfig, profileDir string) error {
+	return patchProxyAdsBlockWithMeta(cfg, profileDir, nil)
+}
+
+func patchProxyAdsBlockWithMeta(cfg *config.RawConfig, _ string, meta *ProcessedConfigMeta) error {
 	enableProxyAdsBlock := true
 
 	var persist overrideProxyAdsBlock
@@ -322,10 +383,15 @@ func patchProxyAdsBlock(cfg *config.RawConfig, _ string) error {
 	stripAdsNameserverPolicyFromDNS(cfg)
 
 	_, hasAdsProvider := cfg.RuleProvider["ads"]
+	savedIdx := getSavedProxyAdsRuleIdx()
 
 	if enableProxyAdsBlock {
 		if !hasAdsProvider {
-			savedProxyAdsRuleIdx = nil
+			if meta != nil {
+				meta.HasProxyAdsRuleIdxUpdate = true
+				meta.ProxyAdsRuleIdx = nil
+			}
+			savedIdx = nil
 		}
 
 		rulePresent := false
@@ -335,21 +401,25 @@ func patchProxyAdsBlock(cfg *config.RawConfig, _ string) error {
 				break
 			}
 		}
-		if rulePresent {
-			savedProxyAdsRuleIdx = nil
+		if rulePresent && meta != nil {
+			meta.HasProxyAdsRuleIdxUpdate = true
+			meta.ProxyAdsRuleIdx = nil
 		}
 
 		if hasAdsProvider && !rulePresent {
 			insertAt := defaultProxyAdsRuleInsertIndex(cfg.Rule)
-			if savedProxyAdsRuleIdx != nil {
-				insertAt = *savedProxyAdsRuleIdx
+			if savedIdx != nil {
+				insertAt = *savedIdx
 				if insertAt < 0 {
 					insertAt = 0
 				}
 				if insertAt > len(cfg.Rule) {
 					insertAt = len(cfg.Rule)
 				}
-				savedProxyAdsRuleIdx = nil
+				if meta != nil {
+					meta.HasProxyAdsRuleIdxUpdate = true
+					meta.ProxyAdsRuleIdx = nil
+				}
 			}
 			cfg.Rule = insertStringAt(cfg.Rule, insertAt, proxyAdsBlockRule)
 			log.Infoln("代理广告拦截：已按索引 %d 插入广告规则", insertAt)
@@ -359,8 +429,11 @@ func patchProxyAdsBlock(cfg *config.RawConfig, _ string) error {
 
 	for i, rule := range cfg.Rule {
 		if strings.TrimSpace(rule) == proxyAdsBlockRule {
-			idx := i
-			savedProxyAdsRuleIdx = &idx
+			if meta != nil {
+				idx := i
+				meta.HasProxyAdsRuleIdxUpdate = true
+				meta.ProxyAdsRuleIdx = &idx
+			}
 			break
 		}
 	}
@@ -455,10 +528,12 @@ type overrideProxyDelayTest struct {
 	ProxyDelayTestConcurrency *int `json:"proxy-delay-test-concurrency"`
 }
 
-func patchProxyGroupTimeout(cfg *config.RawConfig, _ string) error {
+func patchProxyGroupTimeoutWithMeta(cfg *config.RawConfig, _ string, meta *ProcessedConfigMeta) error {
 	var session overrideProxyDelayTest
 	if err := json.Unmarshal([]byte(ReadOverride(OverrideSlotSession)), &session); err != nil {
-		provider.SetHealthCheckWorkerLimit(30)
+		if meta != nil {
+			meta.HealthCheckWorkerLimit = 30
+		}
 		return nil
 	}
 	if session.ProxyDelayTestTimeoutMs != nil && *session.ProxyDelayTestTimeoutMs > 0 {
@@ -472,8 +547,9 @@ func patchProxyGroupTimeout(cfg *config.RawConfig, _ string) error {
 	if session.ProxyDelayTestConcurrency != nil && *session.ProxyDelayTestConcurrency > 0 {
 		limit = *session.ProxyDelayTestConcurrency
 	}
-	provider.SetHealthCheckWorkerLimit(limit)
-	log.Infoln("Applied proxy-delay-test-concurrency: %d", provider.EffectiveHealthCheckWorkerLimit())
+	if meta != nil {
+		meta.HealthCheckWorkerLimit = limit
+	}
 	return nil
 }
 
@@ -570,15 +646,31 @@ func validConfig(cfg *config.RawConfig, _ string) error {
 	return nil
 }
 
-func process(cfg *config.RawConfig, profileDir string) error {
+func process(cfg *config.RawConfig, profileDir string) (ProcessedConfigMeta, error) {
 	processMu.Lock()
 	defer processMu.Unlock()
 
+	meta := ProcessedConfigMeta{
+		HealthCheckWorkerLimit: 30,
+	}
 	for _, p := range processors {
-		if err := p(cfg, profileDir); err != nil {
-			return err
+		if err := p(cfg, profileDir, &meta); err != nil {
+			return ProcessedConfigMeta{}, err
 		}
 	}
 
-	return nil
+	return meta, nil
+}
+
+func applyProcessedConfigMeta(meta ProcessedConfigMeta) {
+	tunnel.SetNonProxyMode(meta.NonProxyMode)
+	limit := meta.HealthCheckWorkerLimit
+	if limit <= 0 {
+		limit = 30
+	}
+	provider.SetHealthCheckWorkerLimit(limit)
+	log.Infoln("Applied proxy-delay-test-concurrency: %d", provider.EffectiveHealthCheckWorkerLimit())
+	if meta.HasProxyAdsRuleIdxUpdate {
+		setSavedProxyAdsRuleIdx(meta.ProxyAdsRuleIdx)
+	}
 }

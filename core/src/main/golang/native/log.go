@@ -22,7 +22,7 @@ type message struct {
 
 func init() {
 	go func() {
-		sub := log.Subscribe()
+		sub := log.SubscribeDynamic()
 		defer log.UnSubscribe(sub)
 
 		for msg := range sub {
@@ -72,7 +72,9 @@ func subscribeLogcat(remote unsafe.Pointer) {
 	logcatMu.Unlock()
 
 	go func(remote unsafe.Pointer, done <-chan struct{}) {
-		sub := log.Subscribe()
+		sub := log.SubscribeDynamicFiltered(func(ev log.Event) bool {
+			return strings.HasPrefix(ev.Payload, "[APP]")
+		})
 		defer log.UnSubscribe(sub)
 
 		defer func() {

@@ -1,5 +1,6 @@
 package com.github.kr328.clash.service.runtimeyaml
 
+import com.github.kr328.clash.service.util.awaitResponse
 import okhttp3.Credentials
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -20,7 +21,7 @@ internal object RuntimeYamlRemote {
         .followSslRedirects(false)
         .build()
 
-    fun fetch(
+    suspend fun fetch(
         settings: RuntimeYamlAutoDownloadSettings,
         state: RuntimeYamlAutoDownloadState,
     ): FetchResult {
@@ -29,7 +30,7 @@ internal object RuntimeYamlRemote {
         return get(settings, LEGACY, state.path, state.etag, state.lastModified)
     }
 
-    fun fetchAll(
+    suspend fun fetchAll(
         settings: RuntimeYamlAutoDownloadSettings,
         state: RuntimeYamlAutoDownloadState,
     ): FetchResult {
@@ -38,7 +39,7 @@ internal object RuntimeYamlRemote {
         return get(settings, LEGACY_ALL_NODES, state.pathAll, state.etagAll, state.lastModifiedAll)
     }
 
-    private fun get(
+    private suspend fun get(
         settings: RuntimeYamlAutoDownloadSettings,
         path: String,
         prevPath: String,
@@ -53,7 +54,7 @@ internal object RuntimeYamlRemote {
             if (prevEtag.isNotBlank()) request.header("If-None-Match", prevEtag)
             if (prevLastModified.isNotBlank()) request.header("If-Modified-Since", prevLastModified)
         }
-        return http.newCall(request.build()).execute().use { response ->
+        return http.newCall(request.build()).awaitResponse().use { response ->
             when (response.code) {
                 304 -> FetchResult.NotModified(
                     path = path,

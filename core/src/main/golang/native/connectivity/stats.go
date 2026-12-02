@@ -39,6 +39,7 @@ const (
 	throughputUpAlpha              = 0.45
 	throughputDownAlpha            = 0.15
 	maxSafeCount             int64 = 9_007_199_254_740_991
+	maxFutureTimestampSkew   int64 = 300
 )
 
 type ScoreProfile int
@@ -123,10 +124,9 @@ type WeightedStats struct {
 
 // ScoreContext 批量排序时一次性构建，避免重复扫描统计。
 type ScoreContext struct {
-	byProxy       map[string]WeightedStats
-	lastSuccessAt map[string]int64
-	priorDelayMs  float64
-	nowSec        int64
+	byProxy      map[string]WeightedStats
+	priorDelayMs float64
+	nowSec       int64
 }
 
 var (
@@ -137,6 +137,8 @@ var (
 	statsResets      map[string]resetGeneration
 	statsClearAll    resetGeneration
 	statsLoaded      bool
+	statsDirty       bool
+	lastPrunedDay    string
 )
 
 func statsFilePath() string {
@@ -151,38 +153,86 @@ func cutoffDayKey(now time.Time) string {
 	return now.AddDate(0, 0, -(retentionDays - 1)).Format("2006-01-02")
 }
 
-func pruneDays(days map[string]dayCounts, now time.Time) {
+func buildValidDaySet(now time.Time) map[string]struct{} {
+	valid := make(map[string]struct{}, retentionDays+1)
+	for offset := -(retentionDays - 1); offset <= 1; offset++ {
+		valid[now.AddDate(0, 0, offset).Format("2006-01-02")] = struct{}{}
+	}
+	return valid
+}
+
+func sanitizeDayCounts(counts dayCounts) (dayCounts, bool) {
+	sanitized := dayCounts{
+		Success:          clampSafeCount(counts.Success),
+		Failure:          clampSafeCount(counts.Failure),
+		DelaySum:         clampSafeCount(counts.DelaySum),
+		JitterSuccess:    clampSafeCount(counts.JitterSuccess),
+		JitterDelaySum:   clampSafeCount(counts.JitterDelaySum),
+		JitterDelaySqSum: clampSafeCount(counts.JitterDelaySqSum),
+	}
+	nonZero := sanitized.Success > 0 || sanitized.Failure > 0 || sanitized.DelaySum > 0 ||
+		sanitized.JitterSuccess > 0 || sanitized.JitterDelaySum > 0 || sanitized.JitterDelaySqSum > 0
+	return sanitized, nonZero
+}
+
+func pruneDaysWithSet(days map[string]dayCounts, validDays map[string]struct{}) {
 	if len(days) == 0 {
 		return
 	}
-	cutoff := cutoffDayKey(now)
-	for key := range days {
-		if key < cutoff {
+	for key, counts := range days {
+		if _, ok := validDays[key]; !ok {
 			delete(days, key)
+			continue
+		}
+		sanitized, nonZero := sanitizeDayCounts(counts)
+		if !nonZero {
+			delete(days, key)
+			continue
+		}
+		if sanitized != counts {
+			days[key] = sanitized
 		}
 	}
 }
 
-// pruneExpiredEntries 清理各节点过期天键；days 已空则删除 proxy 条目。
+// pruneExpiredEntries 清理各节点过期天键与过期吞吐/失效连续失败；days 与有效吞吐均为空则删除 proxy 条目。
 // 调用方须已持有 statsMu。
 func pruneExpiredEntries(now time.Time) (changed bool) {
 	if statsCache == nil {
 		return false
 	}
+	nowUnix := now.Unix()
+	validDays := buildValidDaySet(now)
 	for name, entry := range statsCache {
-		if entry.Days == nil {
-			delete(statsCache, name)
-			changed = true
-			continue
-		}
 		before := len(entry.Days)
-		pruneDays(entry.Days, now)
-		if len(entry.Days) == 0 {
+		if entry.Days != nil {
+			pruneDaysWithSet(entry.Days, validDays)
+			if len(entry.Days) == 0 {
+				entry.Days = nil
+			}
+		}
+		tp, tpn, tpt := sanitizeThroughput(entry.ThroughputKbps, entry.ThroughputSamples, entry.ThroughputUpdatedAt, nowUnix)
+		if len(entry.Days) == 0 && tp <= 0 {
 			delete(statsCache, name)
 			changed = true
 			continue
 		}
-		if len(entry.Days) != before {
+		ls := lastSuccessAtOfWithNow(entry, nowUnix)
+		lf := lastFailureAtOfWithNow(entry, nowUnix)
+		cf := consecutiveFailuresOf(entry, ls, lf)
+		metaChanged := ls != entry.LastSuccessAt ||
+			lf != entry.LastFailureAt ||
+			cf != entry.ConsecutiveFailures ||
+			tp != entry.ThroughputKbps ||
+			tpn != entry.ThroughputSamples ||
+			tpt != entry.ThroughputUpdatedAt
+		if len(entry.Days) != before || metaChanged {
+			entry.LastSuccessAt = ls
+			entry.LastFailureAt = lf
+			entry.ConsecutiveFailures = cf
+			entry.ThroughputKbps = tp
+			entry.ThroughputSamples = tpn
+			entry.ThroughputUpdatedAt = tpt
 			statsCache[name] = entry
 			changed = true
 		}
@@ -213,23 +263,42 @@ func DecayWeight(ageDays int) float64 {
 	return math.Pow(0.5, float64(ageDays)/decayHalfLifeDays)
 }
 
-func sumWeightedDays(days map[string]dayCounts, today time.Time) WeightedStats {
+func buildDayWeightTable(today time.Time) map[string]float64 {
+	table := make(map[string]float64, retentionDays+1)
+	for offset := -1; offset < retentionDays; offset++ {
+		key := today.AddDate(0, 0, -offset).Format("2006-01-02")
+		table[key] = DecayWeight(offset)
+	}
+	return table
+}
+
+func sumWeightedDaysWithTable(days map[string]dayCounts, dayWeights map[string]float64) WeightedStats {
 	var stats WeightedStats
 	for day, counts := range days {
-		weight := DecayWeight(dayAgeInDays(day, today))
+		weight := dayWeights[day]
 		if weight <= 0 {
 			continue
 		}
-		stats.Success += float64(counts.Success) * weight
-		stats.Failure += float64(counts.Failure) * weight
-		stats.DelaySum += float64(counts.DelaySum) * weight
+		s := clampSafeCount(counts.Success)
+		f := clampSafeCount(counts.Failure)
+		ds := clampSafeCount(counts.DelaySum)
+		stats.Success += float64(s) * weight
+		stats.Failure += float64(f) * weight
+		stats.DelaySum += float64(ds) * weight
 		if counts.JitterSuccess > 0 && counts.JitterDelaySqSum > 0 {
-			stats.JitterCount += float64(counts.JitterSuccess) * weight
-			stats.JitterDelaySum += float64(counts.JitterDelaySum) * weight
-			stats.JitterDelaySqSum += float64(counts.JitterDelaySqSum) * weight
+			js := clampSafeCount(counts.JitterSuccess)
+			jd := clampSafeCount(counts.JitterDelaySum)
+			jd2 := clampSafeCount(counts.JitterDelaySqSum)
+			stats.JitterCount += float64(js) * weight
+			stats.JitterDelaySum += float64(jd) * weight
+			stats.JitterDelaySqSum += float64(jd2) * weight
 		}
 	}
 	return stats
+}
+
+func sumWeightedDays(days map[string]dayCounts, today time.Time) WeightedStats {
+	return sumWeightedDaysWithTable(days, buildDayWeightTable(today))
 }
 
 func weightedTrialCount(stats WeightedStats) float64 {
@@ -241,19 +310,19 @@ func collectWeightedStatsFromCache(
 	today time.Time,
 ) (WeightedStats, map[string]WeightedStats) {
 	global := WeightedStats{}
-	byProxy := make(map[string]WeightedStats)
+	byProxy := make(map[string]WeightedStats, len(cache))
+	nowUnix := today.Unix()
+	dayWeights := buildDayWeightTable(today)
 	for name, entry := range cache {
-		if len(entry.Days) == 0 {
+		weighted := sumWeightedDaysWithTable(entry.Days, dayWeights)
+		tp, tpn, tpt := sanitizeThroughput(entry.ThroughputKbps, entry.ThroughputSamples, entry.ThroughputUpdatedAt, nowUnix)
+		hasDays := weighted.Success > 0 || weighted.Failure > 0
+		if !hasDays && tp <= 0 {
 			continue
 		}
-		weighted := sumWeightedDays(entry.Days, today)
-		if weighted.Success <= 0 && weighted.Failure <= 0 {
-			continue
-		}
-		ls := lastSuccessAtOf(entry)
-		lf := lastFailureAtOf(entry)
+		ls := lastSuccessAtOfWithNow(entry, nowUnix)
+		lf := lastFailureAtOfWithNow(entry, nowUnix)
 		cf := consecutiveFailuresOf(entry, ls, lf)
-		tp, tpn, tpt := sanitizeThroughput(entry.ThroughputKbps, entry.ThroughputSamples, entry.ThroughputUpdatedAt, today.Unix())
 		weighted.LastSuccessAt = ls
 		weighted.LastFailureAt = lf
 		weighted.ConsecutiveFailures = cf
@@ -418,16 +487,6 @@ func penalizedDelayScoreForGroup(stats WeightedStats, priorDelayMs float64, nowS
 	return connectivityScoreFromAvgDelay(avg)
 }
 
-func collectLastSuccessAt(cache map[string]proxyConnectivityEntry) map[string]int64 {
-	out := make(map[string]int64)
-	for name, entry := range cache {
-		if at := lastSuccessAtOf(entry); at > 0 {
-			out[name] = at
-		}
-	}
-	return out
-}
-
 func BuildScoreContext() ScoreContext {
 	statsMu.Lock()
 	defer statsMu.Unlock()
@@ -435,10 +494,9 @@ func BuildScoreContext() ScoreContext {
 	now := time.Now()
 	_, byProxy := collectWeightedStatsFromCache(statsCache, now)
 	return ScoreContext{
-		byProxy:       byProxy,
-		lastSuccessAt: collectLastSuccessAt(statsCache),
-		priorDelayMs:  computePriorEffectiveDelayMsFromProxies(byProxy),
-		nowSec:        now.Unix(),
+		byProxy:      byProxy,
+		priorDelayMs: computePriorEffectiveDelayMsFromProxies(byProxy),
+		nowSec:       now.Unix(),
 	}
 }
 
@@ -484,6 +542,10 @@ func (ctx ScoreContext) DisplayedEffectiveDelayMsForGroup(proxyName, groupName s
 }
 
 func ensureStatsLoaded() {
+	ensureStatsLoadedAt(time.Now())
+}
+
+func ensureStatsLoadedAt(now time.Time) {
 	if statsLoaded {
 		return
 	}
@@ -492,14 +554,16 @@ func ensureStatsLoaded() {
 	statsHasBaseline = false
 	statsResets = make(map[string]resetGeneration)
 	statsClearAll = resetGeneration{}
+	statsDirty = false
+	lastPrunedDay = ""
 
 	raw, err := os.ReadFile(statsFilePath())
 	if err == nil && len(raw) > 0 {
 		var file statsFileV2
 		if json.Unmarshal(raw, &file) == nil && file.V == 2 && file.Data != nil {
-			statsCache = file.Data
+			statsCache = pruneStatsData(file.Data, now)
 			if file.Sync != nil {
-				statsLastOthers = pruneStatsData(file.Sync.LastOthers, time.Now())
+				statsLastOthers = pruneStatsData(file.Sync.LastOthers, now)
 				if sanitized, sanitizeErr := sanitizeResetWatermarks(
 					file.Sync.ResetWatermarks,
 				); sanitizeErr == nil {
@@ -519,14 +583,16 @@ func ensureStatsLoaded() {
 		} else {
 			var legacy map[string]legacyEntry
 			if json.Unmarshal(raw, &legacy) == nil {
-				today := todayKey(time.Now())
+				today := todayKey(now)
 				for name, entry := range legacy {
-					if entry.Success == 0 && entry.Failure == 0 {
+					s := clampSafeCount(entry.Success)
+					f := clampSafeCount(entry.Failure)
+					if s == 0 && f == 0 {
 						continue
 					}
 					statsCache[name] = proxyConnectivityEntry{
 						Days: map[string]dayCounts{
-							today: {Success: entry.Success, Failure: entry.Failure},
+							today: {Success: s, Failure: f},
 						},
 					}
 				}
@@ -537,9 +603,10 @@ func ensureStatsLoaded() {
 	if statsCache == nil {
 		statsCache = make(map[string]proxyConnectivityEntry)
 	}
-	if pruneExpiredEntries(time.Now()) {
-		persistConnectivityStats()
+	if pruneExpiredEntries(now) {
+		_ = persistConnectivityStats()
 	}
+	lastPrunedDay = todayKey(now)
 	statsLoaded = true
 }
 
@@ -593,15 +660,34 @@ func persistConnectivityStats() error {
 	if statsCache == nil {
 		return nil
 	}
-	return persistConnectivityStatsData(statsCache, statsLastOthers, statsResets, statsClearAll, statsHasBaseline)
+	err := persistConnectivityStatsData(statsCache, statsLastOthers, statsResets, statsClearAll, statsHasBaseline)
+	if err == nil {
+		statsDirty = false
+	}
+	return err
+}
+
+func flushDirtyConnectivityStats() {
+	statsMu.Lock()
+	defer statsMu.Unlock()
+	if !statsDirty || statsCache == nil {
+		return
+	}
+	_ = persistConnectivityStats()
+}
+
+// Flush drains queued asynchronous connectivity samples and persists dirty state to disk.
+func Flush() {
+	statsRecordWriter.flush()
 }
 
 // ExportRaw returns the authoritative version-2 per-day counters for WebDAV sync.
 func ExportRaw() string {
+	statsRecordWriter.flush()
 	statsMu.Lock()
 	defer statsMu.Unlock()
 	ensureStatsLoaded()
-	if pruneExpiredEntries(time.Now()) {
+	if pruneExpiredEntries(time.Now()) || statsDirty {
 		_ = persistConnectivityStats()
 	}
 	payload := statsFileV2{V: 2, Data: statsCache}
@@ -619,6 +705,10 @@ func ReplaceRaw(raw string) bool {
 		return false
 	}
 	for _, entry := range payload.Data {
+		if entry.ConsecutiveFailures < 0 || entry.ThroughputKbps < 0 || entry.ThroughputSamples < 0 ||
+			entry.LastSuccessAt < 0 || entry.LastFailureAt < 0 || entry.ThroughputUpdatedAt < 0 {
+			return false
+		}
 		for _, counts := range entry.Days {
 			if counts.Success < 0 || counts.Failure < 0 || counts.DelaySum < 0 ||
 				counts.JitterSuccess < 0 || counts.JitterDelaySum < 0 || counts.JitterDelaySqSum < 0 {
@@ -627,14 +717,18 @@ func ReplaceRaw(raw string) bool {
 		}
 	}
 
+	statsRecordWriter.flush()
 	statsMu.Lock()
 	defer statsMu.Unlock()
 	ensureStatsLoaded()
-	candidate := pruneStatsData(payload.Data, time.Now())
+	now := time.Now()
+	candidate := pruneStatsData(payload.Data, now)
 	if persistConnectivityStatsData(candidate, statsLastOthers, statsResets, statsClearAll, statsHasBaseline) != nil {
 		return false
 	}
 	statsCache = candidate
+	statsDirty = false
+	lastPrunedDay = todayKey(now)
 	statsLoaded = true
 	return true
 }
@@ -644,6 +738,7 @@ func maxAllowedDayKey(now time.Time) string {
 }
 
 func sanitizeThroughput(tp, tpn, tpt, nowUnix int64) (int64, int64, int64) {
+	tpt = clampTimestamp(tpt, nowUnix)
 	if tp <= 0 || tpn <= 0 || tpt <= 0 || (nowUnix-tpt) >= throughputRetentionSecs {
 		return 0, 0, 0
 	}
@@ -677,31 +772,29 @@ func pruneStatsData(
 	now time.Time,
 ) map[string]proxyConnectivityEntry {
 	pruned := make(map[string]proxyConnectivityEntry)
-	cutoff := cutoffDayKey(now)
-	maxDay := maxAllowedDayKey(now)
+	validDays := buildValidDaySet(now)
 	nowUnix := now.Unix()
 	for name, entry := range data {
 		days := make(map[string]dayCounts)
 		for day, counts := range entry.Days {
-			if day >= cutoff && day <= maxDay &&
-				(counts.Success > 0 || counts.Failure > 0 || counts.DelaySum > 0 ||
-					counts.JitterSuccess > 0 || counts.JitterDelaySum > 0 || counts.JitterDelaySqSum > 0) {
-				days[day] = dayCounts{
-					Success:          clampSafeCount(counts.Success),
-					Failure:          clampSafeCount(counts.Failure),
-					DelaySum:         clampSafeCount(counts.DelaySum),
-					JitterSuccess:    clampSafeCount(counts.JitterSuccess),
-					JitterDelaySum:   clampSafeCount(counts.JitterDelaySum),
-					JitterDelaySqSum: clampSafeCount(counts.JitterDelaySqSum),
-				}
+			if _, ok := validDays[day]; !ok {
+				continue
+			}
+			sanitized, nonZero := sanitizeDayCounts(counts)
+			if nonZero {
+				days[day] = sanitized
 			}
 		}
-		if len(days) > 0 {
-			ls := lastSuccessAtOf(entry)
-			lf := lastFailureAtOf(entry)
-			tp, tpn, tpt := sanitizeThroughput(entry.ThroughputKbps, entry.ThroughputSamples, entry.ThroughputUpdatedAt, nowUnix)
+		tp, tpn, tpt := sanitizeThroughput(entry.ThroughputKbps, entry.ThroughputSamples, entry.ThroughputUpdatedAt, nowUnix)
+		if len(days) > 0 || tp > 0 {
+			ls := lastSuccessAtOfWithNow(entry, nowUnix)
+			lf := lastFailureAtOfWithNow(entry, nowUnix)
+			var cleanDays map[string]dayCounts
+			if len(days) > 0 {
+				cleanDays = days
+			}
 			pruned[name] = proxyConnectivityEntry{
-				Days:                days,
+				Days:                cleanDays,
 				LastSuccessAt:       ls,
 				LastFailureAt:       lf,
 				ConsecutiveFailures: consecutiveFailuresOf(entry, ls, lf),
@@ -718,11 +811,20 @@ func subtractStats(
 	current map[string]proxyConnectivityEntry,
 	imported map[string]proxyConnectivityEntry,
 ) map[string]proxyConnectivityEntry {
+	return subtractStatsAt(current, imported, time.Now())
+}
+
+func subtractStatsAt(
+	current map[string]proxyConnectivityEntry,
+	imported map[string]proxyConnectivityEntry,
+	now time.Time,
+) map[string]proxyConnectivityEntry {
 	result := make(map[string]proxyConnectivityEntry)
-	nowUnix := time.Now().Unix()
+	nowUnix := now.Unix()
 	for name, entry := range current {
 		days := make(map[string]dayCounts)
-		previousDays := imported[name].Days
+		previousEntry, hasPrevious := imported[name]
+		previousDays := previousEntry.Days
 		for day, counts := range entry.Days {
 			previous := previousDays[day]
 			own := dayCounts{
@@ -738,15 +840,32 @@ func subtractStats(
 				days[day] = own
 			}
 		}
-		if len(days) > 0 {
-			ls := lastSuccessAtOf(entry)
-			lf := lastFailureAtOf(entry)
-			tp, tpn, tpt := sanitizeThroughput(entry.ThroughputKbps, entry.ThroughputSamples, entry.ThroughputUpdatedAt, nowUnix)
+		ls := lastSuccessAtOfWithNow(entry, nowUnix)
+		lf := lastFailureAtOfWithNow(entry, nowUnix)
+		cf := consecutiveFailuresOf(entry, ls, lf)
+		tp, tpn, tpt := sanitizeThroughput(entry.ThroughputKbps, entry.ThroughputSamples, entry.ThroughputUpdatedAt, nowUnix)
+		if hasPrevious {
+			if ls <= lastSuccessAtOfWithNow(previousEntry, nowUnix) {
+				ls = 0
+			}
+			if lf <= lastFailureAtOfWithNow(previousEntry, nowUnix) {
+				lf = 0
+				cf = 0
+			}
+			if tpt <= clampTimestamp(previousEntry.ThroughputUpdatedAt, nowUnix) {
+				tp, tpn, tpt = 0, 0, 0
+			}
+		}
+		if len(days) > 0 || tp > 0 {
+			var ownDays map[string]dayCounts
+			if len(days) > 0 {
+				ownDays = days
+			}
 			result[name] = proxyConnectivityEntry{
-				Days:                days,
+				Days:                ownDays,
 				LastSuccessAt:       ls,
 				LastFailureAt:       lf,
-				ConsecutiveFailures: consecutiveFailuresOf(entry, ls, lf),
+				ConsecutiveFailures: cf,
 				ThroughputKbps:      tp,
 				ThroughputSamples:   tpn,
 				ThroughputUpdatedAt: tpt,
@@ -766,11 +885,18 @@ func clampSafeCount(value int64) int64 {
 	return value
 }
 
-func lastSuccessAtOf(entry proxyConnectivityEntry) int64 {
-	if entry.LastSuccessAt < 0 {
+func clampTimestamp(ts, nowUnix int64) int64 {
+	if ts <= 0 {
 		return 0
 	}
-	return entry.LastSuccessAt
+	if nowUnix > 0 && ts > nowUnix+maxFutureTimestampSkew {
+		return nowUnix
+	}
+	return ts
+}
+
+func lastSuccessAtOfWithNow(entry proxyConnectivityEntry, nowUnix int64) int64 {
+	return clampTimestamp(entry.LastSuccessAt, nowUnix)
 }
 
 func lastFailureAtOf(entry proxyConnectivityEntry) int64 {
@@ -778,6 +904,10 @@ func lastFailureAtOf(entry proxyConnectivityEntry) int64 {
 		return 0
 	}
 	return entry.LastFailureAt
+}
+
+func lastFailureAtOfWithNow(entry proxyConnectivityEntry, nowUnix int64) int64 {
+	return clampTimestamp(entry.LastFailureAt, nowUnix)
 }
 
 func clampConsecutiveFailures(cf int64) int64 {
@@ -828,7 +958,12 @@ func safeAddCount(left, right int64) int64 {
 }
 
 func sumStats(parts ...map[string]proxyConnectivityEntry) map[string]proxyConnectivityEntry {
+	return sumStatsAt(time.Now(), parts...)
+}
+
+func sumStatsAt(now time.Time, parts ...map[string]proxyConnectivityEntry) map[string]proxyConnectivityEntry {
 	merged := make(map[string]proxyConnectivityEntry)
+	nowUnix := now.Unix()
 	for _, data := range parts {
 		for name, entry := range data {
 			target := merged[name]
@@ -855,7 +990,6 @@ func sumStats(parts ...map[string]proxyConnectivityEntry) map[string]proxyConnec
 			} else if entryLf == target.LastFailureAt && entryCf > target.ConsecutiveFailures {
 				target.ConsecutiveFailures = entryCf
 			}
-			nowUnix := time.Now().Unix()
 			eTp, eTpn, eTpt := sanitizeThroughput(entry.ThroughputKbps, entry.ThroughputSamples, entry.ThroughputUpdatedAt, nowUnix)
 			target.ThroughputKbps, target.ThroughputSamples, target.ThroughputUpdatedAt = pickNewerThroughput(
 				target.ThroughputKbps, target.ThroughputSamples, target.ThroughputUpdatedAt,
@@ -870,7 +1004,7 @@ func sumStats(parts ...map[string]proxyConnectivityEntry) map[string]proxyConnec
 			merged[name] = entry
 		}
 	}
-	return pruneStatsData(merged, time.Now())
+	return pruneStatsData(merged, now)
 }
 
 func decodeStatsData(raw string) (map[string]proxyConnectivityEntry, error) {
@@ -882,6 +1016,10 @@ func decodeStatsData(raw string) (map[string]proxyConnectivityEntry, error) {
 		return nil, errors.New("unsupported connectivity statistics version")
 	}
 	for _, entry := range payload.Data {
+		if entry.ConsecutiveFailures < 0 || entry.ThroughputKbps < 0 || entry.ThroughputSamples < 0 ||
+			entry.LastSuccessAt < 0 || entry.LastFailureAt < 0 || entry.ThroughputUpdatedAt < 0 {
+			return nil, errors.New("negative connectivity statistics")
+		}
 		for _, counts := range entry.Days {
 			if counts.Success < 0 || counts.Failure < 0 || counts.DelaySum < 0 ||
 				counts.JitterSuccess < 0 || counts.JitterDelaySum < 0 || counts.JitterDelaySqSum < 0 {
@@ -916,14 +1054,18 @@ func MergeRaw(previousOthersRaw, remoteOthersRaw, resetWatermarksRaw string) str
 		return encodeMergeResult(statsSyncMergeResult{OK: false, Error: err.Error()})
 	}
 
+	statsRecordWriter.flush()
 	statsMu.Lock()
 	defer statsMu.Unlock()
-	ensureStatsLoaded()
+	now := time.Now()
+	ensureStatsLoadedAt(now)
 
-	current := pruneStatsData(statsCache, time.Now())
-	baseline := pruneStatsData(fallbackOthers, time.Now())
+	current := pruneStatsData(statsCache, now)
+	var baseline map[string]proxyConnectivityEntry
 	if statsHasBaseline {
-		baseline = pruneStatsData(statsLastOthers, time.Now())
+		baseline = pruneStatsData(statsLastOthers, now)
+	} else {
+		baseline = pruneStatsData(fallbackOthers, now)
 	}
 	activeResets, err := mergeResetWatermarks(statsResets, incomingResets)
 	if err != nil {
@@ -933,7 +1075,7 @@ func MergeRaw(previousOthersRaw, remoteOthersRaw, resetWatermarksRaw string) str
 	if err != nil {
 		return encodeMergeResult(statsSyncMergeResult{OK: false, Error: err.Error()})
 	}
-	imported := remoteOthers
+	imported := pruneStatsData(remoteOthers, now)
 	if compareResetGeneration(statsClearAll, incomingClearAll) > 0 {
 		// The caller filtered snapshots with a stale clear-all generation.
 		imported = map[string]proxyConnectivityEntry{}
@@ -954,8 +1096,8 @@ func MergeRaw(previousOthersRaw, remoteOthersRaw, resetWatermarksRaw string) str
 		baseline = map[string]proxyConnectivityEntry{}
 	}
 	removeAdvancedResetData(current, baseline, statsResets, activeResets)
-	own := pruneStatsData(subtractStats(current, baseline), time.Now())
-	merged := sumStats(own, imported)
+	own := pruneStatsData(subtractStatsAt(current, baseline, now), now)
+	merged := sumStatsAt(now, own, imported)
 	persistedBaseline := imported
 	if compareResetGeneration(statsClearAll, incomingClearAll) > 0 {
 		persistedBaseline = baseline
@@ -969,6 +1111,8 @@ func MergeRaw(previousOthersRaw, remoteOthersRaw, resetWatermarksRaw string) str
 	statsResets = activeResets
 	statsClearAll = activeClearAll
 	statsHasBaseline = true
+	statsDirty = false
+	lastPrunedDay = todayKey(now)
 	statsLoaded = true
 	return encodeMergeResult(statsSyncMergeResult{
 		OK:       true,
@@ -980,6 +1124,7 @@ func MergeRaw(previousOthersRaw, remoteOthersRaw, resetWatermarksRaw string) str
 }
 
 func ClearAll() {
+	statsRecordWriter.flush()
 	statsMu.Lock()
 	defer statsMu.Unlock()
 	statsCache = make(map[string]proxyConnectivityEntry)
@@ -987,6 +1132,8 @@ func ClearAll() {
 	statsHasBaseline = false
 	statsResets = make(map[string]resetGeneration)
 	statsClearAll = resetGeneration{}
+	statsDirty = false
+	lastPrunedDay = ""
 	statsLoaded = true
 	_ = os.Remove(statsFilePath())
 }
@@ -998,6 +1145,7 @@ func ClearAllWithResets(resetWatermarksRaw string) bool {
 	if err != nil {
 		return false
 	}
+	statsRecordWriter.flush()
 	statsMu.Lock()
 	defer statsMu.Unlock()
 	ensureStatsLoaded()
@@ -1018,6 +1166,8 @@ func ClearAllWithResets(resetWatermarksRaw string) bool {
 	statsHasBaseline = true
 	statsResets = activeResets
 	statsClearAll = activeClearAll
+	statsDirty = false
+	lastPrunedDay = ""
 	statsLoaded = true
 	return true
 }
@@ -1027,10 +1177,14 @@ func ClearProxy(proxyName string) {
 	if proxyName == "" {
 		return
 	}
+	statsRecordWriter.flush()
 	statsMu.Lock()
 	defer statsMu.Unlock()
 	ensureStatsLoaded()
 	if _, ok := statsCache[proxyName]; !ok {
+		if statsDirty {
+			_ = persistConnectivityStats()
+		}
 		return
 	}
 	delete(statsCache, proxyName)
@@ -1051,11 +1205,13 @@ func ClearProxyWithResets(proxyName, resetWatermarksRaw string) bool {
 	if err != nil {
 		return false
 	}
+	statsRecordWriter.flush()
 	statsMu.Lock()
 	defer statsMu.Unlock()
-	ensureStatsLoaded()
-	current := pruneStatsData(statsCache, time.Now())
-	baseline := pruneStatsData(statsLastOthers, time.Now())
+	now := time.Now()
+	ensureStatsLoadedAt(now)
+	current := pruneStatsData(statsCache, now)
+	baseline := pruneStatsData(statsLastOthers, now)
 	activeClearAll, err := mergeClearAll(statsClearAll, incomingClearAll)
 	if err != nil {
 		return false
@@ -1070,6 +1226,7 @@ func ClearProxyWithResets(proxyName, resetWatermarksRaw string) bool {
 	if err != nil {
 		return false
 	}
+	removeAdvancedResetData(current, baseline, statsResets, activeResets)
 	keepSync := statsHasBaseline || len(activeResets) > 0 || activeClearAll.Counter > 0
 	if err := persistConnectivityStatsData(current, baseline, activeResets, activeClearAll, keepSync); err != nil {
 		return false
@@ -1081,6 +1238,8 @@ func ClearProxyWithResets(proxyName, resetWatermarksRaw string) bool {
 	if keepSync {
 		statsHasBaseline = true
 	}
+	statsDirty = false
+	lastPrunedDay = todayKey(now)
 	statsLoaded = true
 	return true
 }
@@ -1121,7 +1280,7 @@ func QueryScoreRows(names []string) []ScoreRow {
 				WeightedSuccess:     stats.Success,
 				WeightedFailure:     stats.Failure,
 				EffectiveAvgDelayMs: avg,
-				LastSuccessAt:       ctx.lastSuccessAt[name],
+				LastSuccessAt:       stats.LastSuccessAt,
 				HasStats:            hasStats,
 			},
 		}

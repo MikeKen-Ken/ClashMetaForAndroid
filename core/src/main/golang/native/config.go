@@ -76,7 +76,7 @@ func clearOverride(slot C.int) {
 //export queryRuntimeYamlByProfile
 func queryRuntimeYamlByProfile(profilePath C.c_string) *C.char {
 	path := C.GoString(profilePath)
-	rawCfg, err := config.UnmarshalAndPatch(path)
+	rawCfg, _, err := config.UnmarshalAndPatch(path)
 	if err != nil {
 		return C.CString("")
 	}

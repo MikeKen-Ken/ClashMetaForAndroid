@@ -184,7 +184,7 @@ class ConnectivityStatsActivity : BaseActivity<ConnectivityStatsDesign>() {
             return
         }
         try {
-            ConnectivitySyncSettingsMirror.push(this)
+            ConnectivitySyncSettingsMirror.pushNow(this)
             val result = json.decodeFromString(
                 MergeOutcome.serializer(),
                 withClash { syncConnectivityStatistics() },

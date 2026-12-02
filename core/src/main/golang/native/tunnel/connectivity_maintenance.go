@@ -38,6 +38,7 @@ func StartConnectivityMaintenance() {
 	if connectivityMaintenance.cancel != nil {
 		return
 	}
+	resetAutoDelaySchedule()
 	ctx, cancel := context.WithCancel(context.Background())
 	connectivityMaintenance.cancel = cancel
 	connectivityMaintenance.done = make(chan struct{})
@@ -51,7 +52,7 @@ func StartConnectivityMaintenance() {
 			case <-ctx.Done():
 				return
 			case now := <-ticker.C:
-				if connectivityProbesSuspended.Load() || coreTunnel.Status() != coreTunnel.Running {
+				if connectivityProbesSuspended.Load() || NonProxyMode() || coreTunnel.Status() != coreTunnel.Running {
 					explorationSkipped.Add(1)
 					continue
 				}

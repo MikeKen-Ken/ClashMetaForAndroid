@@ -30,7 +30,7 @@ func (t *remoteTun) markSocket(fd int) {
 	_ = t.limit.Acquire(context.Background(), 1)
 	defer t.limit.Release(1)
 
-	if t.closed {
+	if t.closed || t.callback == nil {
 		return
 	}
 
@@ -41,7 +41,7 @@ func (t *remoteTun) querySocketUid(protocol int, source, target string) int {
 	_ = t.limit.Acquire(context.Background(), 1)
 	defer t.limit.Release(1)
 
-	if t.closed {
+	if t.closed || t.callback == nil {
 		return -1
 	}
 
@@ -49,18 +49,23 @@ func (t *remoteTun) querySocketUid(protocol int, source, target string) int {
 }
 
 func (t *remoteTun) close() {
-	_ = t.limit.Acquire(context.TODO(), 4)
-	defer t.limit.Release(4)
-
-	t.closed = true
-
-	if t.closer != nil {
-		_ = t.closer.Close()
-	}
-
 	app.ApplyTunContext(nil, nil)
 
-	C.release_object(t.callback)
+	_ = t.limit.Acquire(context.TODO(), 4)
+	t.closed = true
+	cb := t.callback
+	t.callback = nil
+	closer := t.closer
+	t.closer = nil
+	t.limit.Release(4)
+
+	if closer != nil {
+		_ = closer.Close()
+	}
+
+	if cb != nil {
+		C.release_object(cb)
+	}
 }
 
 //export startTun

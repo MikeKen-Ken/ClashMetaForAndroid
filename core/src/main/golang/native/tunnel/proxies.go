@@ -69,8 +69,19 @@ func QueryProxyGroupNames(excludeNotSelectable bool) []string {
 		return []string{}
 	}
 
-	global := tunnel.Proxies()["GLOBAL"].Adapter().(outboundgroup.ProxyGroup)
-	proxies := global.Providers()[0].Proxies()
+	gProxy := tunnel.Proxies()["GLOBAL"]
+	if gProxy == nil {
+		return []string{}
+	}
+	global, ok := gProxy.Adapter().(outboundgroup.ProxyGroup)
+	if !ok {
+		return []string{}
+	}
+	providers := global.Providers()
+	if len(providers) == 0 {
+		return []string{}
+	}
+	proxies := providers[0].Proxies()
 	result := make([]string, 0, len(proxies)+1)
 
 	if mode == tunnel.Global {
@@ -109,7 +120,7 @@ func QueryProxyGroup(name string, sortMode SortMode, uiSubtitlePattern *regexp2.
 	proxies := convertProxies(g.Proxies(), testURL, uiSubtitlePattern, scoreCtx, name)
 	// 	proxies := collectProviders(g.Providers(), uiSubtitlePattern)
 
-	sortProxyViews(proxies, sortMode, g.Type(), name)
+	sortProxyViewsWithContext(proxies, sortMode, g.Type(), name, scoreCtx)
 
 	nowIsManual := false
 	if manualable, ok := g.(outboundgroup.NowIsManualAble); ok {
@@ -141,6 +152,10 @@ func QueryProxyGroup(name string, sortMode SortMode, uiSubtitlePattern *regexp2.
 // url-test / fallback 这类自动选组才按速度（延迟 / 评分）重排：它们的成员
 // 顺序本身就是测速结果。延迟数字仍然照常显示。
 func sortProxyViews(proxies []*Proxy, sortMode SortMode, adapterType C.AdapterType, groupName string) {
+	sortProxyViewsWithContext(proxies, sortMode, adapterType, groupName, connectivity.BuildScoreContext())
+}
+
+func sortProxyViewsWithContext(proxies []*Proxy, sortMode SortMode, adapterType C.AdapterType, groupName string, scoreCtx connectivity.ScoreContext) {
 	if adapterType == C.Selector {
 		return
 	}
@@ -169,13 +184,13 @@ func sortProxyViews(proxies []*Proxy, sortMode SortMode, adapterType C.AdapterTy
 		sort.Sort(wrapper)
 	case Score:
 		if speedSortable {
-			sortProxiesByConnectivityForGroup(proxies, groupName)
+			sortProxiesByConnectivityWithContext(proxies, groupName, scoreCtx)
 		}
 	case Default:
 		// Same score order url-test / fallback walks. `now` is still the first
 		// healthy member, so a dead top-score node can sit above the node in use.
 		if speedSortable {
-			sortProxiesByConnectivityForGroup(proxies, groupName)
+			sortProxiesByConnectivityWithContext(proxies, groupName, scoreCtx)
 		}
 	default:
 	}

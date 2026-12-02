@@ -13,6 +13,13 @@ internal object ConnectivityStatsMerge {
     private const val MAX_THROUGHPUT_KBPS = 500_000L
     private const val MAX_THROUGHPUT_SAMPLES = 200L
     private const val THROUGHPUT_RETENTION_MS = 30L * 24L * 60L * 60L * 1000L
+    private const val MAX_FUTURE_TIMESTAMP_SKEW_SECS = 300L
+
+    private fun clampTimestamp(ts: Long, nowUnix: Long): Long {
+        if (ts <= 0L) return 0L
+        if (nowUnix > 0L && ts > nowUnix + MAX_FUTURE_TIMESTAMP_SKEW_SECS) return nowUnix
+        return ts
+    }
 
     fun prune(data: StatsData, now: Date = Date()): StatsData {
         val dayFormat = SimpleDateFormat("yyyy-MM-dd", Locale.US).apply {
@@ -49,13 +56,13 @@ internal object ConnectivityStatsMerge {
                     null
                 }
             }.toMap()
-            if (days.isEmpty()) {
+            val ls = clampTimestamp(entry.ls, nowUnix)
+            val lf = clampTimestamp(entry.lf, nowUnix)
+            val cf = if (ls > lf) 0L else entry.cf.coerceIn(0, MAX_CONSECUTIVE_FAILURES)
+            val (tp, tpn, tpt) = sanitizeThroughput(entry, nowUnix, retentionSecs)
+            if (days.isEmpty() && tp <= 0L) {
                 null
             } else {
-                val ls = entry.ls.coerceAtLeast(0)
-                val lf = entry.lf.coerceAtLeast(0)
-                val cf = if (ls > lf) 0L else entry.cf.coerceIn(0, MAX_CONSECUTIVE_FAILURES)
-                val (tp, tpn, tpt) = sanitizeThroughput(entry, nowUnix, retentionSecs)
                 name to ProxyEntry(days, ls = ls, lf = lf, cf = cf, tp = tp, tpn = tpn, tpt = tpt)
             }
         }.toMap()
@@ -65,7 +72,8 @@ internal object ConnectivityStatsMerge {
         val nowUnix = System.currentTimeMillis() / 1000L
         val retentionSecs = THROUGHPUT_RETENTION_MS / 1000L
         return current.mapNotNull { (name, entry) ->
-            val previousDays = imported[name]?.days.orEmpty()
+            val previousEntry = imported[name]
+            val previousDays = previousEntry?.days.orEmpty()
             val days = entry.days.mapNotNull { (day, counts) ->
                 val previous = previousDays[day] ?: DayCounts()
                 val own = DayCounts(
@@ -84,13 +92,25 @@ internal object ConnectivityStatsMerge {
                     day to own
                 }
             }.toMap()
-            if (days.isEmpty()) {
+            var ls = clampTimestamp(entry.ls, nowUnix)
+            var lf = clampTimestamp(entry.lf, nowUnix)
+            var cf = if (ls > lf) 0L else entry.cf.coerceIn(0, MAX_CONSECUTIVE_FAILURES)
+            var (tp, tpn, tpt) = sanitizeThroughput(entry, nowUnix, retentionSecs)
+            if (previousEntry != null) {
+                if (ls <= clampTimestamp(previousEntry.ls, nowUnix)) ls = 0L
+                if (lf <= clampTimestamp(previousEntry.lf, nowUnix)) {
+                    lf = 0L
+                    cf = 0L
+                }
+                if (tpt <= clampTimestamp(previousEntry.tpt, nowUnix)) {
+                    tp = 0L
+                    tpn = 0L
+                    tpt = 0L
+                }
+            }
+            if (days.isEmpty() && tp <= 0L) {
                 null
             } else {
-                val ls = entry.ls.coerceAtLeast(0)
-                val lf = entry.lf.coerceAtLeast(0)
-                val cf = if (ls > lf) 0L else entry.cf.coerceIn(0, MAX_CONSECUTIVE_FAILURES)
-                val (tp, tpn, tpt) = sanitizeThroughput(entry, nowUnix, retentionSecs)
                 name to ProxyEntry(days, ls = ls, lf = lf, cf = cf, tp = tp, tpn = tpn, tpt = tpt)
             }
         }.toMap()
@@ -118,8 +138,8 @@ internal object ConnectivityStatsMerge {
                         jd2 = safeAdd(current.jd2, counts.jd2),
                     )
                 }
-                lastSuccess[name] = maxOf(lastSuccess[name] ?: 0L, entry.ls.coerceAtLeast(0))
-                val entryLf = entry.lf.coerceAtLeast(0)
+                lastSuccess[name] = maxOf(lastSuccess[name] ?: 0L, clampTimestamp(entry.ls, nowUnix))
+                val entryLf = clampTimestamp(entry.lf, nowUnix)
                 val entryCf = entry.cf.coerceIn(0, MAX_CONSECUTIVE_FAILURES)
                 val prevLf = lastFailure[name] ?: 0L
                 if (entryLf > prevLf) {
@@ -151,7 +171,7 @@ internal object ConnectivityStatsMerge {
     ): Triple<Long, Long, Long> {
         val tp = entry.tp.coerceIn(0, MAX_THROUGHPUT_KBPS)
         val tpn = entry.tpn.coerceIn(0, MAX_THROUGHPUT_SAMPLES)
-        val tpt = entry.tpt.coerceAtLeast(0)
+        val tpt = clampTimestamp(entry.tpt, nowUnix)
         if (tp <= 0L || tpn <= 0L || tpt <= 0L || nowUnix - tpt >= retentionSecs) {
             return Triple(0L, 0L, 0L)
         }
@@ -170,8 +190,9 @@ internal object ConnectivityStatsMerge {
     }
 
     private fun safeAdd(left: Long, right: Long): Long {
-        if (left < 0 || right < 0) return 0
-        return if (left > MAX_SAFE_COUNT - right) MAX_SAFE_COUNT else left + right
+        val l = left.coerceAtLeast(0L)
+        val r = right.coerceAtLeast(0L)
+        return if (l > MAX_SAFE_COUNT - r) MAX_SAFE_COUNT else l + r
     }
 
     private fun parseDay(value: String, dayFormat: SimpleDateFormat): Boolean {

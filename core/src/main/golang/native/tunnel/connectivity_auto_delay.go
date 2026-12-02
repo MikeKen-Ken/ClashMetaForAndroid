@@ -30,6 +30,10 @@ func SetAutoDelayDetection(enabled bool, minutes int) {
 	autoDelayEnabled.Store(enabled)
 }
 
+func resetAutoDelaySchedule() {
+	autoDelayNextDue = time.Time{}
+}
+
 func maybeProbeAutoDelay(ctx context.Context, now time.Time) {
 	if !autoDelayEnabled.Load() {
 		autoDelayNextDue = time.Time{}
@@ -42,14 +46,18 @@ func maybeProbeAutoDelay(ctx context.Context, now time.Time) {
 	if minutes <= 0 {
 		minutes = 5
 	}
+	maxDue := now.Add(time.Duration(minutes) * time.Minute)
 	if autoDelayNextDue.IsZero() {
-		autoDelayNextDue = now.Add(time.Duration(minutes) * time.Minute)
+		autoDelayNextDue = maxDue
 		return
+	}
+	if autoDelayNextDue.After(maxDue) {
+		autoDelayNextDue = maxDue
 	}
 	if now.Before(autoDelayNextDue) {
 		return
 	}
-	autoDelayNextDue = now.Add(time.Duration(minutes) * time.Minute)
+	autoDelayNextDue = maxDue
 	probeAutoDelayLeaf(ctx)
 }
 
@@ -80,7 +88,7 @@ func probeAutoDelayLeaf(ctx context.Context) {
 }
 
 func autoDelayLeaf() (string, C.Proxy, string, string, int, bool) {
-	if coreTunnel.Mode() == coreTunnel.Direct {
+	if NonProxyMode() || coreTunnel.Mode() == coreTunnel.Direct {
 		return "", nil, "", "", 0, false
 	}
 	name, group := autoDelayStartGroup()
@@ -124,8 +132,12 @@ func autoDelayStartGroup() (string, outboundgroup.ProxyGroup) {
 		names = append(names, name)
 	}
 	sort.Strings(names)
-	var fallbackName string
-	var fallback outboundgroup.ProxyGroup
+	type candidate struct {
+		name  string
+		lower string
+		group outboundgroup.ProxyGroup
+	}
+	candidates := make([]candidate, 0, len(names))
 	for _, name := range names {
 		proxy := proxies[name]
 		if proxy == nil || name == "GLOBAL" || shouldSkipDelayCheckGroup(name) {
@@ -135,18 +147,29 @@ func autoDelayStartGroup() (string, outboundgroup.ProxyGroup) {
 		if !ok {
 			continue
 		}
-		lower := strings.ToLower(name)
-		for _, keyword := range keywords {
-			if strings.Contains(lower, strings.ToLower(keyword)) {
-				return name, group
+		candidates = append(candidates, candidate{
+			name:  name,
+			lower: strings.ToLower(name),
+			group: group,
+		})
+	}
+	if len(candidates) == 0 {
+		return "", nil
+	}
+	for _, keyword := range keywords {
+		kw := strings.ToLower(keyword)
+		for _, c := range candidates {
+			if c.lower == kw {
+				return c.name, c.group
 			}
 		}
-		if fallback == nil {
-			fallbackName = name
-			fallback = group
+		for _, c := range candidates {
+			if strings.Contains(c.lower, kw) {
+				return c.name, c.group
+			}
 		}
 	}
-	return fallbackName, fallback
+	return candidates[0].name, candidates[0].group
 }
 
 func proxyGroupByName(proxies map[string]C.Proxy, name string) (string, outboundgroup.ProxyGroup) {

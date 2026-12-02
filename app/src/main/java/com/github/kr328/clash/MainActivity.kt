@@ -36,6 +36,7 @@ class MainActivity : BaseActivity<MainDesign>() {
     private var awaitingProxyStopFeedback: Boolean = false
 
     override suspend fun main() {
+        val createdAt = android.os.SystemClock.elapsedRealtime()
         val design = MainDesign(this)
 
         setContentDesign(design)
@@ -84,17 +85,19 @@ class MainActivity : BaseActivity<MainDesign>() {
                         Event.ActivityStart -> {
                             design.fetch()
                             design.setHasAppUpdate(AppUpdateFlow.hasCachedUpdate(uiStore))
-                            launch {
-                                AppUpdateFlow.runSilentIfDue(
-                                    activity = this@MainActivity,
-                                    uiStore = uiStore,
-                                    onUpdateBadgeChanged = { hasUpdate ->
-                                        launch { design.setHasAppUpdate(hasUpdate) }
-                                    },
-                                    showToast = { text, duration ->
-                                        design.showToast(text, duration)
-                                    },
-                                )
+                            if (android.os.SystemClock.elapsedRealtime() - createdAt >= AppUpdatePolicy.AUTO_CHECK_STARTUP_DELAY_MS) {
+                                launch {
+                                    AppUpdateFlow.runSilentIfDue(
+                                        activity = this@MainActivity,
+                                        uiStore = uiStore,
+                                        onUpdateBadgeChanged = { hasUpdate ->
+                                            launch { design.setHasAppUpdate(hasUpdate) }
+                                        },
+                                        showToast = { text, duration ->
+                                            design.showToast(text, duration)
+                                        },
+                                    )
+                                }
                             }
                         }
                         Event.ServiceRecreated,
@@ -172,7 +175,7 @@ class MainActivity : BaseActivity<MainDesign>() {
         setClashRunning(clashRunning)
 
         val (providers, activeConnCount) = withClash {
-            queryProviders() to (if (clashRunning) queryConnections().connections.size else 0)
+            queryProviders() to (if (clashRunning) queryActiveConnectionCount() else 0)
         }
 
         // 全局/直连在 core 侧通过规则覆盖实现，tunnel 查询到的 mode 恒为 rule；与代理页一致使用 UiStore
@@ -187,7 +190,7 @@ class MainActivity : BaseActivity<MainDesign>() {
 
     private suspend fun MainDesign.fetchTraffic() {
         val (traffic, activeConnCount) = withClash {
-            queryTrafficTotal() to queryConnections().connections.size
+            queryTrafficTotal() to queryActiveConnectionCount()
         }
         setForwarded(traffic)
         setActiveConnectionsCount(activeConnCount)

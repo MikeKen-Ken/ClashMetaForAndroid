@@ -74,8 +74,15 @@ internal object AppUpdateChecker {
             "Checking for updates: local versionName=$localVersionName versionCode=$localVersionCode",
         )
 
-        val remote = resolveRemoteApk()
+        val rawRemote = resolveRemoteApk()
             ?: throw AppUpdateCheckException.NoApk("Release 中没有匹配当前 ABI 的 APK")
+
+        val remote = if (rawRemote.versionCode == localVersionCode && localUpdatedAt > 0L) {
+            val probedAt = probeAssetUpdatedAt(rawRemote.fileName)
+            if (probedAt > 0L) rawRemote.copy(updatedAtMillis = probedAt) else rawRemote
+        } else {
+            rawRemote
+        }
 
         Log.i(
             TAG,
@@ -111,11 +118,8 @@ internal object AppUpdateChecker {
                 val fetched = fetchOutputMetadataWithHeaders(url)
                 val remote = pickApkFromMetadata(fetched)
                 if (remote != null) {
-                    val updatedAt = probeAssetUpdatedAt(remote.fileName)
-                        .takeIf { it > 0L }
-                        ?: remote.updatedAtMillis
-                    Log.i(TAG, "Update check completed via Release asset URL, updatedAt=$updatedAt")
-                    return remote.copy(updatedAtMillis = updatedAt)
+                    Log.i(TAG, "Update check completed via Release asset URL, updatedAt=${remote.updatedAtMillis}")
+                    return remote
                 }
                 metadataErrors.add(SourceFailure("$url → 元数据中无可用 APK"))
             } catch (e: AppUpdateCheckException) {

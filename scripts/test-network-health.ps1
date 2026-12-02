@@ -15,6 +15,7 @@ if (!(Test-Path -LiteralPath $JsonJar)) {
 }
 $scratch = Join-Path $env:TEMP ('network-health-kotlin-' + [guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Force $scratch | Out-Null
+try {
 $lib = $compiler.Directory.FullName
 $stdlib = @(Get-ChildItem $lib -File | Where-Object Name -Match '^(kotlin-stdlib|annotations-)' | ForEach-Object FullName)
 $testJars = @($JsonJar)
@@ -70,3 +71,6 @@ $apiClasspath = ($stdlib + $jars.ToArray()) -join [IO.Path]::PathSeparator
 & $Java -cp (Join-Path $lib '*') org.jetbrains.kotlin.cli.jvm.K2JVMCompiler -no-stdlib -no-reflect -classpath $apiClasspath -d (Join-Path $scratch 'dialog') $reportSource (Join-Path $root 'app/src/main/java/com/github/kr328/clash/diagnostics/NetworkHealthDialog.kt') (Join-Path $scratch 'R.kt')
 if ($LASTEXITCODE -ne 0) { throw 'Android dialog API compilation failed.' }
 Write-Host 'Health dialog API compilation passed. Full resources, Binder/JNI linking and device UI remain separate checks.'
+} finally {
+    Remove-Item -LiteralPath $scratch -Recurse -Force -ErrorAction SilentlyContinue
+}

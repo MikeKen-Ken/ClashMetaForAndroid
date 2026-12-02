@@ -83,13 +83,12 @@ class ProxyToolsDrawer(
         modeGroup = binding.modeToggleGroup
         addAutoDelayRow(binding.root as LinearLayout)
         binding.modeToggleGroup.addOnButtonCheckedListener { _, checkedId, isChecked ->
-            if (suppressMode) return@addOnButtonCheckedListener
-            val next = when {
-                !isChecked -> null
-                checkedId == R.id.rule_mode_btn -> TunnelState.Mode.Rule
-                checkedId == R.id.global_mode_btn -> TunnelState.Mode.Global
-                checkedId == R.id.direct_mode_btn -> TunnelState.Mode.Direct
-                checkedId == R.id.offline_mode_btn -> TunnelState.Mode.Offline
+            if (suppressMode || !isChecked) return@addOnButtonCheckedListener
+            val next = when (checkedId) {
+                R.id.rule_mode_btn -> TunnelState.Mode.Rule
+                R.id.global_mode_btn -> TunnelState.Mode.Global
+                R.id.direct_mode_btn -> TunnelState.Mode.Direct
+                R.id.offline_mode_btn -> TunnelState.Mode.Offline
                 else -> return@addOnButtonCheckedListener
             }
             mode = next

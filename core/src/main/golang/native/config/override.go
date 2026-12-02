@@ -3,6 +3,7 @@ package config
 import (
 	"encoding/json"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 
@@ -23,6 +24,7 @@ const defaultPersistOverride = `{}`
 const defaultSessionOverride = `{}`
 
 var (
+	persistOverrideMu sync.Mutex
 	sessionOverrideMu sync.RWMutex
 	sessionOverride   = defaultSessionOverride
 )
@@ -39,7 +41,9 @@ func overridePersistPath() string {
 func ReadOverride(slot OverrideSlot) string {
 	switch slot {
 	case OverrideSlotPersist:
+		persistOverrideMu.Lock()
 		buf, err := os.ReadFile(overridePersistPath())
+		persistOverrideMu.Unlock()
 		if err != nil {
 			return defaultPersistOverride
 		}
@@ -55,10 +59,38 @@ func ReadOverride(slot OverrideSlot) string {
 	return ""
 }
 
+func writePersistOverrideAtomically(path string, content string) error {
+	temporary, err := os.CreateTemp(filepath.Dir(path), ".override-*.tmp")
+	if err != nil {
+		return err
+	}
+	temporaryPath := temporary.Name()
+	defer os.Remove(temporaryPath)
+
+	if err := temporary.Chmod(0o600); err != nil {
+		_ = temporary.Close()
+		return err
+	}
+	if _, err := temporary.Write([]byte(content)); err != nil {
+		_ = temporary.Close()
+		return err
+	}
+	if err := temporary.Sync(); err != nil {
+		_ = temporary.Close()
+		return err
+	}
+	if err := temporary.Close(); err != nil {
+		return err
+	}
+	return os.Rename(temporaryPath, path)
+}
+
 func WriteOverride(slot OverrideSlot, content string) {
 	switch slot {
 	case OverrideSlotPersist:
-		_ = os.WriteFile(overridePersistPath(), []byte(content), 0600)
+		persistOverrideMu.Lock()
+		_ = writePersistOverrideAtomically(overridePersistPath(), content)
+		persistOverrideMu.Unlock()
 	case OverrideSlotSession:
 		sessionOverrideMu.Lock()
 		sessionOverride = content
@@ -78,7 +110,9 @@ func WriteOverride(slot OverrideSlot, content string) {
 func ClearOverride(slot OverrideSlot) {
 	switch slot {
 	case OverrideSlotPersist:
+		persistOverrideMu.Lock()
 		_ = os.Remove(overridePersistPath())
+		persistOverrideMu.Unlock()
 	case OverrideSlotSession:
 		sessionOverrideMu.Lock()
 		sessionOverride = defaultSessionOverride

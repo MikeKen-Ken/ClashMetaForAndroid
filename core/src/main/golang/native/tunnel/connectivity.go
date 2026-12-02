@@ -17,6 +17,16 @@ import (
 	"github.com/metacubex/mihomo/tunnel"
 )
 
+var nonProxyMode atomic.Bool
+
+func SetNonProxyMode(nonProxy bool) {
+	nonProxyMode.Store(nonProxy)
+}
+
+func NonProxyMode() bool {
+	return nonProxyMode.Load()
+}
+
 // 与 config/custom-clash-script.js 中 DIRECT / FALLBACK 输出名一致
 var skipDelayCheckGroups = map[string]struct{}{
 	"Direct": {},
@@ -261,6 +271,10 @@ func sortProxiesByConnectivityScore(proxies []C.Proxy) []C.Proxy {
 }
 
 func sortProxiesByConnectivityScoreForGroup(proxies []C.Proxy, groupName string) []C.Proxy {
+	return sortProxiesByConnectivityScoreWithContext(proxies, groupName, connectivity.BuildScoreContext())
+}
+
+func sortProxiesByConnectivityScoreWithContext(proxies []C.Proxy, groupName string, scoreCtx connectivity.ScoreContext) []C.Proxy {
 	if len(proxies) <= 1 {
 		return proxies
 	}
@@ -273,7 +287,7 @@ func sortProxiesByConnectivityScoreForGroup(proxies []C.Proxy, groupName string)
 	}
 	out := make([]C.Proxy, 0, len(proxies))
 	seen := make(map[string]struct{}, len(proxies))
-	for _, name := range connectivity.SortNamesByConnectivityForGroup(names, groupName) {
+	for _, name := range connectivity.SortNamesWithContext(scoreCtx, names, groupName) {
 		px, ok := byName[name]
 		if !ok {
 			continue
@@ -318,6 +332,10 @@ func shouldApplyRuntimeConnectivityOrder(adapterType C.AdapterType) bool {
 // same connectivity score the desktop Default view uses: higher score first,
 // original order on a tie. It does not reload the profile.
 func ApplyRuntimeConnectivityOrder(name string) bool {
+	return applyRuntimeConnectivityOrderWithContext(name, connectivity.BuildScoreContext())
+}
+
+func applyRuntimeConnectivityOrderWithContext(name string, scoreCtx connectivity.ScoreContext) bool {
 	if shouldSkipDelayCheckGroup(name) {
 		return false
 	}
@@ -336,7 +354,7 @@ func ApplyRuntimeConnectivityOrder(name string) bool {
 	if len(proxies) <= 1 {
 		return false
 	}
-	ordered := sortProxiesByConnectivityScoreForGroup(proxies, name)
+	ordered := sortProxiesByConnectivityScoreWithContext(proxies, name, scoreCtx)
 	sorted := make([]string, len(ordered))
 	for i, proxy := range ordered {
 		sorted[i] = proxy.Name()
@@ -353,6 +371,7 @@ func ApplyRuntimeConnectivityOrder(name string) bool {
 // ApplyRuntimeConnectivityOrderAll 按最新积分重排全部 url-test / fallback 组。
 func ApplyRuntimeConnectivityOrderAll() {
 	proxies := tunnel.Proxies()
+	scoreCtx := connectivity.BuildScoreContext()
 	for name, p := range proxies {
 		if p == nil {
 			continue
@@ -360,7 +379,7 @@ func ApplyRuntimeConnectivityOrderAll() {
 		if _, ok := p.Adapter().(outboundgroup.ProxyGroup); !ok {
 			continue
 		}
-		ApplyRuntimeConnectivityOrder(name)
+		applyRuntimeConnectivityOrderWithContext(name, scoreCtx)
 	}
 }
 

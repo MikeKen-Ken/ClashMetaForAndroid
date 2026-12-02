@@ -2,6 +2,7 @@ package com.github.kr328.clash.update
 
 import android.content.Context
 import android.util.Log
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
@@ -32,10 +33,16 @@ internal object ApkDownloader {
         }
         dir.listFiles()?.forEach { it.delete() }
 
-        val target = File(dir, remote.fileName)
+        val safeFileName = File(remote.fileName).name.takeIf {
+            it.isNotBlank() && it != "." && it != ".." && it.endsWith(".apk", ignoreCase = true)
+        } ?: "app-update.apk"
+        val target = File(dir, safeFileName)
+        require(target.canonicalFile.parentFile == dir.canonicalFile) {
+            "Invalid update filename: ${remote.fileName}"
+        }
         val urls = buildList {
             add(remote.downloadUrl)
-            addAll(AppUpdateChecker.mirrorDownloadUrls(remote.fileName))
+            addAll(AppUpdateChecker.mirrorDownloadUrls(safeFileName))
         }.distinct()
 
         var lastError: Exception? = null
@@ -49,6 +56,7 @@ internal object ApkDownloader {
                 }
                 lastError = IllegalStateException("下载失败：文件无效（$url）")
             } catch (e: Exception) {
+                if (e is CancellationException) throw e
                 lastError = e
                 Log.i(TAG, "下载失败，尝试下一源：${e.message}")
                 if (target.exists()) target.delete()

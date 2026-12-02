@@ -36,6 +36,7 @@ interface IClashManager {
     fun removeTemporaryRule(id: String): Boolean
     fun clearTemporaryRules()
 
+    fun queryActiveConnectionCount(): Int
     fun queryConnections(): ConnectionsSnapshot
     fun closeConnection(id: String): Boolean
     fun closeAllConnections()

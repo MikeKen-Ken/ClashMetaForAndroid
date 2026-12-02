@@ -17,8 +17,15 @@ func SortNamesByConnectivityForGroup(names []string, groupName string) []string 
 	if len(names) <= 1 {
 		return names
 	}
+	return SortNamesWithContext(BuildScoreContext(), names, groupName)
+}
 
-	ctx := BuildScoreContext()
+// SortNamesWithContext 复用预构建的 ScoreContext 对节点名称降序排序，避免多组重复扫描统计。
+func SortNamesWithContext(ctx ScoreContext, names []string, groupName string) []string {
+	if len(names) <= 1 {
+		return names
+	}
+
 	keys := make([]nameScoreKey, len(names))
 	for i, name := range names {
 		keys[i] = nameScoreKey{

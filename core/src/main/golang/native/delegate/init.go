@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync/atomic"
 	"syscall"
 
 	"github.com/metacubex/mihomo/component/process"
@@ -18,28 +19,36 @@ import (
 
 var errBlocked = errors.New("blocked")
 
-var healthCheckNotifyFunc func(groupName string)
+var healthCheckNotifyFunc atomic.Pointer[func(groupName string)]
 
-var recordProxyConnectivityTestFunc func(proxyName string, delay int, timeoutMs int)
+var recordProxyConnectivityTestFunc atomic.Pointer[func(proxyName string, delay int, timeoutMs int)]
 
 func SetRecordProxyConnectivityTestFunc(fn func(proxyName string, delay int, timeoutMs int)) {
-	recordProxyConnectivityTestFunc = fn
+	if fn == nil {
+		recordProxyConnectivityTestFunc.Store(nil)
+		return
+	}
+	recordProxyConnectivityTestFunc.Store(&fn)
 }
 
 // RecordProxyConnectivityTest 由 mihomo Proxy.URLTest 统一回调，记录测速联通次数。
 func RecordProxyConnectivityTest(proxyName string, delay int, timeoutMs int) {
-	if recordProxyConnectivityTestFunc != nil {
-		recordProxyConnectivityTestFunc(proxyName, delay, timeoutMs)
+	if fnPtr := recordProxyConnectivityTestFunc.Load(); fnPtr != nil && *fnPtr != nil {
+		(*fnPtr)(proxyName, delay, timeoutMs)
 	}
 }
 
 func SetHealthCheckNotifyFunc(fn func(groupName string)) {
-	healthCheckNotifyFunc = fn
+	if fn == nil {
+		healthCheckNotifyFunc.Store(nil)
+		return
+	}
+	healthCheckNotifyFunc.Store(&fn)
 }
 
 func NotifyHealthCheckTriggered(groupName string) {
-	if healthCheckNotifyFunc != nil {
-		healthCheckNotifyFunc(groupName)
+	if fnPtr := healthCheckNotifyFunc.Load(); fnPtr != nil && *fnPtr != nil {
+		(*fnPtr)(groupName)
 	}
 }
 

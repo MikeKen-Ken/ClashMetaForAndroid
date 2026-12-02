@@ -9,9 +9,37 @@ import com.github.kr328.clash.core.model.Connection
  * 排除本机网卡 IP 及带本机进程名的连接（如 adb 探测等噪音）。
  */
 object LanRemoteDeviceFilter {
+    private const val LOCAL_IPS_CACHE_TTL_MS = 3_000L
 
-    /** 收集本机网卡地址（含 IPv4/IPv6），用于排除「本机发起」的连接。 */
+    @Volatile
+    private var cachedLocalIps: Set<String> = emptySet()
+
+    @Volatile
+    private var cachedLocalIpsAtMs: Long = Long.MIN_VALUE
+
+    private val localIpsLock = Any()
+
+    /** 收集本机网卡地址（含 IPv4/IPv6），带 3 秒短缓存以降低频繁枚举开销。 */
     fun collectLocalInterfaceIps(): Set<String> {
+        val now = System.currentTimeMillis()
+        val cached = cachedLocalIps
+        if (cachedLocalIpsAtMs != Long.MIN_VALUE && now - cachedLocalIpsAtMs < LOCAL_IPS_CACHE_TTL_MS) {
+            return cached
+        }
+        return synchronized(localIpsLock) {
+            val nowLocked = System.currentTimeMillis()
+            val cachedLocked = cachedLocalIps
+            if (cachedLocalIpsAtMs != Long.MIN_VALUE && nowLocked - cachedLocalIpsAtMs < LOCAL_IPS_CACHE_TTL_MS) {
+                return@synchronized cachedLocked
+            }
+            val fresh = collectLocalInterfaceIpsUncached()
+            cachedLocalIps = fresh
+            cachedLocalIpsAtMs = nowLocked
+            fresh
+        }
+    }
+
+    private fun collectLocalInterfaceIpsUncached(): Set<String> {
         val out = mutableSetOf<String>()
         val interfaces = safeNetworkInterfaces()
         while (interfaces.hasMoreElements()) {

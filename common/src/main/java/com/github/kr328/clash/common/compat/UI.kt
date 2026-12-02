@@ -11,6 +11,7 @@ import android.view.Window
 import android.view.WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
 import android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
 import android.view.WindowManager
+import androidx.core.view.WindowCompat
 
 var Window.isSystemBarsTranslucentCompat: Boolean
     get() {
@@ -51,31 +52,7 @@ var Window.isLightStatusBarsCompat: Boolean
     }
     @TargetApi(23)
     set(value) {
-        if (value) {
-            if (Build.VERSION.SDK_INT >= 30) {
-                decorView.windowInsetsController?.apply {
-                    setSystemBarsAppearance(
-                        APPEARANCE_LIGHT_STATUS_BARS,
-                        APPEARANCE_LIGHT_STATUS_BARS
-                    )
-                }
-            } else {
-                decorView.systemUiVisibility =
-                    decorView.systemUiVisibility or SYSTEM_UI_FLAG_LIGHT_STATUS_BAR
-            }
-        } else {
-            if (Build.VERSION.SDK_INT >= 30) {
-                decorView.windowInsetsController?.apply {
-                    setSystemBarsAppearance(
-                        0,
-                        APPEARANCE_LIGHT_STATUS_BARS
-                    )
-                }
-            } else {
-                decorView.systemUiVisibility =
-                    decorView.systemUiVisibility and SYSTEM_UI_FLAG_LIGHT_STATUS_BAR.inv()
-            }
-        }
+        WindowCompat.getInsetsController(this, decorView).isAppearanceLightStatusBars = value
     }
 
 var Window.isLightNavigationBarCompat: Boolean
@@ -84,31 +61,7 @@ var Window.isLightNavigationBarCompat: Boolean
     }
     @TargetApi(27)
     set(value) {
-        if (value) {
-            if (Build.VERSION.SDK_INT >= 30) {
-                decorView.windowInsetsController?.apply {
-                    setSystemBarsAppearance(
-                        APPEARANCE_LIGHT_NAVIGATION_BARS,
-                        APPEARANCE_LIGHT_NAVIGATION_BARS
-                    )
-                }
-            } else {
-                decorView.systemUiVisibility =
-                    decorView.systemUiVisibility or SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
-            }
-        } else {
-            if (Build.VERSION.SDK_INT >= 30) {
-                decorView.windowInsetsController?.apply {
-                    setSystemBarsAppearance(
-                        0,
-                        APPEARANCE_LIGHT_NAVIGATION_BARS
-                    )
-                }
-            } else {
-                decorView.systemUiVisibility =
-                    decorView.systemUiVisibility and SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR.inv()
-            }
-        }
+        WindowCompat.getInsetsController(this, decorView).isAppearanceLightNavigationBars = value
     }
 
 var Window.isAllowForceDarkCompat: Boolean

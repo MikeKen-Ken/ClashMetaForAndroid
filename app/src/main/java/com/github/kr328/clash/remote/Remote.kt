@@ -14,6 +14,7 @@ import com.github.kr328.clash.util.verifyApk
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 object Remote {
     val broadcasts: Broadcasts = Broadcasts(Global.application)
@@ -57,12 +58,15 @@ object Remote {
 
         if (store.updatedAt != updatedAt) {
             if (!context.verifyApk()) {
-                ApplicationObserver.createdActivities.forEach { it.finish() }
+                withContext(Dispatchers.Main) {
+                    ApplicationObserver.createdActivities.toList().forEach { it.finish() }
 
-                val intent = ApkBrokenActivity::class.intent
-                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    val intent = ApkBrokenActivity::class.intent
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
 
-                return context.startActivity(intent)
+                    context.startActivity(intent)
+                }
+                return
             } else {
                 store.updatedAt = updatedAt
             }

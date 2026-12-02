@@ -158,6 +158,11 @@ func queryProviders() *C.char {
 	return marshalJson(tunnel.QueryProviders())
 }
 
+//export queryActiveConnectionCount
+func queryActiveConnectionCount() C.int {
+	return C.int(tunnel.ActiveConnectionCount())
+}
+
 //export queryConnections
 func queryConnections() *C.char {
 	return marshalJson(queryConnectionsSnapshot())

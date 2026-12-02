@@ -29,6 +29,7 @@ import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.serialization.json.Json
+import java.util.concurrent.ConcurrentHashMap
 
 class ProxyActivity : BaseActivity<ProxyDesign>() {
     companion object {
@@ -94,7 +95,7 @@ class ProxyActivity : BaseActivity<ProxyDesign>() {
         /** 正在测速的「组 + 节点」，避免连点重复探测 */
         val nodeDelayTests = mutableSetOf<String>()
         /** 测速期间用户已手动切换的组 → 节点名；空字符串表示用户清钉 */
-        val urlTestManualOverrides = mutableMapOf<String, String>()
+        val urlTestManualOverrides = ConcurrentHashMap<String, String>()
         fun scheduleGroupReload(groupName: String) {
             if (names.indexOf(groupName) < 0) return
 
@@ -226,15 +227,17 @@ class ProxyActivity : BaseActivity<ProxyDesign>() {
                                         clearManualSelectionForGroup(groupName)
                                         // 清除手动选择后也关闭该组连接，让后续流量按当前自动选择重建
                                         closeConnectionsUsingProxyGroup(groupName)
-                                        states[it.index].nowIsManual = false
                                     } else {
                                         patchSelector(groupName, it.name)
                                         // 切换组内节点后断开经过该组的既有连接，避免仍占用旧出站
                                         closeConnectionsUsingProxyGroup(groupName)
-
-                                        states[it.index].now = it.name
-                                        states[it.index].nowIsManual = true
                                     }
+                                }
+                                if (it.clearManualSelection) {
+                                    states[it.index].nowIsManual = false
+                                } else {
+                                    states[it.index].now = it.name
+                                    states[it.index].nowIsManual = true
                                 }
 
                                 design.requestRedrawVisible()

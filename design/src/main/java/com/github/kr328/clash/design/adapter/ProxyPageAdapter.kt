@@ -44,20 +44,25 @@ class ProxyPageAdapter(
         val existingByName = withContext(Dispatchers.Main) {
             adapters[position].snapshotStatesByName()
         }
-        val states = withContext(Dispatchers.Default) {
+        val prepared = withContext(Dispatchers.Default) {
             proxies.map {
                 val link = if (it.type.group) links[it.name] else null
                 val reused = existingByName[it.name]
                 if (reused != null) {
-                    reused.updateSource(it, parent, link)
-                    reused
+                    Triple(it, reused, link)
                 } else {
-                    ProxyViewState(config, it, parent, link)
+                    Triple(it, ProxyViewState(config, it, parent, link), link)
                 }
             }
         }
 
         withContext(Dispatchers.Main) {
+            val states = prepared.map { (proxy, state, link) ->
+                if (existingByName[proxy.name] === state) {
+                    state.updateSource(proxy, parent, link)
+                }
+                state
+            }
             groupLoaded[position] = true
             adapters[position].apply {
                 this.selectable = selectable
@@ -136,7 +141,7 @@ class ProxyPageAdapter(
         applyListPadding(holder.recyclerView)
         holder.recyclerView.addScrolledToBottomObserver { view, bottom ->
             val position = view.position
-            val state = states[position]
+            val state = states.getOrNull(position) ?: return@addScrolledToBottomObserver
 
             if (state.bottom != bottom) {
                 state.bottom = bottom

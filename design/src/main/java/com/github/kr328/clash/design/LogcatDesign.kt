@@ -48,10 +48,20 @@ class LogcatDesign(
             val mgr = recycler.layoutManager as? LinearLayoutManager
             val followNewest = streaming && mgr != null && mgr.isFollowingNewest(adapter.itemCount.coerceAtLeast(0))
 
+            val oldSize = adapter.messages.size
             adapter.messages = messages
 
-            adapter.notifyItemRangeInserted(adapter.messages.size, appended)
-            adapter.notifyItemRangeRemoved(0, removed)
+            val remaining = oldSize - removed
+            if (oldSize > 0 && (removed >= oldSize || remaining < 0 || remaining + appended != messages.size)) {
+                adapter.notifyDataSetChanged()
+            } else {
+                if (removed > 0) {
+                    adapter.notifyItemRangeRemoved(0, removed)
+                }
+                if (appended > 0) {
+                    adapter.notifyItemRangeInserted(remaining.coerceAtLeast(0), appended)
+                }
+            }
 
             if (followNewest) {
                 mgr.scrollToNewestEnd(messages.size)

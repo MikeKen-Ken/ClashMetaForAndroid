@@ -38,6 +38,7 @@ func StopStartupDelayTest() {
 		startupDelayTest.cancel()
 		<-startupDelayTest.done
 		startupDelayTest.cancel = nil
+		startupDelayTest.done = nil
 	}
 }
 
@@ -52,12 +53,24 @@ func StartStartupDelayTest() {
 	startupDelayTest.done = make(chan struct{})
 	done := startupDelayTest.done
 	go func() {
-		defer close(done)
+		defer func() {
+			cancel()
+			close(done)
+			startupDelayTest.Lock()
+			if startupDelayTest.done == done {
+				startupDelayTest.cancel = nil
+				startupDelayTest.done = nil
+			}
+			startupDelayTest.Unlock()
+		}()
 		runStartupDelayTest(ctx)
 	}()
 }
 
 func runStartupDelayTest(ctx context.Context) {
+	if NonProxyMode() {
+		return
+	}
 	names := startupAutoGroupNames()
 	if len(names) == 0 || ctx.Err() != nil {
 		return

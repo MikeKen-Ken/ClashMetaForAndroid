@@ -2,9 +2,12 @@ package connectivity
 
 import (
 	"encoding/json"
+	"os"
 	"strconv"
 	"testing"
 	"time"
+
+	C "github.com/metacubex/mihomo/constant"
 )
 
 func TestDecayWeightHalvesEveryHalfLife(t *testing.T) {
@@ -812,5 +815,319 @@ func TestDisplayedEffectiveDelayMsForGroupMatchesSortOrder(t *testing.T) {
 	}
 	if ctx.DisplayedEffectiveDelayMsForGroup("big-pipe", "Auto") == dlBig {
 		t.Fatal("Auto and Download-Auto displayed delays should differ for high-throughput pipe")
+	}
+}
+
+func TestPruneAndDecodeSanitizeMetadataAndRejectNegativeCounters(t *testing.T) {
+	now := time.Now()
+	freshDay := todayKey(now)
+	staleTpt := now.Add(-31 * 24 * time.Hour).Unix()
+
+	statsMu.Lock()
+	statsCache = map[string]proxyConnectivityEntry{
+		"node": {
+			Days:                map[string]dayCounts{freshDay: {Success: 3, DelaySum: 300}},
+			LastSuccessAt:       500,
+			LastFailureAt:       400,
+			ConsecutiveFailures: 2,
+			ThroughputKbps:      20_000,
+			ThroughputSamples:   5,
+			ThroughputUpdatedAt: staleTpt,
+		},
+	}
+	statsLoaded = true
+	changed := pruneExpiredEntries(now)
+	entry := statsCache["node"]
+	statsMu.Unlock()
+	defer ClearAll()
+
+	if !changed {
+		t.Fatal("expected pruneExpiredEntries to report metadata cleanup")
+	}
+	if entry.ConsecutiveFailures != 0 {
+		t.Fatalf("expected cf=0 when ls>lf, got %d", entry.ConsecutiveFailures)
+	}
+	if entry.ThroughputKbps != 0 || entry.ThroughputSamples != 0 || entry.ThroughputUpdatedAt != 0 {
+		t.Fatalf("expected stale throughput cleared, got %+v", entry)
+	}
+
+	if ReplaceRaw(`{"v":2,"data":{"bad":{"days":{"` + freshDay + `":{"s":1}},"cf":-1}}}`) {
+		t.Fatal("ReplaceRaw must reject negative cf")
+	}
+	if _, err := decodeStatsData(`{"v":2,"data":{"bad":{"days":{"` + freshDay + `":{"s":1}},"tp":-100}}}`); err == nil {
+		t.Fatal("decodeStatsData must reject negative tp")
+	}
+}
+
+func TestThroughputOnlySurvivalClearProxyMultiKeyAndSubtractNoPeerEcho(t *testing.T) {
+	now := time.Now()
+	freshDay := todayKey(now)
+	nowUnix := now.Unix()
+
+	// 1) Throughput-only entry (Days == nil) must survive pruneExpiredEntries and persistStatsRecordBatch
+	statsMu.Lock()
+	statsCache = map[string]proxyConnectivityEntry{
+		"tp-only": {
+			ThroughputKbps:      25_000,
+			ThroughputSamples:   2,
+			ThroughputUpdatedAt: nowUnix - 10,
+		},
+	}
+	statsLoaded = true
+	pruneExpiredEntries(now)
+	if _, ok := statsCache["tp-only"]; !ok {
+		statsMu.Unlock()
+		t.Fatal("expected throughput-only entry to survive pruneExpiredEntries")
+	}
+	statsMu.Unlock()
+	ctx := BuildScoreContext()
+	if ctx.DisplayedEffectiveDelayMs("tp-only") != -1 {
+		t.Fatalf("expected untested throughput-only card delay -1, got %d", ctx.DisplayedEffectiveDelayMs("tp-only"))
+	}
+	if ctx.ScoreForGroup("tp-only", "Download-Auto") <= ctx.ScoreForGroup("unseen-node", "Download-Auto") {
+		t.Fatal("expected Download-Auto score to reflect passive throughput on throughput-only node")
+	}
+
+	// 2) subtractStats must not echo peer metadata when current equals baseline timestamps
+	peerOnly := map[string]proxyConnectivityEntry{
+		"shared": {
+			Days:                map[string]dayCounts{freshDay: {Success: 2, DelaySum: 200}},
+			LastSuccessAt:       nowUnix - 50,
+			LastFailureAt:       nowUnix - 20,
+			ConsecutiveFailures: 2,
+			ThroughputKbps:      10_000,
+			ThroughputSamples:   3,
+			ThroughputUpdatedAt: nowUnix - 30,
+		},
+	}
+	current := map[string]proxyConnectivityEntry{
+		"shared": {
+			Days:                map[string]dayCounts{freshDay: {Success: 3, DelaySum: 280}},
+			LastSuccessAt:       nowUnix - 50,
+			LastFailureAt:       nowUnix - 20,
+			ConsecutiveFailures: 2,
+			ThroughputKbps:      10_000,
+			ThroughputSamples:   3,
+			ThroughputUpdatedAt: nowUnix - 30,
+		},
+	}
+	own := subtractStats(current, peerOnly)
+	if own["shared"].ThroughputKbps != 0 || own["shared"].LastFailureAt != 0 || own["shared"].LastSuccessAt != 0 {
+		t.Fatalf("expected subtractStats not to echo unchanged peer metadata, got %+v", own["shared"])
+	}
+
+	// 3) ClearProxyWithResets with multi-key incomingResets must purge all advanced reset proxies
+	tmpHome := t.TempDir()
+	oldHome := C.Path.HomeDir()
+	C.SetHomeDir(tmpHome)
+	defer C.SetHomeDir(oldHome)
+
+	statsMu.Lock()
+	statsCache = map[string]proxyConnectivityEntry{
+		"a": {Days: map[string]dayCounts{freshDay: {Success: 1, DelaySum: 100}}},
+		"b": {Days: map[string]dayCounts{freshDay: {Success: 1, DelaySum: 100}}},
+	}
+	statsResets = map[string]resetGeneration{}
+	statsLastOthers = map[string]proxyConnectivityEntry{}
+	statsHasBaseline = true
+	statsLoaded = true
+	statsMu.Unlock()
+
+	ok := ClearProxyWithResets("a", `{"v":2,"resets":{"a":{"counter":1,"deviceId":"dev1"},"b":{"counter":1,"deviceId":"dev1"}}}`)
+	if !ok {
+		t.Fatal("ClearProxyWithResets failed")
+	}
+	statsMu.Lock()
+	_, hasB := statsCache["b"]
+	statsMu.Unlock()
+	if hasB {
+		t.Fatal("expected ClearProxyWithResets to also remove proxy b whose reset watermark advanced")
+	}
+}
+
+func TestAsyncBatchBufferingAndExplicitFlush(t *testing.T) {
+	tmpHome := t.TempDir()
+	oldHome := C.Path.HomeDir()
+	C.SetHomeDir(tmpHome)
+	defer C.SetHomeDir(oldHome)
+
+	ClearAll()
+	t.Cleanup(ClearAll)
+
+	now := time.Now()
+	persistStatsRecordBatchWithMode([]statsRecordSample{
+		{name: "async-pipe", throughputKbps: 12_000, at: now},
+	}, false)
+
+	statsMu.Lock()
+	entry := statsCache["async-pipe"]
+	dirty := statsDirty
+	statsMu.Unlock()
+	if entry.ThroughputKbps != 12_000 || !dirty {
+		t.Fatalf("expected buffered dirty throughput sample in memory, got entry=%+v dirty=%v", entry, dirty)
+	}
+	if _, err := os.Stat(statsFilePath()); !os.IsNotExist(err) {
+		t.Fatalf("async-only batch must not flush to disk immediately, stat err=%v", err)
+	}
+
+	Flush()
+
+	statsMu.Lock()
+	dirtyAfterFlush := statsDirty
+	statsLoaded = false
+	statsCache = nil
+	statsMu.Unlock()
+	if dirtyAfterFlush {
+		t.Fatal("expected statsDirty=false after Flush")
+	}
+
+	raw, err := os.ReadFile(statsFilePath())
+	if err != nil || len(raw) == 0 {
+		t.Fatalf("expected persisted stats file after Flush, err=%v", err)
+	}
+
+	// Verify reload from disk preserves the flushed sample and RecordPassiveThroughput + Flush works end-to-end.
+	ctx := BuildScoreContext()
+	if ctx.byProxy["async-pipe"].ThroughputKbps != 12_000 {
+		t.Fatalf("reloaded async-pipe throughput=%d, want 12000", ctx.byProxy["async-pipe"].ThroughputKbps)
+	}
+
+	RecordPassiveThroughput("e2e-async", 18_000)
+	Flush()
+
+	statsMu.Lock()
+	statsLoaded = false
+	statsCache = nil
+	statsMu.Unlock()
+
+	ctx2 := BuildScoreContext()
+	if ctx2.byProxy["e2e-async"].ThroughputKbps != 18_000 {
+		t.Fatalf("expected e2e-async persisted after Flush, got %d", ctx2.byProxy["e2e-async"].ThroughputKbps)
+	}
+}
+
+func TestRunStatsRecordBatchesWithFlushDebouncesAsyncAndCancelsOnSync(t *testing.T) {
+	requests := make(chan statsRecordRequest, 4)
+	var syncPersistCount, asyncPersistCount, flushDirtyCount int
+	flushed := make(chan struct{}, 2)
+
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		runStatsRecordBatchesWithFlush(
+			requests,
+			func(samples []statsRecordSample, syncPersist bool) {
+				if syncPersist {
+					syncPersistCount++
+				} else {
+					asyncPersistCount++
+				}
+			},
+			func() {
+				flushDirtyCount++
+				flushed <- struct{}{}
+			},
+			20*time.Millisecond,
+		)
+	}()
+
+	requests <- statsRecordRequest{
+		sample: statsRecordSample{name: "p", throughputKbps: 1000, at: time.Now()},
+	}
+	select {
+	case <-flushed:
+	case <-time.After(time.Second):
+		t.Fatal("expected debounced async flush timer to fire")
+	}
+
+	syncDone := make(chan struct{})
+	requests <- statsRecordRequest{
+		sample: statsRecordSample{name: "p", delay: 50, timeout: 5000, at: time.Now()},
+		done:   syncDone,
+	}
+	<-syncDone
+	close(requests)
+	<-done
+
+	if asyncPersistCount != 1 || syncPersistCount != 1 || flushDirtyCount != 1 {
+		t.Fatalf("unexpected counts async=%d sync=%d flushDirty=%d", asyncPersistCount, syncPersistCount, flushDirtyCount)
+	}
+}
+
+func TestMergeRawAcrossDayBoundaries(t *testing.T) {
+	tmpHome := t.TempDir()
+	oldHome := C.Path.HomeDir()
+	C.SetHomeDir(tmpHome)
+	defer C.SetHomeDir(oldHome)
+
+	ClearAll()
+	t.Cleanup(ClearAll)
+
+	now := time.Now()
+	today := todayKey(now)
+	yesterday := now.AddDate(0, 0, -1).Format("2006-01-02")
+	oldestKept := cutoffDayKey(now)
+	expired := now.AddDate(0, 0, -retentionDays).Format("2006-01-02")
+
+	statsMu.Lock()
+	statsCache = map[string]proxyConnectivityEntry{
+		"node": {
+			Days: map[string]dayCounts{
+				expired:    {Success: 5, DelaySum: 500},
+				oldestKept: {Success: 3, DelaySum: 300},
+				yesterday:  {Success: 4, DelaySum: 400},
+				today:      {Success: 2, DelaySum: 200},
+			},
+			LastSuccessAt: now.Unix() - 10,
+		},
+	}
+	statsDirty = true
+	statsLoaded = true
+	statsMu.Unlock()
+
+	previousOthers, _ := json.Marshal(statsFileV2{
+		V: 2,
+		Data: map[string]proxyConnectivityEntry{
+			"node": {
+				Days: map[string]dayCounts{
+					oldestKept: {Success: 1, DelaySum: 100},
+					yesterday:  {Success: 2, DelaySum: 200},
+				},
+			},
+		},
+	})
+	remoteOthers, _ := json.Marshal(statsFileV2{
+		V: 2,
+		Data: map[string]proxyConnectivityEntry{
+			"node": {
+				Days: map[string]dayCounts{
+					expired:    {Success: 9, DelaySum: 900},
+					oldestKept: {Success: 2, DelaySum: 200},
+					yesterday:  {Success: 5, DelaySum: 500},
+					today:      {Success: 1, DelaySum: 100},
+				},
+			},
+		},
+	})
+
+	raw := MergeRaw(string(previousOthers), string(remoteOthers), `{"v":2,"resets":{}}`)
+	var res statsSyncMergeResult
+	if err := json.Unmarshal([]byte(raw), &res); err != nil || !res.OK {
+		t.Fatalf("MergeRaw failed: err=%v raw=%s", err, raw)
+	}
+
+	got := res.Merged["node"].Days
+	if _, hasExpired := got[expired]; hasExpired {
+		t.Fatalf("expected expired day %s to be pruned, got %+v", expired, got)
+	}
+	if got[oldestKept].Success != 4 || got[yesterday].Success != 7 || got[today].Success != 3 {
+		t.Fatalf("unexpected day-boundary merge counts: %+v", got)
+	}
+
+	statsMu.Lock()
+	dirty := statsDirty
+	statsMu.Unlock()
+	if dirty {
+		t.Fatal("expected statsDirty=false after MergeRaw")
 	}
 }

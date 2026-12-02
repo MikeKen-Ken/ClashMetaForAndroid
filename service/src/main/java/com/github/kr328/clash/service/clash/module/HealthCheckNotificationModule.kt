@@ -13,18 +13,22 @@ import com.github.kr328.clash.service.util.mainTaskPendingIntent
 import com.github.kr328.clash.service.util.sendProxyGroupRefresh
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.selects.select
 import org.json.JSONObject
 
 class HealthCheckNotificationModule(service: Service) : Module<Unit>(service) {
     private val notificationManager = NotificationManagerCompat.from(service)
-    
+
     companion object {
         const val CHANNEL_ID = "health_check_channel"
         const val NOTIFICATION_ID = 1001
+        private const val GROUP_REFRESH_DEBOUNCE_MS = 150L
         private const val MAX_CONNECT_TIMES_PREFIX = "max-connect-times\t"
         private const val PROXY_GROUP_REFRESH_PREFIX = "proxy-group-refresh\t"
-        
+
         fun createNotificationChannel(service: Service) {
             NotificationManagerCompat.from(service).createNotificationChannel(
                 NotificationChannelCompat.Builder(
@@ -50,22 +54,48 @@ class HealthCheckNotificationModule(service: Service) : Module<Unit>(service) {
 
     override suspend fun run() = coroutineScope {
         val events = Channel<GroupNotification>(Channel.UNLIMITED)
-        
+        val refreshRequests = Channel<String>(Channel.UNLIMITED)
+
+        // Coalesce high-frequency group refresh callbacks during startup delay tests
+        // instead of firing hundreds of system-wide AMS broadcasts per second.
+        launch {
+            val pendingGroups = linkedSetOf<String>()
+            while (isActive) {
+                val first = refreshRequests.receive()
+                if (first.isNotBlank()) {
+                    pendingGroups.add(first)
+                }
+                delay(GROUP_REFRESH_DEBOUNCE_MS)
+                while (true) {
+                    val next = refreshRequests.tryReceive().getOrNull() ?: break
+                    if (next.isNotBlank()) {
+                        pendingGroups.add(next)
+                    }
+                }
+                if (pendingGroups.isNotEmpty()) {
+                    pendingGroups.forEach { group ->
+                        refreshGroup(group)
+                    }
+                    pendingGroups.clear()
+                }
+            }
+        }
+
         // Register callback
         Bridge.nativeSubscribeHealthCheck(object : HealthCheckCallback {
             override fun onHealthCheckTriggered(groupName: String) {
                 when (val parsed = parseEvent(groupName)) {
                     is ParsedEvent.Refresh -> {
-                        refreshGroup(parsed.groupName)
+                        refreshRequests.trySend(parsed.groupName)
                     }
                     is ParsedEvent.Notify -> {
                         events.trySend(parsed.notification)
-                        refreshGroup(parsed.notification.groupName)
+                        refreshRequests.trySend(parsed.notification.groupName)
                     }
                 }
             }
         })
-        
+
         while (true) {
             select<Unit> {
                 events.onReceive { notification ->
@@ -116,7 +146,7 @@ class HealthCheckNotificationModule(service: Service) : Module<Unit>(service) {
 
         return ParsedEvent.Notify(parseLegacyNotification(trimmed))
     }
-    
+
     private fun parseLegacyNotification(payload: String): GroupNotification {
         if (!payload.startsWith(MAX_CONNECT_TIMES_PREFIX)) {
             return GroupNotification.HealthCheck(payload)
@@ -154,7 +184,7 @@ class HealthCheckNotificationModule(service: Service) : Module<Unit>(service) {
             .setAutoCancel(true)
             .setContentIntent(service.mainTaskPendingIntent(NOTIFICATION_ID))
             .build()
-        
+
         notificationManager.notify(NOTIFICATION_ID, builtNotification)
     }
 }

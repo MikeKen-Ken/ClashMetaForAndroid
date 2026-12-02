@@ -2,6 +2,7 @@ package com.github.kr328.clash.service.connectivitysync
 
 import android.net.Uri
 import android.util.Xml
+import com.github.kr328.clash.service.util.awaitResponse
 import okhttp3.Credentials
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -19,23 +20,23 @@ internal class ConnectivityStatsWebDav(private val settings: ConnectivitySyncSet
     fun isConfigured(): Boolean = settings.url.isNotBlank() &&
         settings.username.isNotBlank() && settings.password.isNotBlank()
 
-    fun prepareCollections() {
+    suspend fun prepareCollections() {
         ensureCollection("clash-connectivity-sync")
         ensureCollection("clash-connectivity-sync/v2")
         ensureCollection(DEVICES_PATH)
     }
 
-    fun upload(ref: RemoteSnapshotRef, bytes: ByteArray) {
+    suspend fun upload(ref: RemoteSnapshotRef, bytes: ByteArray) {
         require(bytes.size <= MAX_SNAPSHOT_BYTES) { "Statistics snapshot is too large" }
         val request = requestBuilder("$DEVICES_PATH/${snapshotFilename(ref)}")
             .put(bytes.toRequestBody(JSON_MEDIA_TYPE))
             .build()
-        http.newCall(request).execute().use { response ->
+        http.newCall(request).awaitResponse().use { response ->
             check(response.isSuccessful) { "HTTP ${response.code}" }
         }
     }
 
-    fun listSnapshotRefs(): List<RemoteSnapshotRef> {
+    suspend fun listSnapshotRefs(): List<RemoteSnapshotRef> {
         val body = """
             <?xml version="1.0" encoding="utf-8" ?>
             <d:propfind xmlns:d="DAV:"><d:prop><d:resourcetype /></d:prop></d:propfind>
@@ -45,7 +46,7 @@ internal class ConnectivityStatsWebDav(private val settings: ConnectivitySyncSet
             .header("Depth", "1")
             .method("PROPFIND", body)
             .build()
-        val xml = http.newCall(request).execute().use { response ->
+        val xml = http.newCall(request).awaitResponse().use { response ->
             check(response.code == 207 || response.isSuccessful) { "HTTP ${response.code}" }
             response.body?.string().orEmpty()
         }
@@ -73,9 +74,9 @@ internal class ConnectivityStatsWebDav(private val settings: ConnectivitySyncSet
         return refs.toList()
     }
 
-    fun download(ref: RemoteSnapshotRef): ByteArray {
+    suspend fun download(ref: RemoteSnapshotRef): ByteArray {
         val request = requestBuilder("$DEVICES_PATH/${snapshotFilename(ref)}").get().build()
-        return http.newCall(request).execute().use { response ->
+        return http.newCall(request).awaitResponse().use { response ->
             check(response.isSuccessful) { "HTTP ${response.code}" }
             val body = response.body ?: error("Empty WebDAV response")
             check(body.contentLength() <= MAX_SNAPSHOT_BYTES) { "Statistics snapshot is too large" }
@@ -95,11 +96,11 @@ internal class ConnectivityStatsWebDav(private val settings: ConnectivitySyncSet
         }
     }
 
-    private fun ensureCollection(path: String) {
+    private suspend fun ensureCollection(path: String) {
         val request = requestBuilder(path, trailingSlash = true)
             .method("MKCOL", ByteArray(0).toRequestBody(null))
             .build()
-        http.newCall(request).execute().use { response ->
+        http.newCall(request).awaitResponse().use { response ->
             check(response.code in setOf(200, 201, 301, 405)) { "HTTP ${response.code}" }
         }
     }

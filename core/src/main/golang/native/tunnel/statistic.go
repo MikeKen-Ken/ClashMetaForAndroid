@@ -15,3 +15,7 @@ func Now() (up int64, down int64) {
 func Total() (up int64, down int64) {
 	return statistic.DefaultManager.Total()
 }
+
+func ActiveConnectionCount() int {
+	return statistic.DefaultManager.ActiveCount()
+}

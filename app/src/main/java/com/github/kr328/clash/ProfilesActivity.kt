@@ -145,7 +145,7 @@ class ProfilesActivity : BaseActivity<ProfilesDesign>() {
                     design.fetch()
                 }
             } else if (companion != null) {
-                if (primary?.active == true || !companion.active) {
+                if (primary?.active == true && !companion.active) {
                     setActive(companion)
                     design.fetch()
                 }
@@ -180,7 +180,12 @@ class ProfilesActivity : BaseActivity<ProfilesDesign>() {
             if (bytes.isEmpty()) {
                 error(getString(R.string.runtime_yaml_not_available))
             }
-            RuntimeYamlWebDav.upload(uiStore, bytes)
+            val remoteFileName = if (RuntimeYamlProfileSlot.isHiddenCompanion(activeProfile.source)) {
+                RuntimeYamlWebDav.FILE_NAME_ALL
+            } else {
+                RuntimeYamlWebDav.FILE_NAME
+            }
+            RuntimeYamlWebDav.upload(uiStore, bytes, remoteFileName)
             design.showToast(R.string.runtime_yaml_exported, ToastDuration.Long)
         } catch (e: CancellationException) {
             throw e

@@ -77,6 +77,31 @@ class ServiceStore(context: Context) {
         defaultValue = "",
     )
 
+    var persistedProxyDelayTestTimeoutMs: Int by store.int(
+        key = "persisted_proxy_delay_test_timeout_ms",
+        defaultValue = 0,
+    )
+
+    var persistedProxyDelayTestConcurrency: Int by store.int(
+        key = "persisted_proxy_delay_test_concurrency",
+        defaultValue = 0,
+    )
+
+    var persistedAutoDelayDetectionSet: Boolean by store.boolean(
+        key = "persisted_auto_delay_detection_set",
+        defaultValue = false,
+    )
+
+    var persistedAutoDelayDetection: Boolean by store.boolean(
+        key = "persisted_auto_delay_detection",
+        defaultValue = false,
+    )
+
+    var persistedAutoDelayDetectionIntervalMinutes: Int by store.int(
+        key = "persisted_auto_delay_detection_interval_minutes",
+        defaultValue = 0,
+    )
+
     var connectivityWebdavUrl: String by store.string(
         key = "connectivity_webdav_url",
         defaultValue = "",

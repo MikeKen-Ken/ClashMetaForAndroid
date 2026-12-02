@@ -11,6 +11,10 @@ func sortProxiesByConnectivity(proxies []*Proxy) {
 }
 
 func sortProxiesByConnectivityForGroup(proxies []*Proxy, groupName string) {
+	sortProxiesByConnectivityWithContext(proxies, groupName, connectivity.BuildScoreContext())
+}
+
+func sortProxiesByConnectivityWithContext(proxies []*Proxy, groupName string, scoreCtx connectivity.ScoreContext) {
 	if len(proxies) <= 1 {
 		return
 	}
@@ -19,7 +23,7 @@ func sortProxiesByConnectivityForGroup(proxies []*Proxy, groupName string) {
 	for i, p := range proxies {
 		names[i] = p.Name
 	}
-	sorted := connectivity.SortNamesByConnectivityForGroup(names, groupName)
+	sorted := connectivity.SortNamesWithContext(scoreCtx, names, groupName)
 	indexByName := make(map[string]int, len(sorted))
 	for i, name := range sorted {
 		indexByName[name] = i

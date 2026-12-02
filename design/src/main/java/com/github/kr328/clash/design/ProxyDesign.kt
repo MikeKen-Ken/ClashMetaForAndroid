@@ -93,6 +93,8 @@ class ProxyDesign(
 
     override val root: View = binding.root
 
+    private val lastRegionGroupNames = mutableMapOf<Int, Set<String>>()
+
     suspend fun updateGroup(
         position: Int,
         proxies: List<Proxy>,
@@ -102,13 +104,17 @@ class ProxyDesign(
         delayTimeoutMs: Int,
     ) {
         adapter.updateAdapter(position, proxies, selectable, parent, links, delayTimeoutMs)
+        val newNames = proxies.mapTo(HashSet(proxies.size)) { it.name }
 
         withContext(Dispatchers.Main) {
             adapter.states[position].urlTesting = false
             binding.tabLayoutView.getTabAt(position)?.text =
                 formatGroupName(groupNames[position], parent)
             updateUrlTestButtonStatus()
-            refreshRegionBar()
+            if (lastRegionGroupNames[position] != newNames) {
+                lastRegionGroupNames[position] = newNames
+                refreshRegionBar()
+            }
         }
     }
 
