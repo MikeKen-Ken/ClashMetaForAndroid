@@ -95,7 +95,7 @@ func TestStartupKeepsManualPin(t *testing.T) {
 			if !group.NowIsManual() {
 				t.Fatal("startup order released the pin")
 			}
-			if !testStartupGroup(context.Background(), "Auto", map[string]uint16{}) {
+			if !testStartupGroup(context.Background(), "Auto", map[string]startupDelayReuseEntry{}) {
 				t.Fatal("startup pass did not finish")
 			}
 			if !group.NowIsManual() {

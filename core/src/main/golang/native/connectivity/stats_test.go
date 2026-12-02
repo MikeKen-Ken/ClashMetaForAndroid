@@ -781,3 +781,36 @@ func TestPassiveThroughputEWMAAndSyncMerge(t *testing.T) {
 		t.Fatalf("expected newest tpt to win in sumStats, got %+v", merged["pipe"])
 	}
 }
+
+func TestDisplayedEffectiveDelayMsForGroupMatchesSortOrder(t *testing.T) {
+	nowSec := int64(1_800_000_000)
+	ctx := ScoreContext{
+		byProxy: map[string]WeightedStats{
+			"big-pipe": {
+				Success:             20,
+				DelaySum:            20 * 170,
+				ThroughputKbps:      35_000,
+				ThroughputSamples:   5,
+				ThroughputUpdatedAt: nowSec,
+			},
+			"throttled": {
+				Success:             20,
+				DelaySum:            20 * 60,
+				ThroughputKbps:      300,
+				ThroughputSamples:   5,
+				ThroughputUpdatedAt: nowSec,
+			},
+		},
+		priorDelayMs: 200,
+		nowSec:       nowSec,
+	}
+
+	dlBig := ctx.DisplayedEffectiveDelayMsForGroup("big-pipe", "Download-Auto")
+	dlThrottled := ctx.DisplayedEffectiveDelayMsForGroup("throttled", "Download-Auto")
+	if dlBig >= dlThrottled {
+		t.Fatalf("Download-Auto card numbers must agree with sort order: big=%d throttled=%d", dlBig, dlThrottled)
+	}
+	if ctx.DisplayedEffectiveDelayMsForGroup("big-pipe", "Auto") == dlBig {
+		t.Fatal("Auto and Download-Auto displayed delays should differ for high-throughput pipe")
+	}
+}

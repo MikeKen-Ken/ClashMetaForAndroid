@@ -63,7 +63,7 @@ func runStartupDelayTest(ctx context.Context) {
 		return
 	}
 	log.Infoln("Startup delay test begin, groups: %d", len(names))
-	reuse := map[string]uint16{}
+	reuse := map[string]startupDelayReuseEntry{}
 	for _, name := range names {
 		if ctx.Err() != nil {
 			return
@@ -156,10 +156,21 @@ func filterStartupGroups(names []string) []string {
 	return result
 }
 
+type startupDelayReuseEntry struct {
+	delay     uint16
+	timeoutMs int
+}
+
+func canReuseStartupDelay(entry startupDelayReuseEntry, timeoutMs int) bool {
+	if entry.delay > 0 {
+		return true
+	}
+	return entry.timeoutMs <= 0 || timeoutMs <= 0 || entry.timeoutMs >= timeoutMs
+}
+
 // testStartupGroup reports false when the profile was replaced or the pass was
-// cancelled. A settled delay of 0 means the node failed and must not be probed
-// again for a later group.
-func testStartupGroup(ctx context.Context, name string, reuse map[string]uint16) bool {
+// cancelled, or true once all group members are settled.
+func testStartupGroup(ctx context.Context, name string, reuse map[string]startupDelayReuseEntry) bool {
 	p := coreTunnel.Proxies()[name]
 	if p == nil || ctx.Err() != nil {
 		return ctx.Err() == nil
@@ -219,12 +230,12 @@ func testStartupGroup(ctx context.Context, name string, reuse map[string]uint16)
 			}
 			proxyName := proxy.Name()
 			reuseMu.Lock()
-			settledDelay, settled := reuse[proxyName]
+			cachedReuse, settled := reuse[proxyName]
 			reuseMu.Unlock()
-			if settled {
-				if startupDelayPassed(settledDelay, timeoutMs) {
-					recordReusedStartupDelay(proxy, testURL, settledDelay)
-					early.onResult(proxyName, int(settledDelay))
+			if settled && canReuseStartupDelay(cachedReuse, timeoutMs) {
+				if startupDelayPassed(cachedReuse.delay, timeoutMs) {
+					recordReusedStartupDelay(proxy, testURL, cachedReuse.delay)
+					early.onResult(proxyName, int(cachedReuse.delay))
 					notifyStartupGroupRefresh(name)
 					succeeded.Add(1)
 				}
@@ -244,9 +255,9 @@ func testStartupGroup(ctx context.Context, name string, reuse map[string]uint16)
 			passed := testErr == nil && startupDelayPassed(delay, timeoutMs)
 			reuseMu.Lock()
 			if passed {
-				reuse[proxyName] = delay
+				reuse[proxyName] = startupDelayReuseEntry{delay: delay, timeoutMs: timeoutMs}
 			} else {
-				reuse[proxyName] = 0
+				reuse[proxyName] = startupDelayReuseEntry{delay: 0, timeoutMs: timeoutMs}
 			}
 			reuseMu.Unlock()
 			if !passed {
