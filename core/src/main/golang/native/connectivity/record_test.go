@@ -41,29 +41,32 @@ func TestRecordingCountsBothOutcomesDuringBurst(t *testing.T) {
 	}
 }
 
-func TestRecordingPenaltyFollowsDeadline(t *testing.T) {
+func TestRecordingPenaltyFollowsUnifiedBaseline(t *testing.T) {
 	ClearAll()
 	t.Cleanup(ClearAll)
 	RecordDelayTestResult("short", 0, 1000)
 	RecordDelayTestResult("long", 0, 10000)
 	today := todayKey(time.Now())
-	if got := statsCache["short"].Days[today].DelaySum; got != 1000 {
-		t.Fatalf("short deadline penalty = %d; want 1000", got)
+	if got := statsCache["short"].Days[today].DelaySum; got != defaultPenaltyDelayMs {
+		t.Fatalf("short deadline penalty = %d; want %d", got, defaultPenaltyDelayMs)
 	}
-	if got := statsCache["long"].Days[today].DelaySum; got != 10000 {
-		t.Fatalf("long deadline penalty = %d; want 10000", got)
-	}
-	ctx := BuildScoreContext()
-	if ctx.ScoreFor("short") <= ctx.ScoreFor("long") {
-		t.Fatal("a longer deadline must cost more per failure")
+	if got := statsCache["long"].Days[today].DelaySum; got != defaultPenaltyDelayMs {
+		t.Fatalf("long deadline penalty = %d; want %d", got, defaultPenaltyDelayMs)
 	}
 	RecordDelayTestResult("unset", 0, 0)
 	if got := statsCache["unset"].Days[today].DelaySum; got != defaultPenaltyDelayMs {
 		t.Fatalf("unset deadline penalty = %d; want %d", got, defaultPenaltyDelayMs)
 	}
 	RecordDelayTestResult("boundary", 1000, 1000)
-	if counts := statsCache["boundary"].Days[todayKey(time.Now())]; counts.Failure != 1 {
-		t.Fatalf("deadline boundary must agree with group test failure: %+v", counts)
+	if counts := statsCache["boundary"].Days[todayKey(time.Now())]; counts.Failure != 1 || counts.DelaySum != defaultPenaltyDelayMs {
+		t.Fatalf("deadline boundary must fail with unified penalty: %+v", counts)
+	}
+	if entry := statsCache["short"]; entry.ConsecutiveFailures != 1 || entry.LastFailureAt <= 0 {
+		t.Fatalf("expected cf=1 and lf>0 after failure, got %+v", entry)
+	}
+	RecordDelayTestResult("short", 150, 1500)
+	if entry := statsCache["short"]; entry.ConsecutiveFailures != 0 || entry.LastSuccessAt < entry.LastFailureAt {
+		t.Fatalf("expected cf reset to 0 after success, got %+v", entry)
 	}
 }
 

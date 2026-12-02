@@ -28,15 +28,18 @@ func TestDisplayScoreLogScale(t *testing.T) {
 func TestScoreRowsSortBeyondDisplayCeiling(t *testing.T) {
 	ClearAll()
 	t.Cleanup(ClearAll)
+	RecordDelayTestResult("dead-few", 100, 5000)
 	for i := 0; i < 50; i++ {
-		RecordDelayTestResult("dead-short", 0, 6000)
-		RecordDelayTestResult("dead-long", 0, 9000)
+		RecordDelayTestResult("dead-few", 0, 5000)
 	}
-	rows := QueryScoreRows([]string{"dead-long", "dead-short"})
+	for i := 0; i < 55; i++ {
+		RecordDelayTestResult("dead-all", 0, 5000)
+	}
+	rows := QueryScoreRows([]string{"dead-all", "dead-few"})
 	if rows[0].Score != 0 || rows[1].Score != 0 {
 		t.Fatalf("both nodes are past the display ceiling: %+v", rows)
 	}
-	if rows[0].Name != "dead-short" {
+	if rows[0].Name != "dead-few" {
 		t.Fatalf("clamped display score must not decide order: %+v", rows)
 	}
 }

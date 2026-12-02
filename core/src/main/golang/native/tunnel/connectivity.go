@@ -145,7 +145,7 @@ func HealthCheckWithTimeout(name string, timeoutMs int, concurrency int) (result
 	if concurrency > result.Tested {
 		concurrency = result.Tested
 	}
-	orderedMembers := sortProxiesByConnectivityScore(members)
+	orderedMembers := sortProxiesByConnectivityScoreForGroup(members, name)
 	orderedNames := make([]string, len(orderedMembers))
 	for i, proxy := range orderedMembers {
 		orderedNames[i] = proxy.Name()
@@ -257,6 +257,10 @@ func resetGroupConnectTimes(group outboundgroup.ProxyGroup) {
 }
 
 func sortProxiesByConnectivityScore(proxies []C.Proxy) []C.Proxy {
+	return sortProxiesByConnectivityScoreForGroup(proxies, "")
+}
+
+func sortProxiesByConnectivityScoreForGroup(proxies []C.Proxy, groupName string) []C.Proxy {
 	if len(proxies) <= 1 {
 		return proxies
 	}
@@ -269,7 +273,7 @@ func sortProxiesByConnectivityScore(proxies []C.Proxy) []C.Proxy {
 	}
 	out := make([]C.Proxy, 0, len(proxies))
 	seen := make(map[string]struct{}, len(proxies))
-	for _, name := range connectivity.SortNamesByConnectivity(names) {
+	for _, name := range connectivity.SortNamesByConnectivityForGroup(names, groupName) {
 		px, ok := byName[name]
 		if !ok {
 			continue
@@ -332,7 +336,7 @@ func ApplyRuntimeConnectivityOrder(name string) bool {
 	if len(proxies) <= 1 {
 		return false
 	}
-	ordered := sortProxiesByConnectivityScore(proxies)
+	ordered := sortProxiesByConnectivityScoreForGroup(proxies, name)
 	sorted := make([]string, len(ordered))
 	for i, proxy := range ordered {
 		sorted[i] = proxy.Name()

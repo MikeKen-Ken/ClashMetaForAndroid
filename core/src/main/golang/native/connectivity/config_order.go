@@ -52,6 +52,7 @@ func sortGroupProxiesField(group map[string]any) {
 	if !shouldApplyConnectivityOrder(group) {
 		return
 	}
+	groupName, _ := group["name"].(string)
 	raw, ok := group["proxies"]
 	if !ok || raw == nil {
 		return
@@ -69,7 +70,7 @@ func sortGroupProxiesField(group map[string]any) {
 		if len(names) <= 1 {
 			return
 		}
-		sorted := SortNamesByConnectivity(names)
+		sorted := SortNamesByConnectivityForGroup(names, groupName)
 		out := make([]any, len(sorted))
 		for i, name := range sorted {
 			out[i] = name
@@ -79,7 +80,7 @@ func sortGroupProxiesField(group map[string]any) {
 		if len(list) <= 1 {
 			return
 		}
-		group["proxies"] = SortNamesByConnectivity(list)
+		group["proxies"] = SortNamesByConnectivityForGroup(list, groupName)
 	}
 }
 

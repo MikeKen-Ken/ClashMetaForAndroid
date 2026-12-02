@@ -69,10 +69,10 @@ class UiStore(context: Context) {
         defaultValue = 24,
     )
 
-    /** 0 disables automatic runtime YAML downloads. Allowed values: 0, 1, 6, 12, 24. */
+    /** Default 6h automatic runtime YAML downloads. 0 disables. Allowed values: 0, 1, 6, 12, 24. */
     var runtimeYamlAutoDownloadIntervalHours: Int by store.int(
         key = "runtime_yaml_auto_download_interval_hours",
-        defaultValue = 0,
+        defaultValue = 6,
     )
 
     /** True uses UDP-capable synced profile; false uses all-nodes synced companion profile. */

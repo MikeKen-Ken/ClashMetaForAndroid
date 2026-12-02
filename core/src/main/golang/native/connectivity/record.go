@@ -21,3 +21,20 @@ func RecordDelayTestResult(proxyName string, delay int, timeoutMs int) {
 		name: proxyName, delay: delay, timeout: timeoutMs, at: time.Now(),
 	})
 }
+
+// RecordPassiveThroughput updates a proxy's asymmetric EWMA throughput estimate
+// without blocking the statistic ticker.
+func RecordPassiveThroughput(proxyName string, kbps int64) {
+	switch proxyName {
+	case "", "DIRECT", "REJECT", "REJECT-DROP", "PASS", "COMPATIBLE":
+		return
+	}
+	if kbps <= 0 {
+		return
+	}
+	statsRecordWriter.recordAsync(statsRecordSample{
+		name:           proxyName,
+		throughputKbps: kbps,
+		at:             time.Now(),
+	})
+}

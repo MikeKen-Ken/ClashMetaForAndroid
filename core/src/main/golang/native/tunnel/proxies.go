@@ -109,7 +109,7 @@ func QueryProxyGroup(name string, sortMode SortMode, uiSubtitlePattern *regexp2.
 	proxies := convertProxies(g.Proxies(), testURL, uiSubtitlePattern, scoreCtx)
 	// 	proxies := collectProviders(g.Providers(), uiSubtitlePattern)
 
-	sortProxyViews(proxies, sortMode, g.Type())
+	sortProxyViews(proxies, sortMode, g.Type(), name)
 
 	nowIsManual := false
 	if manualable, ok := g.(outboundgroup.NowIsManualAble); ok {
@@ -140,7 +140,7 @@ func QueryProxyGroup(name string, sortMode SortMode, uiSubtitlePattern *regexp2.
 // 它不能被任何排序模式改动（含标题排序），否则界面看起来就像换了选中节点。
 // url-test / fallback 这类自动选组才按速度（延迟 / 评分）重排：它们的成员
 // 顺序本身就是测速结果。延迟数字仍然照常显示。
-func sortProxyViews(proxies []*Proxy, sortMode SortMode, adapterType C.AdapterType) {
+func sortProxyViews(proxies []*Proxy, sortMode SortMode, adapterType C.AdapterType, groupName string) {
 	if adapterType == C.Selector {
 		return
 	}
@@ -169,13 +169,13 @@ func sortProxyViews(proxies []*Proxy, sortMode SortMode, adapterType C.AdapterTy
 		sort.Sort(wrapper)
 	case Score:
 		if speedSortable {
-			sortProxiesByConnectivity(proxies)
+			sortProxiesByConnectivityForGroup(proxies, groupName)
 		}
 	case Default:
 		// Same score order url-test / fallback walks. `now` is still the first
 		// healthy member, so a dead top-score node can sit above the node in use.
 		if speedSortable {
-			sortProxiesByConnectivity(proxies)
+			sortProxiesByConnectivityForGroup(proxies, groupName)
 		}
 	default:
 	}

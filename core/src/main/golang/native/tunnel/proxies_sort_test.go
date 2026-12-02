@@ -28,7 +28,7 @@ func TestSortProxyViewsNeverReordersSelector(t *testing.T) {
 			{Name: "JP", Title: "JP", Delay: 300},
 		}
 
-		sortProxyViews(proxies, mode, C.Selector)
+		sortProxyViews(proxies, mode, C.Selector, "Direct")
 
 		got := proxyViewNames(proxies)
 		want := []string{"DIRECT", "Auto", "JP"}
@@ -47,7 +47,7 @@ func TestSortProxyViewsSortsAutoGroupByDelay(t *testing.T) {
 		{Name: "dead", Title: "dead", Delay: 0},
 	}
 
-	sortProxyViews(proxies, Delay, C.Fallback)
+	sortProxyViews(proxies, Delay, C.Fallback, "Auto")
 
 	got := proxyViewNames(proxies)
 	want := []string{"dead", "fast", "slow"}
@@ -64,7 +64,7 @@ func TestSortProxyViewsSortsAutoGroupByTitle(t *testing.T) {
 		{Name: "Auto", Title: "Auto"},
 	}
 
-	sortProxyViews(proxies, Title, C.Fallback)
+	sortProxyViews(proxies, Title, C.Fallback, "Auto")
 
 	got := proxyViewNames(proxies)
 	if got[0] != "Auto" || got[1] != "JP" {

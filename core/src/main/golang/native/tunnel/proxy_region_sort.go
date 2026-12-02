@@ -7,6 +7,10 @@ import (
 )
 
 func sortProxiesByConnectivity(proxies []*Proxy) {
+	sortProxiesByConnectivityForGroup(proxies, "")
+}
+
+func sortProxiesByConnectivityForGroup(proxies []*Proxy, groupName string) {
 	if len(proxies) <= 1 {
 		return
 	}
@@ -15,7 +19,7 @@ func sortProxiesByConnectivity(proxies []*Proxy) {
 	for i, p := range proxies {
 		names[i] = p.Name
 	}
-	sorted := connectivity.SortNamesByConnectivity(names)
+	sorted := connectivity.SortNamesByConnectivityForGroup(names, groupName)
 	indexByName := make(map[string]int, len(sorted))
 	for i, name := range sorted {
 		indexByName[name] = i

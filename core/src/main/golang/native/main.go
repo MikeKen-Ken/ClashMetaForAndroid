@@ -17,6 +17,7 @@ import (
 	"cfa/native/tunnel"
 
 	"github.com/metacubex/mihomo/log"
+	"github.com/metacubex/mihomo/tunnel/statistic"
 )
 
 func main() {
@@ -32,6 +33,7 @@ func coreInit(home, versionName, gitVersion C.c_string, sdkVersion C.int) {
 
 	delegate.Init(h, v, g, s)
 	delegate.SetRecordProxyConnectivityTestFunc(connectivity.RecordDelayTestResult)
+	statistic.SetThroughputObserver(connectivity.RecordPassiveThroughput)
 
 	reset()
 }
