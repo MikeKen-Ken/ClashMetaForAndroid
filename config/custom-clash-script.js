@@ -4,6 +4,12 @@ function main(config) {
     const FALLBACK = "Final";
     /** 收录所有支持 Google（含 Gemini / AI Studio / Antigravity）的地区节点：Google 系 + AI / Unity / DeepSeek 统一走这里 */
     const GOOGLE = "Google";
+    /** 下载/大流量入口（select）：默认 Download-Auto，可手动秒切 Auto 作为逃生口 */
+    const DOWNLOAD = "Download";
+    /** 下载自动回退组（fallback）：仅放指定海外节点，末尾附 Auto 自动兜底 */
+    const DOWNLOAD_AUTO = "Download-Auto";
+    /** 独立模式（无桌面预构建组）下 Download-Auto 默认收录的订阅标记 */
+    const DOWNLOAD_SUB_MARK = "✅";
     /** 不支持 Google / Gemini / AI Studio / Antigravity 的国家/地区国旗（中国大陆、港澳、俄白及受制裁/受限地区） */
     const UNSUPPORTED_GOOGLE_FLAGS = new Set([
         "🇨🇳", // 中国大陆
@@ -44,6 +50,8 @@ function main(config) {
     const PROXY_GROUP_ORDER = [
         AUTO,
         GOOGLE,
+        DOWNLOAD,
+        DOWNLOAD_AUTO,
         DIRECT,
         FALLBACK,
         PROXY_GROUP_ORDER_REST,
@@ -72,6 +80,10 @@ function main(config) {
         // { type: "MATCH", target: "REJECT" }, // reject all
         // { type: "DOMAIN-SUFFIX", pattern: "example.com", target: AUTO },
         // { type: "PROCESS-NAME", pattern: "YourApp.exe", target: AUTO },
+        { type: "IP-CIDR", pattern: "130.94.32.254/32", target: DIRECT, noResolve: true },
+        { type: "IP-CIDR", pattern: "130.94.45.104/32", target: DIRECT, noResolve: true },
+        { type: "IP-CIDR", pattern: "23.95.79.141/32", target: DIRECT, noResolve: true },
+        { type: "IP-CIDR", pattern: "23.95.79.153/32", target: DIRECT, noResolve: true },
     ];
 
     /** @param {{ type: string; pattern?: string; target: string; noResolve?: boolean }} rule */
@@ -211,7 +223,7 @@ function main(config) {
                 return name;
             };
 
-            const groupNames = new Set([AUTO, GOOGLE, DIRECT, FALLBACK]);
+            const groupNames = new Set([AUTO, GOOGLE, DOWNLOAD, DOWNLOAD_AUTO, DIRECT, FALLBACK]);
             for (const g of config["proxy-groups"]) {
                 if (g && typeof g.name === "string" && g.name) {
                     groupNames.add(g.name);
@@ -233,6 +245,40 @@ function main(config) {
                 return flags;
             };
 
+            const isCleanProxyName = (proxy) =>
+                typeof proxy === "string" &&
+                !groupNames.has(proxy) &&
+                !BUILTIN_POLICY_NAMES.has(proxy) &&
+                !INFO_NODE_RE.test(proxy);
+
+            const JAPAN_NAME_RE = /日本|东京|大阪|名古屋|京都|福冈|札幌|横滨|Japan|Tokyo|Osaka/i;
+            const JAPAN_CODE_RE = /(?:^|[^A-Za-z])(?:JP|JPN|NRT|HND|KIX)(?:$|[^A-Za-z])/i;
+            const CHINA_MAINLAND_NAME_RE =
+                /中国(?!台湾|台北|高雄|台中|台南)|大陆|回国|China|Mainland/i;
+            const CHINA_MAINLAND_CODE_RE = /(?:^|[^A-Za-z])CN(?!2)(?:$|[^A-Za-z])/i;
+
+            const isJapanNode = (proxy) => {
+                if (!isCleanProxyName(proxy)) {
+                    return false;
+                }
+                const flags = extractRegionFlags(proxy);
+                if (flags.length > 0) {
+                    return flags[flags.length - 1] === "🇯🇵";
+                }
+                return JAPAN_NAME_RE.test(proxy) || JAPAN_CODE_RE.test(proxy);
+            };
+
+            const isChinaMainlandNode = (proxy) => {
+                if (typeof proxy !== "string") {
+                    return false;
+                }
+                const flags = extractRegionFlags(proxy);
+                if (flags.length > 0) {
+                    return flags[flags.length - 1] === "🇨🇳";
+                }
+                return CHINA_MAINLAND_NAME_RE.test(proxy) || CHINA_MAINLAND_CODE_RE.test(proxy);
+            };
+
             /**
              * 支持 Google（含 Gemini / AI Studio / Antigravity）的地区节点：
              * 在裁剪尾字母前判定，且排除策略组、内置策略与订阅信息伪节点；
@@ -240,12 +286,7 @@ function main(config) {
              * 无国旗时回退中英文地区名与安全缩写匹配。
              */
             const isGoogleSupportedRegionNode = (proxy) => {
-                if (
-                    typeof proxy !== "string" ||
-                    groupNames.has(proxy) ||
-                    BUILTIN_POLICY_NAMES.has(proxy) ||
-                    INFO_NODE_RE.test(proxy)
-                ) {
+                if (!isCleanProxyName(proxy)) {
                     return false;
                 }
                 const flags = extractRegionFlags(proxy);
@@ -279,16 +320,68 @@ function main(config) {
                 autoIndex = config["proxy-groups"].indexOf(autoGroup);
             }
 
+            const existingDownloadAutoIndex = config["proxy-groups"].findIndex(
+                (g, idx) => idx !== autoIndex && g && g.name === DOWNLOAD_AUTO
+            );
+            const hasPreconfiguredDownloadAuto = existingDownloadAutoIndex >= 0;
+            const existingDownloadAutoGroup = hasPreconfiguredDownloadAuto
+                ? config["proxy-groups"][existingDownloadAutoIndex]
+                : null;
+            if (hasPreconfiguredDownloadAuto) {
+                config["proxy-groups"].splice(existingDownloadAutoIndex, 1);
+                autoIndex = config["proxy-groups"].indexOf(autoGroup);
+            }
+
+            const existingDownloadIndex = config["proxy-groups"].findIndex(
+                (g, idx) => idx !== autoIndex && g && g.name === DOWNLOAD
+            );
+            if (existingDownloadIndex >= 0) {
+                config["proxy-groups"].splice(existingDownloadIndex, 1);
+                autoIndex = config["proxy-groups"].indexOf(autoGroup);
+            }
+
             const rawGoogleSourceProxies = hasPreconfiguredGoogle
                 ? Array.isArray(existingGoogleGroup?.proxies)
                     ? existingGoogleGroup.proxies
                     : []
                 : rawAutoProxies;
-            const googleMatcher = hasPreconfiguredGoogle
-                ? isGoogleSupportedRegionNode
-                : isGoogleSupportedNode;
-            const googleIndexes = rawGoogleSourceProxies
-                .map((proxy, index) => (googleMatcher(proxy) ? index : -1))
+            let googleIndexes;
+            if (hasPreconfiguredGoogle) {
+                // 桌面端已按用户的订阅与地区筛选生成 Google 组：仅清理伪节点/组名引用，尊重用户在界面上的国家选择
+                googleIndexes = rawGoogleSourceProxies
+                    .map((proxy, index) => (isCleanProxyName(proxy) ? index : -1))
+                    .filter((index) => index >= 0);
+            } else {
+                const japanGoogleIndexes = rawGoogleSourceProxies
+                    .map((proxy, index) =>
+                        isJapanNode(proxy) && !EXCLUDED_GOOGLE_SUB_MARKS.some((mark) => proxy.includes(mark))
+                            ? index
+                            : -1
+                    )
+                    .filter((index) => index >= 0);
+                googleIndexes =
+                    japanGoogleIndexes.length > 0
+                        ? japanGoogleIndexes
+                        : rawGoogleSourceProxies
+                              .map((proxy, index) => (isGoogleSupportedNode(proxy) ? index : -1))
+                              .filter((index) => index >= 0);
+            }
+
+            const rawDownloadSourceProxies = hasPreconfiguredDownloadAuto
+                ? Array.isArray(existingDownloadAutoGroup?.proxies)
+                    ? existingDownloadAutoGroup.proxies
+                    : []
+                : rawAutoProxies;
+            const downloadAutoIndexes = rawDownloadSourceProxies
+                .map((proxy, index) => {
+                    if (!isCleanProxyName(proxy)) {
+                        return -1;
+                    }
+                    if (hasPreconfiguredDownloadAuto) {
+                        return index;
+                    }
+                    return proxy.includes(DOWNLOAD_SUB_MARK) && !isChinaMainlandNode(proxy) ? index : -1;
+                })
                 .filter((index) => index >= 0);
 
             const rawProxyNames = new Set();
@@ -342,6 +435,20 @@ function main(config) {
                 console.warn(`未匹配到支持 Google 的地区节点，${GOOGLE} 策略组回退为源节点列表`);
             }
 
+            const renamedDownloadSourceProxies = hasPreconfiguredDownloadAuto
+                ? rawDownloadSourceProxies.map((proxy) => proxyRenameMap.get(proxy) ?? proxy)
+                : autoGroupProxies;
+            const downloadSeen = new Set();
+            const downloadAutoProxies = downloadAutoIndexes
+                .map((index) => renamedDownloadSourceProxies[index])
+                .filter((name) => {
+                    if (!name || downloadSeen.has(name)) {
+                        return false;
+                    }
+                    downloadSeen.add(name);
+                    return true;
+                });
+
             // Google 收录支持 Google 的地区节点；整份继承 Auto 的 fallback / url / interval /
             // max-connect-times，才会自己测速、参与积分重排，
             // 并在标题后显示 (connectTimes/maxConnectTimes)。
@@ -351,11 +458,38 @@ function main(config) {
                 proxies: googleProxies.length > 0 ? googleProxies : [...googleFallbackProxies],
             };
 
-            config["proxy-groups"].splice(autoIndex + 1, 0, googleGroup);
+            const downloadGroup = {
+                name: DOWNLOAD,
+                type: "select",
+                proxies: [DOWNLOAD_AUTO, AUTO],
+            };
+
+            const downloadAutoGroup = {
+                ...autoGroup,
+                name: DOWNLOAD_AUTO,
+                type: "fallback",
+                url: "https://www.gstatic.com/generate_204",
+                interval: 600,
+                timeout: 1500,
+                "max-failed-times": 1,
+                "max-connect-times": 15,
+                "expected-status": 204,
+                lazy: true,
+                "disable-udp": false,
+                proxies: downloadAutoProxies.length > 0 ? downloadAutoProxies : [AUTO],
+            };
+
+            config["proxy-groups"].splice(autoIndex + 1, 0, googleGroup, downloadGroup, downloadAutoGroup);
 
             const nodeGroupNames = [autoGroup.name, GOOGLE];
             config["proxy-groups"].forEach((group) => {
-                if (!group || group === autoGroup || group === googleGroup) {
+                if (
+                    !group ||
+                    group === autoGroup ||
+                    group === googleGroup ||
+                    group === downloadGroup ||
+                    group === downloadAutoGroup
+                ) {
                     return;
                 }
                 if (group.name === DEFAULT_DIRECT || group.name === DIRECT) {
@@ -444,6 +578,14 @@ function main(config) {
             ["c-pxy", "c-pxy.mrs", "domain", "mrs"],
             ["c-jp", "c-jp.mrs", "domain", "mrs"],
             ["c-dir", "c-dir.mrs", "domain", "mrs"],
+            ["c-dl", "c-dl.mrs", "domain", "mrs"],
+
+            // Telegram（MetaCubeX geosite + DustinWin telegramip）→ Download 组
+            ["telegram", "telegram.mrs", "domain", "mrs", 86400, `${METACUBEX_GEO_BASE}/geosite/telegram.mrs`],
+            ["telegramip", "telegramip.mrs", "ipcidr", "mrs", 86400],
+
+            // 容器镜像仓库（Docker / GHCR / GCR / Quay 等，仅 9 条纯镜像域名）→ Download 组
+            ["container", "category-container.mrs", "domain", "mrs", 86400, `${METACUBEX_GEO_BASE}/geosite/category-container.mrs`],
 
             // Google 系（MetaCubeX meta-rules-dat）：geosite:google 已含 YouTube / Gemini / Drive / googleapis.cn
             // 第 6 项为完整 URL，覆盖默认 `${base}/${filename}` 拼接
@@ -514,6 +656,9 @@ function main(config) {
 
             { kind: "direct", names: ["c-proc-dir", "c-dir"] },
 
+            // 大流量下载与 Telegram 媒体：位于 ai 之前避免被 ai 里的 +.hf.co 截胡
+            { kind: "proxy", names: ["c-dl", "telegram", "telegramip"], target: DOWNLOAD },
+
             // 进程 / 域名 / AI 三组 → Google 组（支持 Google 的地区节点）；
             // 位于 c-dir 之后，写进 c-dir 的域名照旧优先直连
             { kind: "proxy", names: ["c-proc-jp", "c-jp", "ai"], target: GOOGLE },
@@ -532,6 +677,8 @@ function main(config) {
                     "cnip",
                 ],
             },
+
+            { kind: "proxy", name: "container", target: DOWNLOAD },
 
             { kind: "footer" },
         ];
@@ -560,7 +707,9 @@ function main(config) {
 
         if (config.proxies) {
             config.proxies = config.proxies.map((proxy) => {
-                proxy.udp = true;
+                if (proxy.udp !== false) {
+                    proxy.udp = true;
+                }
                 return proxy;
             });
         }
