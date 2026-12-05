@@ -14,8 +14,8 @@ func TestDecayWeightHalvesEveryHalfLife(t *testing.T) {
 	if DecayWeight(0) != 1 {
 		t.Fatalf("today weight = %v, want 1", DecayWeight(0))
 	}
-	if diff := DecayWeight(3) - 0.5; diff < -1e-9 || diff > 1e-9 {
-		t.Fatalf("3-day weight = %v, want 0.5", DecayWeight(3))
+	if diff := DecayWeight(3) - 0.25; diff < -1e-9 || diff > 1e-9 {
+		t.Fatalf("3-day weight = %v, want 0.25", DecayWeight(3))
 	}
 	if DecayWeight(30) != 0 {
 		t.Fatalf("30-day weight = %v, want 0", DecayWeight(30))
@@ -759,7 +759,7 @@ func TestPassiveThroughputEWMAAndSyncMerge(t *testing.T) {
 		{name: "pipe", throughputKbps: 20_000, at: now.Add(3 * time.Second)},
 	})
 	entry := statsCache["pipe"]
-	if entry.ThroughputKbps != 13758 || entry.ThroughputSamples != 3 || entry.Days[today].Success != 1 {
+	if entry.ThroughputKbps != 13015 || entry.ThroughputSamples != 3 || entry.Days[today].Success != 1 {
 		t.Fatalf("unexpected EWMA entry: %+v", entry)
 	}
 
@@ -1172,5 +1172,65 @@ func TestDailyCapAndRecentFailRatePreventStaleLossyNodeLockIn(t *testing.T) {
 	}
 	if got := computeThroughputDeltaMs(lossy, ScoreProfileGoogle, nowSec); got != 0 {
 		t.Fatalf("expected neutral 0ms delta for 600 KiB/s Google video stream, got %v", got)
+	}
+}
+
+func TestGoogleProfileDemotesThrottledNodeWithOldHistory(t *testing.T) {
+	now := time.Now()
+	today := todayKey(now)
+	fiveDaysAgo := now.AddDate(0, 0, -5).Format("2006-01-02")
+	nowSec := now.Unix()
+
+	throttledDays := map[string]dayCounts{
+		fiveDaysAgo: {Success: 50, Failure: 0, DelaySum: 50 * 240},
+		today:       {Success: 45, Failure: 5, DelaySum: 45*640 + 5*5000},
+	}
+	cleanDays := map[string]dayCounts{
+		fiveDaysAgo: {Success: 50, Failure: 0, DelaySum: 50 * 900},
+		today:       {Success: 50, Failure: 0, DelaySum: 50 * 500},
+	}
+	fastDays := map[string]dayCounts{
+		fiveDaysAgo: {Success: 50, Failure: 0, DelaySum: 50 * 750},
+		today:       {Success: 46, Failure: 4, DelaySum: 46*680 + 4*5000},
+	}
+
+	throttled := sumWeightedDays(throttledDays, now)
+	throttled.LastSuccessAt = nowSec
+	throttled.ThroughputKbps = 245
+	throttled.ThroughputSamples = 200
+	throttled.ThroughputUpdatedAt = nowSec
+
+	clean := sumWeightedDays(cleanDays, now)
+	clean.LastSuccessAt = nowSec
+
+	fast := sumWeightedDays(fastDays, now)
+	fast.LastSuccessAt = nowSec
+	fast.ThroughputKbps = 1000
+	fast.ThroughputSamples = 50
+	fast.ThroughputUpdatedAt = nowSec
+
+	byProxy := map[string]WeightedStats{
+		"throttled-old-star": throttled,
+		"clean-recent":       clean,
+		"fast-1000kbps":      fast,
+	}
+	ctx := ScoreContext{
+		byProxy:      byProxy,
+		priorDelayMs: computePriorEffectiveDelayMsFromProxies(byProxy),
+		nowSec:       nowSec,
+	}
+	if ctx.ScoreForGroup("clean-recent", "Google") <= ctx.ScoreForGroup("throttled-old-star", "Google") {
+		t.Fatalf("clean-recent (%v) should outrank throttled-old-star (%v) in Google",
+			ctx.ScoreForGroup("clean-recent", "Google"), ctx.ScoreForGroup("throttled-old-star", "Google"))
+	}
+	if ctx.ScoreForGroup("fast-1000kbps", "Google") <= ctx.ScoreForGroup("throttled-old-star", "Google") {
+		t.Fatalf("fast-1000kbps (%v) should outrank throttled-old-star (%v) in Google",
+			ctx.ScoreForGroup("fast-1000kbps", "Google"), ctx.ScoreForGroup("throttled-old-star", "Google"))
+	}
+	neutral := WeightedStats{
+		Success: 20, DelaySum: 20 * 400, ThroughputKbps: 600, ThroughputSamples: 10, ThroughputUpdatedAt: nowSec,
+	}
+	if got := computeThroughputDeltaMs(neutral, ScoreProfileGoogle, nowSec); got != 0 {
+		t.Fatalf("expected 600 KB/s Google stream to stay neutral (0ms), got %v", got)
 	}
 }

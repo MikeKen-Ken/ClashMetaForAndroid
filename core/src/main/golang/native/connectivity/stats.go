@@ -16,7 +16,7 @@ import (
 
 const (
 	retentionDays                  = 30
-	decayHalfLifeDays              = 3.0
+	decayHalfLifeDays              = 1.5
 	priorVirtualSamples            = 12.0
 	fallbackDelayMs                = 400.0
 	priorMinDelayMs                = 150.0
@@ -39,10 +39,10 @@ const (
 	recentFailRateMaxPenaltyMs      = 2500.0
 	throughputMaxKbps         int64 = 500_000
 	throughputMaxSamples     int64 = 200
-	throughputStaleResetSecs int64 = 7 * 86400
+	throughputStaleResetSecs int64 = 2 * 86400
 	throughputRetentionSecs  int64 = 30 * 86400
 	throughputUpAlpha              = 0.45
-	throughputDownAlpha            = 0.15
+	throughputDownAlpha            = 0.30
 	maxSafeCount             int64 = 9_007_199_254_740_991
 	maxFutureTimestampSkew   int64 = 300
 )
@@ -470,7 +470,7 @@ func computeThroughputDeltaMs(stats WeightedStats, profile ScoreProfile, nowSec 
 	switch profile {
 	case ScoreProfileDownload:
 		if tp < 1024.0 {
-			return 450.0 * ((1024.0 - tp) / 1024.0) * w
+			return 900.0 * ((1024.0 - tp) / 1024.0) * w
 		}
 		if tp >= 4096.0 {
 			gain := math.Min(1.0, math.Log2(tp/4096.0)/3.5)
@@ -479,16 +479,16 @@ func computeThroughputDeltaMs(stats WeightedStats, profile ScoreProfile, nowSec 
 		return 0
 	case ScoreProfileGoogle:
 		if tp < 512.0 {
-			return 350.0 * ((512.0 - tp) / 512.0) * w
+			return 1000.0 * ((512.0 - tp) / 512.0) * w
 		}
-		if tp >= 1536.0 {
-			bonus := math.Min(1.0, math.Log2(tp/1536.0)/4.0)
-			return -120.0 * bonus * w
+		if tp >= 768.0 {
+			bonus := math.Min(1.0, math.Log2(tp/768.0)/4.0)
+			return -180.0 * bonus * w
 		}
 		return 0
 	default:
 		if tp < 512.0 {
-			return 250.0 * ((512.0 - tp) / 512.0) * w
+			return 500.0 * ((512.0 - tp) / 512.0) * w
 		}
 		if tp >= 2048.0 {
 			bonus := math.Min(1.0, math.Log2(tp/2048.0)/4.0)
