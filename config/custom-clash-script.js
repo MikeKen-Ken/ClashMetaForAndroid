@@ -25,10 +25,11 @@ function main(config) {
         "🇨🇺", // 古巴
         "🇻🇪", // 委内瑞拉
         "🇦🇫", // 阿富汗
+        "🇲🇲", // 缅甸
     ]);
     /** 无国旗节点兜底匹配不支持 Google 的地区名称（保留中国台湾/台北等） */
     const UNSUPPORTED_GOOGLE_NAME_RE =
-        /香港|Hong\s*Kong|澳门|Macau|Macao|中国(?!台湾|台北|高雄|台中|台南)|大陆|回国|China|Mainland|俄罗斯|莫斯科|圣彼得堡|Russia|Moscow|白俄罗斯|明斯克|Belarus|伊朗|德黑兰|Iran|朝鲜|北韩|North\s*Korea|DPRK|古巴|Cuba|叙利亚|Syria|委内瑞拉|Venezuela|阿富汗|Afghanistan|克里米亚|Crimea/i;
+        /香港|Hong\s*Kong|澳门|Macau|Macao|中国(?!台湾|台北|高雄|台中|台南)|大陆|回国|China|Mainland|俄罗斯|莫斯科|圣彼得堡|Russia|Moscow|白俄罗斯|明斯克|Belarus|伊朗|德黑兰|Iran|朝鲜|北韩|North\s*Korea|DPRK|古巴|Cuba|叙利亚|Syria|委内瑞拉|Venezuela|阿富汗|Afghanistan|缅甸|Myanmar|Burma|克里米亚|Crimea/i;
     /** 无国旗节点安全缩写匹配（CN(?!2) 避开 CN2 线路；不匹配 CU/BY 避免误伤联通 CU9929 或英文 by） */
     const UNSUPPORTED_GOOGLE_CODE_RE =
         /(?:^|[^A-Za-z])(?:HK(?:G|T|BN|IX)?|MO|RU|CN(?!2))(?:$|[^A-Za-z])/i;
@@ -349,9 +350,9 @@ function main(config) {
                 : rawAutoProxies;
             let googleIndexes;
             if (hasPreconfiguredGoogle) {
-                // 桌面端已按用户的订阅与地区筛选生成 Google 组：仅清理伪节点/组名引用，尊重用户在界面上的国家选择
+                // 桌面端已按用户的订阅与地区筛选生成 Google 组：兜底排除不支持 Google/AI 的地区，同时清理伪节点/组名引用
                 googleIndexes = rawGoogleSourceProxies
-                    .map((proxy, index) => (isCleanProxyName(proxy) ? index : -1))
+                    .map((proxy, index) => (isGoogleSupportedRegionNode(proxy) ? index : -1))
                     .filter((index) => index >= 0);
             } else {
                 googleIndexes = rawGoogleSourceProxies
