@@ -154,6 +154,8 @@ function main(config) {
         type: "fallback",
         url: "https://www.gstatic.com/generate_204",
         interval: 7200,
+        timeout: 2000,
+        "selected-timeout": 2000,
         "max-failed-times": 2,
         "max-connect-times": 15,
         "expected-status": 204,
@@ -167,6 +169,7 @@ function main(config) {
         delete group.url;
         delete group.interval;
         delete group.timeout;
+        delete group["selected-timeout"];
         delete group.lazy;
         delete group["expected-status"];
         delete group["max-failed-times"];
@@ -464,6 +467,7 @@ function main(config) {
                 url: "https://www.gstatic.com/generate_204",
                 interval: 600,
                 timeout: 1500,
+                "selected-timeout": 1500,
                 "max-failed-times": 2,
                 "max-connect-times": 15,
                 "expected-status": 204,
