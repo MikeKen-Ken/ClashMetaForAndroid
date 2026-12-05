@@ -31,6 +31,10 @@ class ProxyToolsDrawer(
     private var modeGroup: MaterialButtonToggleGroup? = null
 
     init {
+        val normalizedTimeout = normalizeTimeout(uiStore.proxyDelayTestTimeoutMs)
+        if (normalizedTimeout != uiStore.proxyDelayTestTimeoutMs) {
+            uiStore.proxyDelayTestTimeoutMs = normalizedTimeout
+        }
         val normalized = normalizeConcurrency(uiStore.proxyDelayTestConcurrency)
         if (normalized != uiStore.proxyDelayTestConcurrency) {
             uiStore.proxyDelayTestConcurrency = normalized
@@ -64,19 +68,19 @@ class ProxyToolsDrawer(
 
     private fun bind(binding: DialogProxyToolsBinding, dialog: AppBottomSheetDialog) {
         checkMode(binding.modeToggleGroup, mode)
-        when (uiStore.proxyDelayTestTimeoutMs) {
-            250 -> binding.timeoutToggleGroup.check(R.id.timeout_250_btn)
+        when (normalizeTimeout(uiStore.proxyDelayTestTimeoutMs)) {
             500 -> binding.timeoutToggleGroup.check(R.id.timeout_500_btn)
             1000 -> binding.timeoutToggleGroup.check(R.id.timeout_1000_btn)
             3000 -> binding.timeoutToggleGroup.check(R.id.timeout_3000_btn)
-            else -> binding.timeoutToggleGroup.check(R.id.timeout_5000_btn)
+            5000 -> binding.timeoutToggleGroup.check(R.id.timeout_5000_btn)
+            else -> binding.timeoutToggleGroup.check(R.id.timeout_2000_btn)
         }
         binding.adsToggleGroup.check(if (adsBlock) R.id.ads_on_btn else R.id.ads_off_btn)
         when (normalizeConcurrency(uiStore.proxyDelayTestConcurrency)) {
+            10 -> binding.concurrencyToggleGroup.check(R.id.concurrency_10_btn)
+            20 -> binding.concurrencyToggleGroup.check(R.id.concurrency_20_btn)
             50 -> binding.concurrencyToggleGroup.check(R.id.concurrency_50_btn)
             100 -> binding.concurrencyToggleGroup.check(R.id.concurrency_100_btn)
-            150 -> binding.concurrencyToggleGroup.check(R.id.concurrency_150_btn)
-            200 -> binding.concurrencyToggleGroup.check(R.id.concurrency_200_btn)
             else -> binding.concurrencyToggleGroup.check(R.id.concurrency_30_btn)
         }
 
@@ -98,9 +102,9 @@ class ProxyToolsDrawer(
         binding.timeoutToggleGroup.addOnButtonCheckedListener { _, checkedId, isChecked ->
             if (!isChecked) return@addOnButtonCheckedListener
             val timeoutMs = when (checkedId) {
-                R.id.timeout_250_btn -> 250
                 R.id.timeout_500_btn -> 500
                 R.id.timeout_1000_btn -> 1000
+                R.id.timeout_2000_btn -> 2000
                 R.id.timeout_3000_btn -> 3000
                 R.id.timeout_5000_btn -> 5000
                 else -> return@addOnButtonCheckedListener
@@ -121,11 +125,11 @@ class ProxyToolsDrawer(
         binding.concurrencyToggleGroup.addOnButtonCheckedListener { _, checkedId, isChecked ->
             if (!isChecked) return@addOnButtonCheckedListener
             val concurrency = when (checkedId) {
+                R.id.concurrency_10_btn -> 10
+                R.id.concurrency_20_btn -> 20
                 R.id.concurrency_30_btn -> 30
                 R.id.concurrency_50_btn -> 50
                 R.id.concurrency_100_btn -> 100
-                R.id.concurrency_150_btn -> 150
-                R.id.concurrency_200_btn -> 200
                 else -> return@addOnButtonCheckedListener
             }
             uiStore.proxyDelayTestConcurrency = concurrency
@@ -191,8 +195,13 @@ class ProxyToolsDrawer(
         )
     }
 
+    private fun normalizeTimeout(value: Int): Int = when (value) {
+        500, 1000, 2000, 3000, 5000 -> value
+        else -> 2000
+    }
+
     private fun normalizeConcurrency(value: Int): Int = when (value) {
-        30, 50, 100, 150, 200 -> value
+        10, 20, 30, 50, 100 -> value
         else -> 30
     }
 }

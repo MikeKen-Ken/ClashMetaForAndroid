@@ -160,13 +160,13 @@ class UiStore(context: Context) {
         defaultValue = emptySet(),
     )
 
-    /** 延迟测速超时时间（毫秒），可选 250、500、1000、3000、5000，默认 5000 */
+    /** 延迟测速超时时间（毫秒），可选 500、1000、2000、3000、5000，默认 2000 */
     var proxyDelayTestTimeoutMs: Int by store.int(
         key = "proxy_delay_test_timeout_ms",
-        defaultValue = 5000,
+        defaultValue = 2000,
     )
 
-    /** 延迟测速并发节点数，可选 30、50、100、150、200（与订阅健康检查共用），默认 30 */
+    /** 延迟测速并发节点数，可选 10、20、30、50、100（与订阅健康检查共用），默认 30 */
     var proxyDelayTestConcurrency: Int by store.int(
         key = "proxy_delay_test_concurrency",
         defaultValue = 30,
