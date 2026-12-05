@@ -160,10 +160,16 @@ private const val UI_PREF_KEY_PROXY_DELAY_TEST_CONCURRENCY = "proxy_delay_test_c
 private const val UI_PREF_KEY_AUTO_DELAY_DETECTION = "auto_delay_detection"
 private const val UI_PREF_KEY_AUTO_DELAY_DETECTION_INTERVAL = "auto_delay_detection_interval_minutes"
 
-/** 与代理页安全档位一致：30 / 50 / 100 / 150 / 200；其他历史值迁入为 30。 */
+/** 与代理页安全档位一致：10 / 20 / 30 / 50 / 100；其他历史值迁入为 30。 */
 private fun normalizeProxyDelayTestConcurrency(raw: Int): Int = when (raw) {
-    30, 50, 100, 150, 200 -> raw
+    10, 20, 30, 50, 100 -> raw
     else -> 30
+}
+
+/** 与代理页测速超时档位一致：500 / 1000 / 2000 / 3000 / 5000；其他历史值迁入为 2000。 */
+private fun normalizeProxyDelayTestTimeout(raw: Int): Int = when (raw) {
+    500, 1000, 2000, 3000, 5000 -> raw
+    else -> 2000
 }
 
 /** 首次将主进程 UiStore 中的模式迁入 service 偏好（与 UiStore 的 key 保持一致）。 */
@@ -183,13 +189,18 @@ private fun readProxyUiModeFromMainProcessPreferences(context: Context): TunnelS
 @Suppress("DEPRECATION")
 private fun resolveProxyDelayTestTimeout(context: Context, store: ServiceStore): Int? {
     if (store.persistedProxyDelayTestTimeoutMs > 0) {
-        return store.persistedProxyDelayTestTimeoutMs
+        val normalized = normalizeProxyDelayTestTimeout(store.persistedProxyDelayTestTimeoutMs)
+        if (normalized != store.persistedProxyDelayTestTimeoutMs) {
+            store.persistedProxyDelayTestTimeoutMs = normalized
+        }
+        return normalized
     }
     val prefs = context.applicationContext.getSharedPreferences(UI_PREF_NAME, Context.MODE_MULTI_PROCESS)
     val timeout = prefs.getInt(UI_PREF_KEY_PROXY_DELAY_TEST_TIMEOUT_MS, 0)
     return if (timeout > 0) {
-        store.persistedProxyDelayTestTimeoutMs = timeout
-        timeout
+        val normalized = normalizeProxyDelayTestTimeout(timeout)
+        store.persistedProxyDelayTestTimeoutMs = normalized
+        normalized
     } else {
         null
     }

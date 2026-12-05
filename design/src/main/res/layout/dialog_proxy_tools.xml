@@ -82,11 +82,6 @@
                 app:singleSelection="true">
 
                 <com.google.android.material.button.MaterialButton
-                    android:id="@+id/timeout_250_btn"
-                    style="@style/ProxyToolChip"
-                    android:text="@string/timeout_250ms" />
-
-                <com.google.android.material.button.MaterialButton
                     android:id="@+id/timeout_500_btn"
                     style="@style/ProxyToolChip"
                     android:text="@string/timeout_500ms" />
@@ -95,6 +90,11 @@
                     android:id="@+id/timeout_1000_btn"
                     style="@style/ProxyToolChip"
                     android:text="@string/timeout_1000ms" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/timeout_2000_btn"
+                    style="@style/ProxyToolChip"
+                    android:text="@string/timeout_2000ms" />
 
                 <com.google.android.material.button.MaterialButton
                     android:id="@+id/timeout_3000_btn"
@@ -157,6 +157,16 @@
                 app:singleSelection="true">
 
                 <com.google.android.material.button.MaterialButton
+                    android:id="@+id/concurrency_10_btn"
+                    style="@style/ProxyToolChip"
+                    android:text="@string/concurrency_10" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/concurrency_20_btn"
+                    style="@style/ProxyToolChip"
+                    android:text="@string/concurrency_20" />
+
+                <com.google.android.material.button.MaterialButton
                     android:id="@+id/concurrency_30_btn"
                     style="@style/ProxyToolChip"
                     android:text="@string/concurrency_30" />
@@ -170,16 +180,6 @@
                     android:id="@+id/concurrency_100_btn"
                     style="@style/ProxyToolChip"
                     android:text="@string/concurrency_100" />
-
-                <com.google.android.material.button.MaterialButton
-                    android:id="@+id/concurrency_150_btn"
-                    style="@style/ProxyToolChip"
-                    android:text="@string/concurrency_150" />
-
-                <com.google.android.material.button.MaterialButton
-                    android:id="@+id/concurrency_200_btn"
-                    style="@style/ProxyToolChip"
-                    android:text="@string/concurrency_200" />
             </com.google.android.material.button.MaterialButtonToggleGroup>
         </HorizontalScrollView>
 
