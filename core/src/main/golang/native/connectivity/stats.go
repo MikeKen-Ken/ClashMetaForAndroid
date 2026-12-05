@@ -30,9 +30,14 @@ const (
 	recentFailureHalfLifeSecs      = 7200.0
 	recentFailureMaxAgeSecs        = 86400
 	recentFailurePenaltyPerStreak  = 600.0
-	recentFailureMaxPenaltyMs      = 3000.0
-	maxConsecutiveFailures   int64 = 20
-	throughputMaxKbps        int64 = 500_000
+	recentFailureMaxPenaltyMs       = 3000.0
+	maxConsecutiveFailures    int64 = 20
+	maxEffectiveDailyTrials         = 50.0
+	recentFailRateMinTrials         = 3.0
+	recentFailRateVirtualSamples    = 6.0
+	recentFailRateWeightMs          = 3000.0
+	recentFailRateMaxPenaltyMs      = 2500.0
+	throughputMaxKbps         int64 = 500_000
 	throughputMaxSamples     int64 = 200
 	throughputStaleResetSecs int64 = 7 * 86400
 	throughputRetentionSecs  int64 = 30 * 86400
@@ -111,6 +116,8 @@ type WeightedStats struct {
 	Success             float64
 	Failure             float64
 	DelaySum            float64
+	RecentSuccess       float64
+	RecentFailure       float64
 	JitterCount         float64
 	JitterDelaySum      float64
 	JitterDelaySqSum    float64
@@ -263,35 +270,57 @@ func DecayWeight(ageDays int) float64 {
 	return math.Pow(0.5, float64(ageDays)/decayHalfLifeDays)
 }
 
-func buildDayWeightTable(today time.Time) map[string]float64 {
-	table := make(map[string]float64, retentionDays+1)
+type dayWeightEntry struct {
+	decay  float64
+	recent float64
+}
+
+func buildDayWeightTable(today time.Time) map[string]dayWeightEntry {
+	table := make(map[string]dayWeightEntry, retentionDays+1)
 	for offset := -1; offset < retentionDays; offset++ {
 		key := today.AddDate(0, 0, -offset).Format("2006-01-02")
-		table[key] = DecayWeight(offset)
+		recent := 0.0
+		if offset <= 0 {
+			recent = 1.0
+		} else if offset == 1 {
+			recent = 0.5
+		}
+		table[key] = dayWeightEntry{decay: DecayWeight(offset), recent: recent}
 	}
 	return table
 }
 
-func sumWeightedDaysWithTable(days map[string]dayCounts, dayWeights map[string]float64) WeightedStats {
+func sumWeightedDaysWithTable(days map[string]dayCounts, dayWeights map[string]dayWeightEntry) WeightedStats {
 	var stats WeightedStats
 	for day, counts := range days {
-		weight := dayWeights[day]
+		wEntry := dayWeights[day]
+		weight := wEntry.decay
 		if weight <= 0 {
 			continue
 		}
-		s := clampSafeCount(counts.Success)
-		f := clampSafeCount(counts.Failure)
-		ds := clampSafeCount(counts.DelaySum)
-		stats.Success += float64(s) * weight
-		stats.Failure += float64(f) * weight
-		stats.DelaySum += float64(ds) * weight
+		s := float64(clampSafeCount(counts.Success))
+		f := float64(clampSafeCount(counts.Failure))
+		ds := float64(clampSafeCount(counts.DelaySum))
+		trials := s + f
+		scale := 1.0
+		if trials > maxEffectiveDailyTrials {
+			scale = maxEffectiveDailyTrials / trials
+		}
+		effWeight := scale * weight
+		stats.Success += s * effWeight
+		stats.Failure += f * effWeight
+		stats.DelaySum += ds * effWeight
+		if wEntry.recent > 0 {
+			stats.RecentSuccess += s * scale * wEntry.recent
+			stats.RecentFailure += f * scale * wEntry.recent
+		}
 		if counts.JitterSuccess > 0 && counts.JitterDelaySqSum > 0 {
-			js := clampSafeCount(counts.JitterSuccess)
-			jd := clampSafeCount(counts.JitterDelaySum)
-			jd2 := clampSafeCount(counts.JitterDelaySqSum)
-			stats.JitterCount += float64(js) * weight
-			stats.JitterDelaySum += float64(jd) * weight
-			stats.JitterDelaySqSum += float64(jd2) * weight
+			js := float64(clampSafeCount(counts.JitterSuccess))
+			jd := float64(clampSafeCount(counts.JitterDelaySum))
+			jd2 := float64(clampSafeCount(counts.JitterDelaySqSum))
+			stats.JitterCount += js * effWeight
+			stats.JitterDelaySum += jd * effWeight
+			stats.JitterDelaySqSum += jd2 * effWeight
 		}
 	}
 	return stats
@@ -412,6 +441,16 @@ func computeRecentFailurePenaltyMs(stats WeightedStats, nowSec int64) float64 {
 	return penalty
 }
 
+func computeRecentFailRatePenaltyMs(stats WeightedStats) float64 {
+	recentTotal := stats.RecentSuccess + stats.RecentFailure
+	if recentTotal < recentFailRateMinTrials || stats.RecentFailure <= 0 {
+		return 0
+	}
+	failRate := stats.RecentFailure / recentTotal
+	conf := recentTotal / (recentTotal + recentFailRateVirtualSamples)
+	return math.Min(recentFailRateMaxPenaltyMs, failRate*recentFailRateWeightMs*conf)
+}
+
 func computeThroughputDeltaMs(stats WeightedStats, profile ScoreProfile, nowSec int64) float64 {
 	if stats.ThroughputKbps <= 0 || stats.ThroughputSamples <= 0 || stats.ThroughputUpdatedAt <= 0 {
 		return 0
@@ -430,23 +469,30 @@ func computeThroughputDeltaMs(stats WeightedStats, profile ScoreProfile, nowSec 
 
 	switch profile {
 	case ScoreProfileDownload:
-		if tp < 5120.0 {
-			return 500.0 * ((5120.0 - tp) / 5120.0) * w
+		if tp < 1024.0 {
+			return 450.0 * ((1024.0 - tp) / 1024.0) * w
 		}
-		gain := math.Min(1.0, math.Log2(tp/5120.0)/3.5)
-		return -180.0 * gain * w
+		if tp >= 4096.0 {
+			gain := math.Min(1.0, math.Log2(tp/4096.0)/3.5)
+			return -260.0 * gain * w
+		}
+		return 0
 	case ScoreProfileGoogle:
-		if tp < 4096.0 {
-			return 350.0 * ((4096.0 - tp) / 4096.0) * w
+		if tp < 512.0 {
+			return 350.0 * ((512.0 - tp) / 512.0) * w
 		}
-		if tp > 8192.0 {
-			bonus := math.Min(1.0, math.Log2(tp/8192.0)/3.0)
-			return -40.0 * bonus * w
+		if tp >= 1536.0 {
+			bonus := math.Min(1.0, math.Log2(tp/1536.0)/4.0)
+			return -120.0 * bonus * w
 		}
 		return 0
 	default:
-		if tp < 2048.0 {
-			return 250.0 * ((2048.0 - tp) / 2048.0) * w
+		if tp < 512.0 {
+			return 250.0 * ((512.0 - tp) / 512.0) * w
+		}
+		if tp >= 2048.0 {
+			bonus := math.Min(1.0, math.Log2(tp/2048.0)/4.0)
+			return -40.0 * bonus * w
 		}
 		return 0
 	}
@@ -459,7 +505,7 @@ func smoothedEffectiveAvgDelayForProfile(stats WeightedStats, priorDelayMs float
 		prior = fallbackDelayMs
 	}
 	base := (stats.DelaySum + priorVirtualSamples*prior) / (trials + priorVirtualSamples)
-	total := base + computeJitterPenaltyMs(stats) + computeRecentFailurePenaltyMs(stats, nowSec) + computeThroughputDeltaMs(stats, profile, nowSec)
+	total := base + computeJitterPenaltyMs(stats) + computeRecentFailurePenaltyMs(stats, nowSec) + computeRecentFailRatePenaltyMs(stats) + computeThroughputDeltaMs(stats, profile, nowSec)
 	if total < 10.0 {
 		return 10.0
 	}
