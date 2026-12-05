@@ -12,7 +12,13 @@ import (
 	"golang.org/x/sync/semaphore"
 
 	"cfa/native/app"
+	"cfa/native/connectivity"
 	"cfa/native/tun"
+)
+
+const (
+	markSocketConcurrency = 16
+	uidQueryConcurrency   = 8
 )
 
 var rTunLock sync.Mutex
@@ -22,13 +28,14 @@ type remoteTun struct {
 	closer   io.Closer
 	callback unsafe.Pointer
 
-	closed bool
-	limit  *semaphore.Weighted
+	closed    bool
+	markLimit *semaphore.Weighted
+	uidLimit  *semaphore.Weighted
 }
 
 func (t *remoteTun) markSocket(fd int) {
-	_ = t.limit.Acquire(context.Background(), 1)
-	defer t.limit.Release(1)
+	_ = t.markLimit.Acquire(context.Background(), 1)
+	defer t.markLimit.Release(1)
 
 	if t.closed || t.callback == nil {
 		return
@@ -38,8 +45,8 @@ func (t *remoteTun) markSocket(fd int) {
 }
 
 func (t *remoteTun) querySocketUid(protocol int, source, target string) int {
-	_ = t.limit.Acquire(context.Background(), 1)
-	defer t.limit.Release(1)
+	_ = t.uidLimit.Acquire(context.Background(), 1)
+	defer t.uidLimit.Release(1)
 
 	if t.closed || t.callback == nil {
 		return -1
@@ -51,13 +58,15 @@ func (t *remoteTun) querySocketUid(protocol int, source, target string) int {
 func (t *remoteTun) close() {
 	app.ApplyTunContext(nil, nil)
 
-	_ = t.limit.Acquire(context.TODO(), 4)
+	_ = t.markLimit.Acquire(context.TODO(), markSocketConcurrency)
+	_ = t.uidLimit.Acquire(context.TODO(), uidQueryConcurrency)
 	t.closed = true
 	cb := t.callback
 	t.callback = nil
 	closer := t.closer
 	t.closer = nil
-	t.limit.Release(4)
+	t.uidLimit.Release(uidQueryConcurrency)
+	t.markLimit.Release(markSocketConcurrency)
 
 	if closer != nil {
 		_ = closer.Close()
@@ -84,7 +93,12 @@ func startTun(fd C.int, stack, gateway, portal, dns C.c_string, callback unsafe.
 	p := C.GoString(portal)
 	d := C.GoString(dns)
 
-	remote := &remoteTun{callback: callback, closed: false, limit: semaphore.NewWeighted(4)}
+	remote := &remoteTun{
+		callback:  callback,
+		closed:    false,
+		markLimit: semaphore.NewWeighted(markSocketConcurrency),
+		uidLimit:  semaphore.NewWeighted(uidQueryConcurrency),
+	}
 
 	app.ApplyTunContext(remote.markSocket, remote.querySocketUid)
 
@@ -111,4 +125,5 @@ func stopTun() {
 		rTun.close()
 		rTun = nil
 	}
+	connectivity.Flush()
 }

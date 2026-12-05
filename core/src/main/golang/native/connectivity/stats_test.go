@@ -1131,3 +1131,46 @@ func TestMergeRawAcrossDayBoundaries(t *testing.T) {
 		t.Fatal("expected statsDirty=false after MergeRaw")
 	}
 }
+
+func TestDailyCapAndRecentFailRatePreventStaleLossyNodeLockIn(t *testing.T) {
+	now := time.Now()
+	today := todayKey(now)
+	yesterday := now.AddDate(0, 0, -1).Format("2006-01-02")
+	nowSec := now.Unix()
+
+	lossyDays := map[string]dayCounts{
+		yesterday: {Success: 2500, Failure: 50, DelaySum: 2500*700 + 50*5000},
+		today:     {Success: 200, Failure: 40, DelaySum: 200*900 + 40*5000},
+	}
+	cleanDays := map[string]dayCounts{
+		yesterday: {Success: 20, Failure: 0, DelaySum: 20 * 400},
+		today:     {Success: 14, Failure: 0, DelaySum: 14 * 400},
+	}
+
+	lossy := sumWeightedDays(lossyDays, now)
+	lossy.LastSuccessAt = nowSec
+	lossy.LastFailureAt = nowSec - 10
+	lossy.ThroughputKbps = 600
+	lossy.ThroughputSamples = 20
+	lossy.ThroughputUpdatedAt = nowSec
+
+	clean := sumWeightedDays(cleanDays, now)
+	clean.LastSuccessAt = nowSec
+
+	byProxy := map[string]WeightedStats{
+		"lossy-heavy": lossy,
+		"clean-today": clean,
+	}
+	ctx := ScoreContext{
+		byProxy:      byProxy,
+		priorDelayMs: computePriorEffectiveDelayMsFromProxies(byProxy),
+		nowSec:       nowSec,
+	}
+	if ctx.ScoreForGroup("clean-today", "Google") <= ctx.ScoreForGroup("lossy-heavy", "Google") {
+		t.Fatalf("clean-today (%v) should outrank lossy-heavy (%v) in Google group",
+			ctx.ScoreForGroup("clean-today", "Google"), ctx.ScoreForGroup("lossy-heavy", "Google"))
+	}
+	if got := computeThroughputDeltaMs(lossy, ScoreProfileGoogle, nowSec); got != 0 {
+		t.Fatalf("expected neutral 0ms delta for 600 KiB/s Google video stream, got %v", got)
+	}
+}

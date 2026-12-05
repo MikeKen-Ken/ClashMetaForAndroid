@@ -19,4 +19,24 @@ class NetworkRouteFingerprintTest {
     @Test fun unchangedRouteDoesNotRequireRecovery() {
         assertFalse(routeRequiresRecovery(wifi, wifi.copy()))
     }
+
+    @Test fun rotatingSecondaryIpv6PrivacyAddressDoesNotRequireRecovery() {
+        val dualBefore = wifi.copy(
+            linkAddresses = wifi.linkAddresses + setOf("2001:db8::10/64", "2001:db8::20/128"),
+        )
+        val dualAfter = wifi.copy(
+            linkAddresses = wifi.linkAddresses + setOf("2001:db8::10/64", "2001:db8::30/128"),
+        )
+        assertFalse(routeRequiresRecovery(dualBefore, dualAfter))
+    }
+
+    @Test fun losingOnlyGlobalIpv6AddressRequiresRecovery() {
+        val dualBefore = wifi.copy(
+            linkAddresses = wifi.linkAddresses + "2001:db8::10/64",
+        )
+        val onlyLinkLocal = wifi.copy(
+            linkAddresses = wifi.linkAddresses + "fe80::1/64",
+        )
+        assertTrue(routeRequiresRecovery(dualBefore, onlyLinkLocal))
+    }
 }

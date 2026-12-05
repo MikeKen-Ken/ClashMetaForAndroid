@@ -2,6 +2,8 @@ function main(config) {
     const AUTO = "Auto";
     const DIRECT = "Direct";
     const FALLBACK = "Final";
+    /** 是否屏蔽走代理的 UDP 443 (QUIC/HTTP3)，避免经 UDP 黑洞或 TCP-over-TCP 节点拉视频卡死并毫秒级回退 TCP */
+    const REJECT_PROXY_QUIC = true;
     /** 收录所有支持 Google（含 Gemini / AI Studio / Antigravity）的地区节点：Google 系 + AI / Unity / DeepSeek 统一走这里 */
     const GOOGLE = "Google";
     /** 下载/大流量入口（select）：默认 Download-Auto，可手动秒切 Auto 作为逃生口 */
@@ -151,7 +153,7 @@ function main(config) {
         type: "fallback",
         url: "https://www.gstatic.com/generate_204",
         interval: 7200,
-        "max-failed-times": 1,
+        "max-failed-times": 2,
         "max-connect-times": 15,
         "expected-status": 204,
         lazy: false,
@@ -352,19 +354,9 @@ function main(config) {
                     .map((proxy, index) => (isCleanProxyName(proxy) ? index : -1))
                     .filter((index) => index >= 0);
             } else {
-                const japanGoogleIndexes = rawGoogleSourceProxies
-                    .map((proxy, index) =>
-                        isJapanNode(proxy) && !EXCLUDED_GOOGLE_SUB_MARKS.some((mark) => proxy.includes(mark))
-                            ? index
-                            : -1
-                    )
+                googleIndexes = rawGoogleSourceProxies
+                    .map((proxy, index) => (isGoogleSupportedNode(proxy) ? index : -1))
                     .filter((index) => index >= 0);
-                googleIndexes =
-                    japanGoogleIndexes.length > 0
-                        ? japanGoogleIndexes
-                        : rawGoogleSourceProxies
-                              .map((proxy, index) => (isGoogleSupportedNode(proxy) ? index : -1))
-                              .filter((index) => index >= 0);
             }
 
             const rawDownloadSourceProxies = hasPreconfiguredDownloadAuto
@@ -471,7 +463,7 @@ function main(config) {
                 url: "https://www.gstatic.com/generate_204",
                 interval: 600,
                 timeout: 1500,
-                "max-failed-times": 1,
+                "max-failed-times": 2,
                 "max-connect-times": 15,
                 "expected-status": 204,
                 lazy: true,
@@ -628,6 +620,11 @@ function main(config) {
                 ? `RULE-SET,${setName},${target},no-resolve`
                 : `RULE-SET,${setName},${target}`;
 
+        const formatProxyQuicRejectRule = (setName) =>
+            ipCidrRuleSets.has(setName)
+                ? `AND,((NETWORK,UDP),(DST-PORT,443),(RULE-SET,${setName},no-resolve)),REJECT`
+                : `AND,((NETWORK,UDP),(DST-PORT,443),(RULE-SET,${setName})),REJECT`;
+
         /**
          * 连接规则流水线：数组顺序即匹配优先级。
          * - reject：拒绝
@@ -693,10 +690,16 @@ function main(config) {
                 }
                 case "proxy": {
                     const names = entry.names ?? [entry.name];
-                    return names.map((n) => formatRuleSet(n, entry.target));
+                    return names.flatMap((n) =>
+                        REJECT_PROXY_QUIC
+                            ? [formatProxyQuicRejectRule(n), formatRuleSet(n, entry.target)]
+                            : [formatRuleSet(n, entry.target)]
+                    );
                 }
                 case "footer":
-                    return [`MATCH,${FALLBACK}`];
+                    return REJECT_PROXY_QUIC
+                        ? ["AND,((NETWORK,UDP),(DST-PORT,443)),REJECT", `MATCH,${FALLBACK}`]
+                        : [`MATCH,${FALLBACK}`];
                 default:
                     return [];
             }
