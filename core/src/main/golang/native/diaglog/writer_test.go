@@ -69,3 +69,28 @@ func TestWriterReportsDroppedLinesWhenQueueOverflows(t *testing.T) {
 		t.Fatalf("expected flood entries to be written")
 	}
 }
+
+func TestWriterFlattensMultilineErrorsAndWritesMarker(t *testing.T) {
+	dir := t.TempDir()
+	w := NewWriter(dir, MaxFileBytes)
+	t.Cleanup(w.Close)
+
+	w.writeMarker("=== Core diaglog started (pid=1234) ===")
+	w.Record(log.WARNING, "dial failed\n\tdial tcp 1.1.1.1:443: i/o timeout\r\n\tdial tcp [2606::1]:443: i/o timeout")
+	w.Flush()
+
+	data, err := os.ReadFile(filepath.Join(dir, "core-diag.log"))
+	if err != nil {
+		t.Fatalf("read core-diag.log: %v", err)
+	}
+	lines := strings.Split(strings.TrimSpace(string(data)), "\n")
+	if len(lines) != 2 {
+		t.Fatalf("expected 2 single-line entries (marker + flattened warning), got %d: %q", len(lines), string(data))
+	}
+	if !strings.Contains(lines[0], "[I] [Core] === Core diaglog started (pid=1234) ===") {
+		t.Fatalf("unexpected marker line: %q", lines[0])
+	}
+	if !strings.Contains(lines[1], "dial failed | dial tcp 1.1.1.1:443: i/o timeout | dial tcp [2606::1]:443: i/o timeout") {
+		t.Fatalf("expected flattened multi-line payload, got %q", lines[1])
+	}
+}

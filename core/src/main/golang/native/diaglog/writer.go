@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -65,6 +66,7 @@ func Init(dir string) {
 	}
 	old := defaultW
 	w := NewWriter(dir, MaxFileBytes)
+	w.writeMarker(fmt.Sprintf("=== Core diaglog started (pid=%d) ===", os.Getpid()))
 	defaultW = w
 	defaultMu.Unlock()
 
@@ -290,10 +292,34 @@ func (w *Writer) appendLineLocked(line string) {
 	w.written += lineBytes
 }
 
+func (w *Writer) writeMarker(message string) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+
+	w.appendLineLocked(fmt.Sprintf("%s [I] [Core] %s", time.Now().Format(timeLayout), flattenPayload(message)))
+	if w.buf != nil {
+		_ = w.buf.Flush()
+	}
+}
+
+func flattenPayload(payload string) string {
+	normalized := strings.ReplaceAll(payload, "\r\n", "\n")
+	normalized = strings.ReplaceAll(normalized, "\r", "\n")
+	parts := strings.Split(normalized, "\n")
+	out := make([]string, 0, len(parts))
+	for _, part := range parts {
+		trimmed := strings.TrimSpace(part)
+		if trimmed != "" {
+			out = append(out, trimmed)
+		}
+	}
+	return strings.Join(out, " | ")
+}
+
 func formatLine(ts time.Time, level log.LogLevel, payload string) string {
 	ch := 'W'
 	if level == log.ERROR {
 		ch = 'E'
 	}
-	return fmt.Sprintf("%s [%c] [Core] %s", ts.Format(timeLayout), ch, payload)
+	return fmt.Sprintf("%s [%c] [Core] %s", ts.Format(timeLayout), ch, flattenPayload(payload))
 }
