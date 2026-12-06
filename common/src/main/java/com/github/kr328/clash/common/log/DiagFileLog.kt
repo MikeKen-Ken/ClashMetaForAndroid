@@ -202,7 +202,7 @@ object DiagFileLog {
         localSink.append(formatLine(level, tag, message, throwable), flushNow = true)
     }
 
-    internal fun drainDroppedNotice(dropped: AtomicInteger): String? {
+    fun drainDroppedNotice(dropped: AtomicInteger): String? {
         val count = dropped.getAndSet(0)
         if (count <= 0) return null
         return formatLine('W', "DiagFileLog", "Dropped $count queued diagnostic log lines", null)
