@@ -292,6 +292,7 @@ func patchTemporaryRules(cfg *config.RawConfig, _ string) error {
 		target := strings.TrimSpace(rule.Target)
 		if !isAllowedTemporaryRule(ruleType, payload, target, targets) {
 			skipped++
+			log.Warnln("Skipped invalid temporary rule: type=%q payload=%q target=%q", ruleType, payload, target)
 			continue
 		}
 		rules = append(rules, strings.Join([]string{ruleType, payload, target}, ","))

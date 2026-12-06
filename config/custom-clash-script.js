@@ -558,9 +558,8 @@ function main(config) {
             ["cn", "cn.mrs", "domain", "mrs"],
             ["cnip", "cnip.mrs", "ipcidr", "mrs"],
 
-            // fake-ip-filter 专用（dns.fake-ip-filter 引用；c-real-ip 由 CI 从 games 过滤生成）
+            // fake-ip-filter 专用（dns.fake-ip-filter 引用；c-real-ip 由 CI 从 games 过滤并合并 plain 域名生成）
             ["c-real-ip", "c-real-ip.mrs", "domain", "mrs"],
-            ["c-real-ip-kw", "c-real-ip-kw.list", "classical", "text"],
 
             ["c-reject", "c-reject.mrs", "domain", "mrs"],
             ["c-proc-rej", "c-proc-rej.list", "classical", "text"],
@@ -712,6 +711,26 @@ function main(config) {
 
         const localRules = LOCAL_TEST_RULES.map(formatLocalTestRule).filter(Boolean);
         config.rules = [...localRules, ...pipelineRules];
+
+        if (Array.isArray(config?.dns?.["fake-ip-filter"])) {
+            const legacyRuleRe = /^RULE-SET\s*,\s*c-real-ip-kw\s*,\s*real-ip$/i;
+            const steamcloudRule = "DOMAIN-KEYWORD,steamcloud,real-ip";
+            const seen = new Set();
+            const migrated = [];
+            for (const entry of config.dns["fake-ip-filter"]) {
+                const next =
+                    typeof entry === "string" && legacyRuleRe.test(entry.trim())
+                        ? steamcloudRule
+                        : entry;
+                if (typeof next === "string") {
+                    const key = next.trim();
+                    if (seen.has(key)) continue;
+                    seen.add(key);
+                }
+                migrated.push(next);
+            }
+            config.dns["fake-ip-filter"] = migrated;
+        }
 
         if (config.proxies) {
             config.proxies = config.proxies.map((proxy) => {
