@@ -1,6 +1,7 @@
 package com.github.kr328.clash.common.log
 
 import android.content.Context
+import java.io.BufferedOutputStream
 import java.io.File
 import java.io.FileOutputStream
 import java.io.PrintWriter
@@ -10,42 +11,88 @@ import java.util.Date
 import java.util.Locale
 import java.util.concurrent.ArrayBlockingQueue
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 
 class RollingLogSink(
     val activeFile: File,
     val backupFile: File,
     val maxBytes: Long = DiagFileLog.MAX_FILE_BYTES,
 ) {
-    @Synchronized
-    fun append(line: String) {
+    private var stream: BufferedOutputStream? = null
+    private var currentBytes: Long = -1L
+
+    private fun ensureStream(): BufferedOutputStream {
+        stream?.let { return it }
+        activeFile.parentFile?.mkdirs()
+        currentBytes = if (activeFile.exists()) activeFile.length() else 0L
+        val opened = BufferedOutputStream(FileOutputStream(activeFile, true), 4096)
+        stream = opened
+        return opened
+    }
+
+    private fun closeStreamLocked() {
         try {
-            activeFile.parentFile?.mkdirs()
+            stream?.flush()
+        } catch (_: Throwable) {
+        }
+        try {
+            stream?.close()
+        } catch (_: Throwable) {
+        }
+        stream = null
+    }
+
+    @Synchronized
+    fun append(line: String, flushNow: Boolean = true) {
+        try {
             val bytes = (line + "\n").toByteArray(Charsets.UTF_8)
-            if (activeFile.exists() && activeFile.length() + bytes.size > maxBytes) {
+            var out = ensureStream()
+            if (currentBytes + bytes.size > maxBytes) {
+                closeStreamLocked()
                 if (backupFile.exists()) {
                     backupFile.delete()
                 }
                 if (!activeFile.renameTo(backupFile)) {
                     FileOutputStream(activeFile, false).use { it.flush() }
                 }
+                currentBytes = 0L
+                out = ensureStream()
             }
-            FileOutputStream(activeFile, true).use { out ->
-                out.write(bytes)
+            out.write(bytes)
+            currentBytes += bytes.size
+            if (flushNow) {
                 out.flush()
             }
         } catch (_: Throwable) {
+            closeStreamLocked()
             // Never let diagnostic logging crash the app
         }
+    }
+
+    @Synchronized
+    fun flush() {
+        try {
+            stream?.flush()
+        } catch (_: Throwable) {
+            closeStreamLocked()
+        }
+    }
+
+    @Synchronized
+    fun close() {
+        closeStreamLocked()
     }
 }
 
 object DiagFileLog {
     const val MAX_FILE_BYTES = 256L * 1024L
     private const val MAX_QUEUE_SIZE = 256
+    private const val MAX_BATCH_SIZE = 64
 
     private val initialized = AtomicBoolean(false)
     private val crashHandlerInstalled = AtomicBoolean(false)
     private val queue = ArrayBlockingQueue<String>(MAX_QUEUE_SIZE)
+    private val droppedCount = AtomicInteger(0)
 
     @Volatile
     private var sink: RollingLogSink? = null
@@ -77,9 +124,20 @@ object DiagFileLog {
             {
                 while (true) {
                     try {
-                        val line = queue.take()
-                        localSink.append(line)
+                        val first = queue.take()
+                        drainDroppedNotice(droppedCount)?.let { notice ->
+                            localSink.append(notice, flushNow = false)
+                        }
+                        localSink.append(first, flushNow = false)
+                        var batchCount = 1
+                        while (batchCount < MAX_BATCH_SIZE) {
+                            val next = queue.poll() ?: break
+                            localSink.append(next, flushNow = false)
+                            batchCount++
+                        }
+                        localSink.flush()
                     } catch (_: InterruptedException) {
+                        localSink.flush()
                         Thread.currentThread().interrupt()
                         return@Thread
                     } catch (_: Throwable) {
@@ -118,8 +176,12 @@ object DiagFileLog {
         if (sink == null) return
         val line = formatLine(level, tag, message, throwable)
         if (!queue.offer(line)) {
-            queue.poll()
-            queue.offer(line)
+            if (queue.poll() != null) {
+                droppedCount.incrementAndGet()
+            }
+            if (!queue.offer(line)) {
+                droppedCount.incrementAndGet()
+            }
         }
     }
 
@@ -130,11 +192,20 @@ object DiagFileLog {
         throwable: Throwable? = null,
     ) {
         val localSink = sink ?: return
+        drainDroppedNotice(droppedCount)?.let { notice ->
+            localSink.append(notice, flushNow = false)
+        }
         while (true) {
             val pending = queue.poll() ?: break
-            localSink.append(pending)
+            localSink.append(pending, flushNow = false)
         }
-        localSink.append(formatLine(level, tag, message, throwable))
+        localSink.append(formatLine(level, tag, message, throwable), flushNow = true)
+    }
+
+    internal fun drainDroppedNotice(dropped: AtomicInteger): String? {
+        val count = dropped.getAndSet(0)
+        if (count <= 0) return null
+        return formatLine('W', "DiagFileLog", "Dropped $count queued diagnostic log lines", null)
     }
 
     internal fun formatLine(

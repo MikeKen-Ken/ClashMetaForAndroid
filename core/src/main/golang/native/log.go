@@ -10,6 +10,7 @@ import (
 	"unsafe"
 
 	"cfa/native/delegate"
+	"cfa/native/diaglog"
 
 	"github.com/metacubex/mihomo/log"
 )
@@ -36,8 +37,10 @@ func init() {
 			case log.INFO:
 				C.log_info(cPayload)
 			case log.ERROR:
+				diaglog.Record(msg.LogLevel, msg.Payload)
 				C.log_error(cPayload)
 			case log.WARNING:
+				diaglog.Record(msg.LogLevel, msg.Payload)
 				C.log_warn(cPayload)
 			case log.DEBUG:
 				C.log_debug(cPayload)

@@ -14,6 +14,7 @@ import (
 	"cfa/native/config"
 	"cfa/native/connectivity"
 	"cfa/native/delegate"
+	"cfa/native/diaglog"
 	"cfa/native/tunnel"
 
 	"github.com/metacubex/mihomo/log"
@@ -38,8 +39,14 @@ func coreInit(home, versionName, gitVersion C.c_string, sdkVersion C.int) {
 	reset()
 }
 
+//export setDiagLogDir
+func setDiagLogDir(dir C.c_string) {
+	diaglog.Init(C.GoString(dir))
+}
+
 //export reset
 func reset() {
+	diaglog.Flush()
 	unsubscribeHealthCheck()
 	connectivity.Flush()
 	config.LoadDefault()

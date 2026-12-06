@@ -19,6 +19,8 @@ class StaticNotificationModule(service: Service) : Module<Unit>(service) {
         .setColor(service.getColorCompat(R.color.color_clash))
         .setOnlyAlertOnce(true)
         .setShowWhen(false)
+        .setLocalOnly(true)
+        .setSilent(true)
         .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
         .setContentIntent(service.mainTaskPendingIntent(R.id.nf_clash_status))
 
@@ -61,6 +63,8 @@ class StaticNotificationModule(service: Service) : Module<Unit>(service) {
                     .setColor(service.getColorCompat(R.color.color_clash))
                     .setOnlyAlertOnce(true)
                     .setShowWhen(false)
+                    .setLocalOnly(true)
+                    .setSilent(true)
                     .setContentTitle(service.getText(R.string.loading))
                     .build()
 
