@@ -27,32 +27,33 @@ class DynamicNotificationModule(service: Service) : Module<Unit>(service) {
         .setColor(service.getColorCompat(R.color.color_clash))
         .setOnlyAlertOnce(true)
         .setShowWhen(false)
-        .setContentTitle("Not Selected")
+        .setLocalOnly(true)
+        .setSilent(true)
         .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
         .setContentIntent(service.mainTaskPendingIntent(R.id.nf_clash_status))
 
     private val notificationManager = NotificationManagerCompat.from(service)
-    private var lastTotal: Long = Long.MIN_VALUE
+    private var lastContentText: String? = null
     private var titleDirty: Boolean = true
 
     private fun update() {
         val total = Clash.queryTrafficTotal()
-        if (total == lastTotal && !titleDirty) {
-            return
-        }
-        lastTotal = total
-        titleDirty = false
-
         val uploaded = total.trafficUpload()
         val downloaded = total.trafficDownload()
+        val contentText = service.getString(
+            R.string.clash_notification_content,
+            downloaded,
+            uploaded,
+        )
+
+        if (!NotificationUpdateGate.shouldPost(lastContentText, contentText, titleDirty)) {
+            return
+        }
+        lastContentText = contentText
+        titleDirty = false
 
         val notification = builder
-            .setContentText(
-                service.getString(
-                    R.string.clash_notification_content,
-                    downloaded, uploaded
-                )
-            )
+            .setContentText(contentText)
             .setSubText(null)
             .build()
 
@@ -71,7 +72,7 @@ class DynamicNotificationModule(service: Service) : Module<Unit>(service) {
             addAction(Intents.ACTION_PROFILE_LOADED)
         }
 
-        val ticker = ticker(TimeUnit.SECONDS.toMillis(1))
+        val ticker = ticker(TimeUnit.SECONDS.toMillis(2))
 
         while (true) {
             select<Unit> {
@@ -94,5 +95,11 @@ class DynamicNotificationModule(service: Service) : Module<Unit>(service) {
                 }
             }
         }
+    }
+}
+
+internal object NotificationUpdateGate {
+    fun shouldPost(lastText: String?, newText: String, titleDirty: Boolean): Boolean {
+        return titleDirty || lastText != newText
     }
 }

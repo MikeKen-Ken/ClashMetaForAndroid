@@ -83,6 +83,7 @@ object Bridge {
     external fun nativeCoreVersion(): String
 
     private external fun nativeInit(home: String, versionName: String, sdkVersion: Int)
+    private external fun nativeSetDiagLogDir(dir: String)
 
     init {
         System.loadLibrary("bridge")
@@ -99,5 +100,10 @@ object Bridge {
         Log.d("Home = $home")
 
         nativeInit(home, versionName, sdkVersion)
+
+        val diagDir = (runCatching { ctx.getExternalFilesDir("logs") }.getOrNull() ?: File(ctx.filesDir, "logs"))
+            .apply { mkdirs() }
+            .absolutePath
+        nativeSetDiagLogDir(diagDir)
     }
 }

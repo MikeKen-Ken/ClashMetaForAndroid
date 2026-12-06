@@ -26,6 +26,15 @@ Java_com_github_kr328_clash_core_bridge_Bridge_nativeInit(JNIEnv *env, jobject t
 }
 
 JNIEXPORT void JNICALL
+Java_com_github_kr328_clash_core_bridge_Bridge_nativeSetDiagLogDir(JNIEnv *env, jobject thiz, jstring dir) {
+    TRACE_METHOD();
+
+    scoped_string _dir = get_string(dir);
+
+    setDiagLogDir(_dir);
+}
+
+JNIEXPORT void JNICALL
 Java_com_github_kr328_clash_core_bridge_Bridge_nativeReset(JNIEnv *env, jobject thiz) {
     TRACE_METHOD();
 

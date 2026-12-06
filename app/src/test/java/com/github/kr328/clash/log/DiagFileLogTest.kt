@@ -4,9 +4,11 @@ import com.github.kr328.clash.common.log.DiagFileLog
 import com.github.kr328.clash.common.log.RollingLogSink
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.nio.file.Files
+import java.util.concurrent.atomic.AtomicInteger
 
 class DiagFileLogTest {
     @Test
@@ -30,9 +32,11 @@ class DiagFileLogTest {
             val backup = dir.resolve("app-diag-main.log.1")
             val sink = RollingLogSink(activeFile = active, backupFile = backup, maxBytes = 60L)
 
-            sink.append("line-1-012345678901234567890123456789")
-            sink.append("line-2-012345678901234567890123456789")
-            sink.append("line-3-012345678901234567890123456789")
+            sink.append("line-1-012345678901234567890123456789", flushNow = false)
+            sink.append("line-2-012345678901234567890123456789", flushNow = false)
+            sink.append("line-3-012345678901234567890123456789", flushNow = false)
+            sink.flush()
+            sink.close()
 
             assertTrue(active.exists())
             assertTrue(backup.exists())
@@ -46,5 +50,17 @@ class DiagFileLogTest {
         } finally {
             dir.deleteRecursively()
         }
+    }
+
+    @Test
+    fun drainDroppedNoticeReportsAndResetsCount() {
+        val dropped = AtomicInteger(0)
+        assertNull(DiagFileLog.drainDroppedNotice(dropped))
+
+        dropped.set(17)
+        val notice = DiagFileLog.drainDroppedNotice(dropped)
+        assertTrue(notice != null && notice.contains("Dropped 17 queued diagnostic log lines"))
+        assertEquals(0, dropped.get())
+        assertNull(DiagFileLog.drainDroppedNotice(dropped))
     }
 }
