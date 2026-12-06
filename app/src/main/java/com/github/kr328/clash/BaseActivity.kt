@@ -202,7 +202,9 @@ abstract class BaseActivity<D : Design<*>> : AppCompatActivity(),
         launch {
             withContext(NonCancellable) {
                 try {
-                    defer()
+                    Remote.service.withTemporaryBind {
+                        defer()
+                    }
                 } finally {
                     super.finish()
                 }

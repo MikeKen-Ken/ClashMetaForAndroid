@@ -48,6 +48,7 @@ class TunService : VpnService(), CoroutineScope by CoroutineScope(Dispatchers.De
 
         try {
             tun.open()
+            Log.diag("TunService", "TUN opened")
 
             while (isActive) {
                 val quit = select<Boolean> {
@@ -121,7 +122,7 @@ class TunService : VpnService(), CoroutineScope by CoroutineScope(Dispatchers.De
 
             cancelAndJoinBlocking()
 
-            Log.i("TunService destroyed: ${reason ?: "successfully"}")
+            Log.diag("TunService", "TunService destroyed: ${reason ?: "successfully"}")
         }
 
         super.onDestroy()
