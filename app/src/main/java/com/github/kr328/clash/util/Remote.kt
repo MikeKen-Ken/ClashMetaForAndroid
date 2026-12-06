@@ -86,6 +86,7 @@ internal suspend fun <T> awaitBoundResource(
     bound: StateFlow<Boolean>,
     timeoutMs: Long,
     onTimeout: (TimeoutCancellationException) -> Throwable = { e ->
+        Log.e("Clash service bind timeout after ${timeoutMs}ms while bound=${bound.value}", e)
         RemoteException("Clash service bind timeout after ${timeoutMs}ms").apply { initCause(e) }
     },
 ): T {
@@ -117,7 +118,6 @@ internal suspend fun <T> awaitBoundResource(
             if (!bound.value) {
                 continue
             }
-            Log.e("Clash service bind timeout after ${timeoutMs}ms while bound=${bound.value}", e)
             throw onTimeout(e)
         }
 
