@@ -27,7 +27,11 @@ class ConnectivityAutoMergeModule(service: Service) : Module<Unit>(service) {
         if (!ConnectivityStatsSync.isDue(service, settings.intervalHours)) return
         if (!ConnectivitySyncBackoff.isOpen()) return
         try {
-            ConnectivityStatsSync.merge(service, settings)
+            val result = ConnectivityStatsSync.merge(service, settings)
+            Log.diag(
+                "Sync",
+                "auto merge ok: pulled=${result.pulled.size}, skipped=${result.skipped.size}, proxies=${result.proxyCount}",
+            )
         } catch (error: CancellationException) {
             throw error
         } catch (error: Throwable) {

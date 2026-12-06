@@ -34,13 +34,13 @@ object Remote {
 
         ApplicationObserver.onVisibleChanged {
             if(it) {
-                Log.d("App becomes visible")
-                service.bind()
+                Log.diag("Lifecycle", "App becomes visible")
+                service.setAppVisible(true)
                 broadcasts.register()
             }
             else {
-                Log.d("App becomes invisible")
-                service.unbind()
+                Log.diag("Lifecycle", "App becomes invisible")
+                service.setAppVisible(false)
                 broadcasts.unregister()
             }
             ConnectivitySyncSettingsMirror.onAppVisibleChanged(Global.application, it)

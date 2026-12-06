@@ -115,7 +115,7 @@ class ConfigurationModule(service: Service) : Module<ConfigurationModule.LoadExc
                 loaded = current
                 hasLoadedSuccessfully = true
 
-                Log.d("Profile ${active.name} loaded")
+                Log.diag("Config", "Profile ${active.name} loaded")
             } catch (e: Exception) {
                 if (hasLoadedSuccessfully) {
                     val lastKnownGood = loaded

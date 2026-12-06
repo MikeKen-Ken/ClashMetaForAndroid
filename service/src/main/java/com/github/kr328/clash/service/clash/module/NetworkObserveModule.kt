@@ -211,8 +211,9 @@ class NetworkObserveModule(service: Service) : Module<NetworkSnapshot>(service) 
                 val previousState = previous
                 val routeChanged = previousState?.network != snapshot.network ||
                     routeRequiresRecovery(previousState?.route, snapshot.route)
-                Log.i(
-                    "NetworkObserve transition ${previous?.network} -> ${snapshot.network}, " +
+                Log.diag(
+                    "Network",
+                    "transition ${previous?.network} -> ${snapshot.network}, " +
                         "routeChanged=$routeChanged, dns=${snapshot.dnsList}",
                 )
                 previous = snapshot

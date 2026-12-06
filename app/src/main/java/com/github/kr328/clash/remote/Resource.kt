@@ -30,6 +30,8 @@ class Resource<T> {
         }
     }
 
+    fun current(): T? = synchronized(this) { value }
+
     fun set(v: T?) {
         setAndNotify(v)
     }

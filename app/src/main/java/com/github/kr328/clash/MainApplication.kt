@@ -3,10 +3,12 @@ package com.github.kr328.clash
 import android.app.Application
 import android.content.Context
 import android.content.res.Configuration
+import android.os.Process
 import com.github.kr328.clash.common.Global
 import com.github.kr328.clash.common.compat.applySimplifiedChinese
 import com.github.kr328.clash.common.compat.currentProcessName
 import com.github.kr328.clash.common.compat.wrapSimplifiedChinese
+import com.github.kr328.clash.common.log.DiagFileLog
 import com.github.kr328.clash.common.log.Log
 import com.github.kr328.clash.remote.Remote
 import com.github.kr328.clash.service.util.sendServiceRecreated
@@ -30,7 +32,9 @@ class MainApplication : Application() {
 
         val processName = currentProcessName
 
-        Log.d("Process $processName started")
+        DiagFileLog.init(this, processName)
+        DiagFileLog.installCrashHandler(processName)
+        Log.diag("App", "Process started: $processName (pid=${Process.myPid()})")
 
         if (processName == packageName) {
             Remote.launch()

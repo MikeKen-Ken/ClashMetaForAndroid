@@ -6,14 +6,20 @@ import com.github.kr328.clash.common.Global
 import com.github.kr328.clash.common.log.DebugLog
 import com.github.kr328.clash.common.log.Log
 import com.github.kr328.clash.remote.Remote
+import com.github.kr328.clash.remote.Resource
 import com.github.kr328.clash.service.remote.IClashManager
 import com.github.kr328.clash.service.remote.IProfileManager
 import com.github.kr328.clash.service.remote.IRemoteService
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -21,6 +27,7 @@ import kotlinx.coroutines.withTimeout
 import kotlin.coroutines.CoroutineContext
 
 private val clashPatchMutex = Mutex()
+private val UNBOUND_SENTINEL = Any()
 
 private const val DBG_TAG_UI_OVERRIDE = "覆写UI"
 private const val REMOTE_BIND_TIMEOUT_MS = 15_000L
@@ -57,7 +64,9 @@ fun scheduleClashMutation(logTag: String, block: suspend IClashManager.() -> Uni
     scheduleCriticalWork(logTag) {
         DebugLog.i(DBG_TAG_UI_OVERRIDE, "Starting $logTag")
         clashPatchMutex.withLock {
-            withClash(block = block)
+            Remote.service.withTemporaryBind {
+                withClash(block = block)
+            }
         }
         DebugLog.i(DBG_TAG_UI_OVERRIDE, "Completed $logTag")
     }
@@ -72,17 +81,62 @@ suspend fun <T> withProfile(
     }
 }
 
+internal suspend fun <T> awaitBoundResource(
+    resource: Resource<T>,
+    bound: StateFlow<Boolean>,
+    timeoutMs: Long,
+    onTimeout: (TimeoutCancellationException) -> Throwable = { e ->
+        RemoteException("Clash service bind timeout after ${timeoutMs}ms").apply { initCause(e) }
+    },
+): T {
+    while (true) {
+        resource.current()?.let { return it }
+
+        if (!bound.value) {
+            bound.first { it }
+            resource.current()?.let { return it }
+        }
+
+        val result: Any? = try {
+            withTimeout(timeoutMs) {
+                coroutineScope {
+                    val valueDeferred = async { resource.get() }
+                    val unbindDeferred = async { bound.first { !it } }
+                    try {
+                        select<Any?> {
+                            valueDeferred.onAwait { it }
+                            unbindDeferred.onAwait { UNBOUND_SENTINEL }
+                        }
+                    } finally {
+                        valueDeferred.cancel()
+                        unbindDeferred.cancel()
+                    }
+                }
+            }
+        } catch (e: TimeoutCancellationException) {
+            if (!bound.value) {
+                continue
+            }
+            Log.e("Clash service bind timeout after ${timeoutMs}ms while bound=${bound.value}", e)
+            throw onTimeout(e)
+        }
+
+        if (result !== UNBOUND_SENTINEL) {
+            @Suppress("UNCHECKED_CAST")
+            return result as T
+        }
+    }
+}
+
 private suspend fun <T> withRemoteRetry(block: suspend (IRemoteService) -> T): T {
     var attempt = 0
     while (true) {
         attempt++
-        val remote = try {
-            withTimeout(REMOTE_BIND_TIMEOUT_MS) {
-                Remote.service.remote.get()
-            }
-        } catch (e: TimeoutCancellationException) {
-            throw RemoteException("Clash service bind timeout after ${REMOTE_BIND_TIMEOUT_MS}ms")
-        }
+        val remote = awaitBoundResource(
+            Remote.service.remote,
+            Remote.service.bound,
+            REMOTE_BIND_TIMEOUT_MS,
+        )
 
         try {
             return block(remote)
@@ -90,7 +144,7 @@ private suspend fun <T> withRemoteRetry(block: suspend (IRemoteService) -> T): T
             Log.w("Remote services panic (attempt $attempt/$REMOTE_RETRY_LIMIT)")
             Remote.service.remote.reset(remote)
             if (attempt >= REMOTE_RETRY_LIMIT) {
-                throw RemoteException("Clash service unavailable after $REMOTE_RETRY_LIMIT retries").initCause(e)
+                throw RemoteException("Clash service unavailable after $REMOTE_RETRY_LIMIT retries").apply { initCause(e) }
             }
             delay(200L * attempt)
         }
