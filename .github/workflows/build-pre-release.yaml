@@ -126,8 +126,8 @@ jobs:
         env:
           CGO_ENABLED: '1'
         run: |
-          (cd core/src/foss/golang/clash && go test -race ./networkrecovery ./adapter ./adapter/outboundgroup ./adapter/provider ./dns ./hub/route)
-          (cd core/src/foss/golang && go test -race cfa/native/connectivity cfa/native/tunnel)
+          (cd core/src/foss/golang/clash && go test -race ./networkrecovery ./adapter ./adapter/outboundgroup ./adapter/provider ./dns ./hub/route ./hub/executor ./component/pool ./listener/sing_tun)
+          (cd core/src/foss/golang && go test -race cfa/native/connectivity cfa/native/tunnel cfa/native/diaglog)
           ./gradlew --no-daemon :service:testAlphaDebugUnitTest :app:testAlphaDebugUnitTest :app:compileAlphaDebugKotlin
 
       - name: Pre-release Build

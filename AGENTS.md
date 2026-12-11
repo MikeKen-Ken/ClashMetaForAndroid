@@ -26,3 +26,7 @@ Standard 5-role triage vocabulary (`needs-triage`, `needs-info`, `ready-for-agen
 ### Domain docs
 
 Single-context layout (`GLOSSARY.md` at repo root and `docs/ADR/`). See `docs/agents/domain.md`.
+
+### Coding standards
+
+Repo-specific lifecycle, concurrency, and cross-layer review standards live in [`CODING_STANDARDS.md`](CODING_STANDARDS.md); read it during code review or when touching reload, WebSocket, Activity, or native TUN paths.

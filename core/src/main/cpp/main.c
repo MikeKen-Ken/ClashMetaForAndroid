@@ -147,6 +147,11 @@ Java_com_github_kr328_clash_core_bridge_Bridge_nativeStartTun(JNIEnv *env, jobje
 
     if (startTun(fd, _stack, _gateway, _portal, _dns, _interface) != 0) {
         __android_log_print(ANDROID_LOG_ERROR, "ClashMetaForAndroid", "startTun failed");
+        jclass exc = find_class("java/lang/IllegalStateException");
+        if (exc != NULL) {
+            (*env)->ThrowNew(env, exc, "startTun failed");
+            (*env)->DeleteLocalRef(env, exc);
+        }
     }
 }
 

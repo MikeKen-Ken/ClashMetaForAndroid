@@ -32,7 +32,6 @@ import kotlinx.coroutines.channels.Channel
 import java.util.*
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.coroutines.resume
-import kotlin.coroutines.suspendCoroutine
 import kotlinx.coroutines.suspendCancellableCoroutine
 import com.github.kr328.clash.design.R
 
@@ -75,10 +74,17 @@ abstract class BaseActivity<D : Design<*>> : AppCompatActivity(),
         val requestKey = nextRequestKey.getAndIncrement().toString()
 
         ActivityResultLifecycle().use { lifecycle, start ->
-            suspendCoroutine { c ->
-                activityResultRegistry.register(requestKey, lifecycle, contracts) {
-                    c.resume(it)
-                }.apply { start() }.launch(input)
+            suspendCancellableCoroutine { c ->
+                val launcher = activityResultRegistry.register(requestKey, lifecycle, contracts) {
+                    if (c.isActive) {
+                        c.resume(it)
+                    }
+                }
+                c.invokeOnCancellation {
+                    launcher.unregister()
+                }
+                start()
+                launcher.launch(input)
             }
         }
     }

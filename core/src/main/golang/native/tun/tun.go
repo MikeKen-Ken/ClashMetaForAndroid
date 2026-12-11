@@ -5,6 +5,7 @@ import (
 	"io"
 	"net"
 	"net/netip"
+	"os"
 	"strings"
 
 	C "github.com/metacubex/mihomo/constant"
@@ -32,6 +33,9 @@ func Start(fd int, stack, gateway, portal, dns string) (io.Closer, error) {
 		prefix, err := netip.ParsePrefix(gatewayStr)
 		if err != nil {
 			log.Errorln("TUN: %v", err)
+			if fd > 0 {
+				_ = os.NewFile(uintptr(fd), "tun").Close()
+			}
 			return nil, err
 		}
 

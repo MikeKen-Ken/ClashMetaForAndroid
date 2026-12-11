@@ -27,8 +27,14 @@ class Service(private val context: Application, val crashed: () -> Unit) {
         private var lastCrashed: Long = -1
 
         override fun onServiceConnected(name: ComponentName?, service: IBinder) {
-            Log.diag("Service", "RemoteService connected")
-            remote.set(service.unwrap(IRemoteService::class))
+            synchronized(this@Service) {
+                if (!_bound.value) {
+                    Log.diag("Service", "RemoteService connected after unbind; ignored")
+                    return
+                }
+                Log.diag("Service", "RemoteService connected")
+                remote.set(service.unwrap(IRemoteService::class))
+            }
         }
 
         override fun onServiceDisconnected(name: ComponentName?) {

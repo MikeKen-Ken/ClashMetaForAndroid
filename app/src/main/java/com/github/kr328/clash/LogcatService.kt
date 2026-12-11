@@ -32,6 +32,7 @@ import java.util.*
 
 class LogcatService : Service(), CoroutineScope by CoroutineScope(Dispatchers.Default), IInterface {
     private val cache = LogcatCache()
+    private var serviceBound = false
 
     private val connection = object : ServiceConnection {
         override fun onServiceDisconnected(name: ComponentName?) {
@@ -52,13 +53,16 @@ class LogcatService : Service(), CoroutineScope by CoroutineScope(Dispatchers.De
 
         showNotification()
 
-        bindService(RemoteService::class.intent, connection, Context.BIND_AUTO_CREATE)
+        serviceBound = bindService(RemoteService::class.intent, connection, Context.BIND_AUTO_CREATE)
     }
 
     override fun onDestroy() {
         cancel()
 
-        unbindService(connection)
+        if (serviceBound) {
+            serviceBound = false
+            runCatching { unbindService(connection) }
+        }
 
         stopForeground(true)
 
