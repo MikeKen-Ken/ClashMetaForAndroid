@@ -479,20 +479,20 @@ func computeThroughputDeltaMs(stats WeightedStats, profile ScoreProfile, nowSec 
 		return 0
 	case ScoreProfileGoogle:
 		if tp < 512.0 {
-			return 1000.0 * ((512.0 - tp) / 512.0) * w
+			return 1600.0 * ((512.0 - tp) / 512.0) * w
 		}
 		if tp >= 768.0 {
 			bonus := math.Min(1.0, math.Log2(tp/768.0)/4.0)
-			return -180.0 * bonus * w
+			return -280.0 * bonus * w
 		}
 		return 0
 	default:
 		if tp < 512.0 {
-			return 500.0 * ((512.0 - tp) / 512.0) * w
+			return 1000.0 * ((512.0 - tp) / 512.0) * w
 		}
-		if tp >= 2048.0 {
-			bonus := math.Min(1.0, math.Log2(tp/2048.0)/4.0)
-			return -40.0 * bonus * w
+		if tp >= 1024.0 {
+			bonus := math.Min(1.0, math.Log2(tp/1024.0)/4.0)
+			return -120.0 * bonus * w
 		}
 		return 0
 	}

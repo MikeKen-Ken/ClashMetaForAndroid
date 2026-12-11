@@ -55,7 +55,7 @@ class ServiceStore(context: Context) {
 
     var allowIpv6 by store.boolean(
         key = "allow_ipv6",
-        defaultValue = true
+        defaultValue = false
     )
 
     var tunStackMode by store.string(
