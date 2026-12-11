@@ -694,21 +694,24 @@ class ConnectionsDesign(
     private suspend fun showDeviceActionDialog(): DeviceAction {
         return withContext(Dispatchers.Main) {
             suspendCancellableCoroutine { ctx ->
-                MaterialAlertDialogBuilder(context)
+                val dialog = MaterialAlertDialogBuilder(context)
                     .setTitle(R.string.connections_device_action_title)
                     .setPositiveButton(R.string.connections_disconnect_device) { _, _ ->
-                        ctx.resume(DeviceAction.Disconnect)
+                        if (ctx.isActive) ctx.resume(DeviceAction.Disconnect)
                     }
                     .setNeutralButton(R.string.connections_disable_device) { _, _ ->
-                        ctx.resume(DeviceAction.Disable)
+                        if (ctx.isActive) ctx.resume(DeviceAction.Disable)
                     }
                     .setNegativeButton(R.string.cancel) { _, _ ->
-                        ctx.resume(DeviceAction.Cancel)
+                        if (ctx.isActive) ctx.resume(DeviceAction.Cancel)
                     }
                     .setOnDismissListener {
-                        if (!ctx.isCompleted) ctx.resume(DeviceAction.Cancel)
+                        if (ctx.isActive) ctx.resume(DeviceAction.Cancel)
                     }
                     .show()
+                ctx.invokeOnCancellation {
+                    dialog.dismiss()
+                }
             }
         }
     }

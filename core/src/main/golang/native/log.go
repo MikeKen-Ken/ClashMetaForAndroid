@@ -1,5 +1,6 @@
 package main
 
+//#include <stdlib.h>
 //#include "bridge.h"
 import "C"
 
@@ -46,6 +47,8 @@ func init() {
 				C.log_debug(cPayload)
 			case log.SILENT:
 				C.log_verbose(cPayload)
+			default:
+				C.free(unsafe.Pointer(cPayload))
 			}
 		}
 	}()

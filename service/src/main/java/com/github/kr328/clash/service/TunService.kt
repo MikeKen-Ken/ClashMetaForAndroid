@@ -5,7 +5,6 @@ import android.content.Intent
 import android.net.ProxyInfo
 import android.net.VpnService
 import android.os.Build
-import android.os.ParcelFileDescriptor
 import com.github.kr328.clash.common.log.Log
 import com.github.kr328.clash.service.clash.clashRuntime
 import com.github.kr328.clash.service.clash.module.*
@@ -233,12 +232,8 @@ class TunService : VpnService(), CoroutineScope by CoroutineScope(Dispatchers.De
             )
         }
 
-        try {
-            attach(device)
-        } catch (t: Throwable) {
-            runCatching { ParcelFileDescriptor.adoptFd(device.fd).close() }
-            throw t
-        }
+        // Native startTun takes ownership of device.fd and closes it on every failure path.
+        attach(device)
     }
 
     companion object {

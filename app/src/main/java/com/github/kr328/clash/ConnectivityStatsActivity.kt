@@ -29,6 +29,18 @@ import kotlinx.serialization.json.Json
 
 class ConnectivityStatsActivity : BaseActivity<ConnectivityStatsDesign>() {
     private val json = Json { ignoreUnknownKeys = true }
+    private var registeredStatusReceiver: BroadcastReceiver? = null
+
+    private fun unregisterActiveReceiver() {
+        val receiver = registeredStatusReceiver ?: return
+        registeredStatusReceiver = null
+        runCatching { unregisterReceiver(receiver) }
+    }
+
+    override fun onDestroy() {
+        unregisterActiveReceiver()
+        super.onDestroy()
+    }
 
     override suspend fun main() {
         val rows = loadRows()
@@ -54,6 +66,7 @@ class ConnectivityStatsActivity : BaseActivity<ConnectivityStatsDesign>() {
             Permissions.RECEIVE_SELF_BROADCASTS,
             null,
         )
+        registeredStatusReceiver = statusReceiver
         if (clashRunning) {
             launch {
                 val live = runCatching { withClash { queryConnectivityMergeStatus() } }.getOrNull()
@@ -142,7 +155,7 @@ class ConnectivityStatsActivity : BaseActivity<ConnectivityStatsDesign>() {
         }
         } finally {
             syncJob?.cancel()
-            unregisterReceiver(statusReceiver)
+            unregisterActiveReceiver()
             statusEvents.close()
         }
     }

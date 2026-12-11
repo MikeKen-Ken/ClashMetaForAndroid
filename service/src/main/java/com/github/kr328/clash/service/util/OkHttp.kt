@@ -25,7 +25,9 @@ internal suspend fun Call.awaitResponse(): Response =
                     response.close()
                     return
                 }
-                continuation.resume(response)
+                continuation.resume(response) { _, res, _ ->
+                    res.close()
+                }
             }
         })
     }

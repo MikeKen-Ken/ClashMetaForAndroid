@@ -32,6 +32,19 @@ import kotlinx.serialization.json.Json
 import java.util.concurrent.ConcurrentHashMap
 
 class ProxyActivity : BaseActivity<ProxyDesign>() {
+    private var registeredRefreshReceiver: BroadcastReceiver? = null
+
+    private fun unregisterActiveReceiver() {
+        val receiver = registeredRefreshReceiver ?: return
+        registeredRefreshReceiver = null
+        runCatching { unregisterReceiver(receiver) }
+    }
+
+    override fun onDestroy() {
+        unregisterActiveReceiver()
+        super.onDestroy()
+    }
+
     companion object {
         /** 与 config/custom-clash-script.js 中 DIRECT / FALLBACK 输出名一致；整组测速时跳过 */
         private val SKIP_DELAY_CHECK_GROUPS = setOf("Direct", "Final")
@@ -125,6 +138,7 @@ class ProxyActivity : BaseActivity<ProxyDesign>() {
             Permissions.RECEIVE_SELF_BROADCASTS,
             null
         )
+        registeredRefreshReceiver = refreshReceiver
         try {
             while (isActive) {
                 select<Unit> {
@@ -456,7 +470,7 @@ class ProxyActivity : BaseActivity<ProxyDesign>() {
                 }
             }
         } finally {
-            unregisterReceiver(refreshReceiver)
+            unregisterActiveReceiver()
         }
     }
 }
