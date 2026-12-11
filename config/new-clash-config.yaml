@@ -1,14 +1,14 @@
 allow-lan: false
 mixed-port: 7890   
 
-ipv6: true
+ipv6: false
 mode: rule
 
 dns:
   enable: true
   enhanced-mode: fake-ip
   respect-rules: true
-  ipv6: true
+  ipv6: false
   prefer-h3: false
   listen: '[::]:1053'
   fake-ip-range: 198.18.0.1/16
@@ -54,8 +54,9 @@ tun:
   stack: mixed
   device: vEthernet
   mtu: 1500
-  inet6-address:
-    - fdfe:dcba:9876::1/64            # 覆盖默认 /126，使 Fake-IPv6 全网段直属 TUN，不被下方 fc00::/7 排除出路由
+  # 默认关闭 IPv6，规避部分代理出口 IPv6 链路劣化/Akamai 握手超时；如需启用请同步开启上方 ipv6 / dns.ipv6
+  # inet6-address:
+  #   - fdfe:dcba:9876::1/64
   udp-timeout: 300
   endpoint-independent-nat: true
   auto-route: true

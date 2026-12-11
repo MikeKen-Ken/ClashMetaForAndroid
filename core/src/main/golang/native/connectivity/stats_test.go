@@ -1234,3 +1234,43 @@ func TestGoogleProfileDemotesThrottledNodeWithOldHistory(t *testing.T) {
 		t.Fatalf("expected 600 KB/s Google stream to stay neutral (0ms), got %v", got)
 	}
 }
+
+func TestAutoAndGoogleOutrankThrottledNodeOverFastNodeWithSingleFailure(t *testing.T) {
+	now := time.Now()
+	today := todayKey(now)
+	nowSec := now.Unix()
+
+	slow := sumWeightedDays(map[string]dayCounts{
+		today: {Success: 40, Failure: 0, DelaySum: 40 * 450},
+	}, now)
+	slow.LastSuccessAt = nowSec
+	slow.ThroughputKbps = 160
+	slow.ThroughputSamples = 20
+	slow.ThroughputUpdatedAt = nowSec
+
+	fast := sumWeightedDays(map[string]dayCounts{
+		today: {Success: 40, Failure: 0, DelaySum: 40 * 480},
+	}, now)
+	fast.LastSuccessAt = nowSec - 120
+	fast.LastFailureAt = nowSec - 60
+	fast.ConsecutiveFailures = 1
+	fast.ThroughputKbps = 1500
+	fast.ThroughputSamples = 10
+	fast.ThroughputUpdatedAt = nowSec
+
+	byProxy := map[string]WeightedStats{
+		"slow-160":  slow,
+		"fast-1500": fast,
+	}
+	ctx := ScoreContext{
+		byProxy:      byProxy,
+		priorDelayMs: computePriorEffectiveDelayMsFromProxies(byProxy),
+		nowSec:       nowSec,
+	}
+	for _, group := range []string{"Auto", "Google"} {
+		if ctx.ScoreForGroup("fast-1500", group) <= ctx.ScoreForGroup("slow-160", group) {
+			t.Fatalf("expected fast-1500 (%v) > slow-160 (%v) in %s",
+				ctx.ScoreForGroup("fast-1500", group), ctx.ScoreForGroup("slow-160", group), group)
+		}
+	}
+}
