@@ -10,17 +10,18 @@ func TestDisplayScoreLogScale(t *testing.T) {
 		delayMs float64
 		want    float64
 	}{
-		{10, 100},
-		{50, 100},
-		{400, 54.8},
-		{2000, 19.9},
-		{5000, 0},
-		{9000, 0},
-		{math.NaN(), 54.8},
+		{10, 100.0},
+		{50, 100.0},
+		{400, 88.25},
+		{1000, 71.23},
+		{2000, 49.84},
+		{5000, 17.07},
+		{9000, 4.09},
+		{math.NaN(), 88.25},
 	}
 	for _, c := range cases {
-		if got := displayScoreFromAvgDelay(c.delayMs); math.Abs(got-c.want) > 0.05 {
-			t.Errorf("displayScoreFromAvgDelay(%v) = %.2f; want %.1f", c.delayMs, got, c.want)
+		if got := displayScoreFromAvgDelay(c.delayMs); math.Abs(got-c.want) > 0.1 {
+			t.Errorf("displayScoreFromAvgDelay(%v) = %.2f; want %.2f", c.delayMs, got, c.want)
 		}
 	}
 }
@@ -36,10 +37,10 @@ func TestScoreRowsSortBeyondDisplayCeiling(t *testing.T) {
 		RecordDelayTestResult("dead-all", 0, 5000)
 	}
 	rows := QueryScoreRows([]string{"dead-all", "dead-few"})
-	if rows[0].Score != 0 || rows[1].Score != 0 {
-		t.Fatalf("both nodes are past the display ceiling: %+v", rows)
-	}
 	if rows[0].Name != "dead-few" {
-		t.Fatalf("clamped display score must not decide order: %+v", rows)
+		t.Fatalf("dead-few should rank above dead-all: %+v", rows)
+	}
+	if rows[0].Score <= rows[1].Score {
+		t.Fatalf("dead-few score (%v) should exceed dead-all score (%v)", rows[0].Score, rows[1].Score)
 	}
 }

@@ -56,26 +56,32 @@ func TestPricingCrossLanguageParityVectors(t *testing.T) {
 		Sensitivity: PricingSensitivityBalanced,
 	}
 
-	// Vector 1: quality=100, cost=0.5, balanced, Default => 100 * 0.5^0.22 = 85.85654...
+	// Vector 1: quality=100, cost=0.5, balanced, Default => 100 * 0.5^0.14
 	v1 := cfg.ApplyCostAdjustment(100.0, 0.5, true, ScoreProfileDefault)
-	want1 := 100.0 * math.Pow(0.5, 0.22)
+	want1 := 100.0 * math.Pow(0.5, 0.14)
 	if math.Abs(v1-want1) > 1e-6 {
 		t.Fatalf("v1=%v, want %v", v1, want1)
 	}
 
-	// Vector 2: quality=100, cost=7.5, balanced, Google (scale 0.6 => beta=0.132)
+	// Vector 2: quality=100, cost=7.5, balanced, Google (scale 0.6 => beta=0.084)
 	v2 := cfg.ApplyCostAdjustment(100.0, 7.5, true, ScoreProfileGoogle)
-	want2 := 100.0 * math.Pow(7.5, 0.132)
+	want2 := 100.0 * math.Pow(7.5, 0.084)
 	if math.Abs(v2-want2) > 1e-6 {
 		t.Fatalf("v2=%v, want %v", v2, want2)
 	}
 
-	// Vector 3: quality=100, cost=7.5, aggressive (beta=0.35), Download (scale=1.5 => beta=0.525)
-	// Clamped to 1.80 => 180.0
+	// Vector 3: quality=100, cost=7.5, aggressive (beta=0.24), Download (scale=1.5 => beta=0.36)
+	// Clamped to 1.50 => 150.0
 	agg := ProxyPricingConfig{V: 1, Enabled: true, Sensitivity: PricingSensitivityAggressive}
 	v3 := agg.ApplyCostAdjustment(100.0, 7.5, true, ScoreProfileDownload)
-	if math.Abs(v3-180.0) > 1e-6 {
-		t.Fatalf("v3=%v, want 180.0", v3)
+	if math.Abs(v3-150.0) > 1e-6 {
+		t.Fatalf("v3=%v, want 150.0", v3)
+	}
+
+	// Vector 3b: lower clamp 0.05 under aggressive Download clamps to 0.80 => 80.0
+	v3b := agg.ApplyCostAdjustment(100.0, 0.05, true, ScoreProfileDownload)
+	if math.Abs(v3b-80.0) > 1e-6 {
+		t.Fatalf("v3b=%v, want 80.0", v3b)
 	}
 
 	// Vector 4: cold-start guard (untested cheap node does not get discount)
@@ -85,7 +91,7 @@ func TestPricingCrossLanguageParityVectors(t *testing.T) {
 	}
 	// Untested expensive node is still deprioritized
 	v5 := cfg.ApplyCostAdjustment(400.0, 2.5, false, ScoreProfileDefault)
-	want5 := 400.0 * math.Pow(2.5, 0.22)
+	want5 := 400.0 * math.Pow(2.5, 0.14)
 	if math.Abs(v5-want5) > 1e-6 {
 		t.Fatalf("v5=%v, want %v", v5, want5)
 	}
