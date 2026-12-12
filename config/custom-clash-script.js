@@ -83,10 +83,6 @@ function main(config) {
         // { type: "MATCH", target: "REJECT" }, // reject all
         // { type: "DOMAIN-SUFFIX", pattern: "example.com", target: AUTO },
         // { type: "PROCESS-NAME", pattern: "YourApp.exe", target: AUTO },
-        { type: "IP-CIDR", pattern: "130.94.32.254/32", target: DIRECT, noResolve: true },
-        { type: "IP-CIDR", pattern: "130.94.45.104/32", target: DIRECT, noResolve: true },
-        { type: "IP-CIDR", pattern: "23.95.79.141/32", target: DIRECT, noResolve: true },
-        { type: "IP-CIDR", pattern: "23.95.79.153/32", target: DIRECT, noResolve: true },
     ];
 
     /** @param {{ type: string; pattern?: string; target: string; noResolve?: boolean }} rule */
@@ -157,7 +153,7 @@ function main(config) {
         timeout: 2000,
         "selected-timeout": 2000,
         "max-failed-times": 2,
-        "max-connect-times": 15,
+        "max-connect-times": 60,
         "expected-status": 204,
         lazy: false,
         "disable-udp": false,
@@ -451,6 +447,7 @@ function main(config) {
             const googleGroup = {
                 ...autoGroup,
                 name: GOOGLE,
+                "max-connect-times": 100,
                 proxies: googleProxies.length > 0 ? googleProxies : [...googleFallbackProxies],
             };
 
@@ -469,11 +466,16 @@ function main(config) {
                 timeout: 1500,
                 "selected-timeout": 1500,
                 "max-failed-times": 2,
-                "max-connect-times": 15,
+                "max-connect-times": 60,
                 "expected-status": 204,
                 lazy: true,
                 "disable-udp": false,
-                proxies: downloadAutoProxies.length > 0 ? downloadAutoProxies : [AUTO],
+                proxies:
+                    downloadAutoProxies.length > 0
+                        ? downloadAutoProxies.includes(AUTO)
+                            ? downloadAutoProxies
+                            : [...downloadAutoProxies, AUTO]
+                        : [AUTO],
             };
 
             config["proxy-groups"].splice(autoIndex + 1, 0, googleGroup, downloadGroup, downloadAutoGroup);
@@ -734,8 +736,8 @@ function main(config) {
 
         if (config.proxies) {
             config.proxies = config.proxies.map((proxy) => {
-                if (proxy.udp !== false) {
-                    proxy.udp = true;
+                if (proxy && proxy.type === "snell" && Number(proxy.version ?? 1) < 3) {
+                    delete proxy.udp;
                 }
                 return proxy;
             });

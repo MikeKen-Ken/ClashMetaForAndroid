@@ -34,6 +34,7 @@ func coreInit(home, versionName, gitVersion C.c_string, sdkVersion C.int) {
 
 	delegate.Init(h, v, g, s)
 	delegate.SetRecordProxyConnectivityTestFunc(connectivity.RecordDelayTestResult)
+	delegate.SetRecordProxyConnectivityTestAsyncFunc(connectivity.RecordDelayTestResultAsync)
 	statistic.SetThroughputObserver(connectivity.RecordPassiveThroughput)
 
 	reset()

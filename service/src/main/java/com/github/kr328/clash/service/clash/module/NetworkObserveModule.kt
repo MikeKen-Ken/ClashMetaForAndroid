@@ -209,19 +209,22 @@ class NetworkObserveModule(service: Service) : Module<NetworkSnapshot>(service) 
                 if (snapshot == previous) continue
 
                 val previousState = previous
-                val routeChanged = previousState?.network != snapshot.network ||
-                    routeRequiresRecovery(previousState?.route, snapshot.route)
+                val change = classifyNetworkTransition(
+                    networkChanged = previousState?.network != snapshot.network,
+                    isInitial = previousState == null,
+                    previousRoute = previousState?.route,
+                    currentRoute = snapshot.route,
+                    previousDns = previousState?.dnsList,
+                    currentDns = snapshot.dnsList,
+                )
                 Log.diag(
                     "Network",
                     "transition ${previous?.network} -> ${snapshot.network}, " +
-                        "routeChanged=$routeChanged, dns=${snapshot.dnsList}",
+                        "change=$change, dns=${snapshot.dnsList}",
                 )
                 previous = snapshot
-                if (routeChanged) {
-                    val change = if (previousState == null) NetworkChange.Initial else NetworkChange.Route
+                if (change != null) {
                     enqueueEvent(snapshot.publicSnapshot(change))
-                } else {
-                    enqueueEvent(snapshot.publicSnapshot(NetworkChange.Dns))
                 }
             }
         } finally {

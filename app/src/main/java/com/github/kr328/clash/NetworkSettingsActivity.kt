@@ -73,16 +73,7 @@ class NetworkSettingsActivity : BaseActivity<NetworkSettingsDesign>() {
                             startActivity(ConnectionsActivity::class.intent)
                         is NetworkSettingsDesign.Request.UpdateAllowLan -> {
                             val turningOff = persistOverride.allowLan == true && !it.enabled
-                            persistOverride.allowLan = it.enabled
-                            if (it.enabled) {
-                                persistOverride.tun.strictRoute = false
-                                // 每次开启局域网时自动刷新 bind-address，避免网络切换后仍绑定旧 IP。
-                                resolvePreferredIpv4Address()?.let { ip ->
-                                    persistOverride.bindAddress = ip
-                                }
-                            } else {
-                                persistOverride.tun.strictRoute = true
-                            }
+                            applyAllowLanOverride(persistOverride, it.enabled)
                             if (turningOff) {
                                 withClash { closeLanConnections() }
                             }
@@ -271,4 +262,11 @@ class NetworkSettingsActivity : BaseActivity<NetworkSettingsDesign>() {
             }
         }
     }
+}
+
+internal fun applyAllowLanOverride(persistOverride: ConfigurationOverride, enabled: Boolean) {
+    persistOverride.allowLan = enabled
+    persistOverride.tun.strictRoute = !enabled
+    // 始终绑定 "*"，避免覆盖 127.0.0.1 本机监听、换网后绑定失效或关闭开关后滞留旧网卡 IP。
+    persistOverride.bindAddress = "*"
 }

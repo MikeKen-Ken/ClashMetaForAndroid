@@ -96,6 +96,33 @@ internal class ConnectivityStatsWebDav(private val settings: ConnectivitySyncSet
         }
     }
 
+    suspend fun downloadPricingOrNull(): ByteArray? {
+        val request = requestBuilder(PRICING_PATH).get().build()
+        return http.newCall(request).awaitResponse().use { response ->
+            if (response.code == 404) return@use null
+            check(response.isSuccessful) { "HTTP ${response.code}" }
+            val body = response.body ?: return@use null
+            check(body.contentLength() <= ProxyPricingStorage.MAX_PRICING_BYTES) {
+                "Proxy pricing config is too large"
+            }
+            body.byteStream().use { input ->
+                val output = ByteArrayOutputStream()
+                val buffer = ByteArray(8192)
+                var total = 0
+                while (true) {
+                    val count = input.read(buffer)
+                    if (count < 0) break
+                    total += count
+                    check(total <= ProxyPricingStorage.MAX_PRICING_BYTES) {
+                        "Proxy pricing config is too large"
+                    }
+                    output.write(buffer, 0, count)
+                }
+                if (total == 0) null else output.toByteArray()
+            }
+        }
+    }
+
     private suspend fun ensureCollection(path: String) {
         val request = requestBuilder(path, trailingSlash = true)
             .method("MKCOL", ByteArray(0).toRequestBody(null))
@@ -123,6 +150,7 @@ internal class ConnectivityStatsWebDav(private val settings: ConnectivitySyncSet
 
     companion object {
         private const val DEVICES_PATH = "clash-connectivity-sync/v2/devices"
+        private const val PRICING_PATH = "clash-proxy-pricing.json"
         private const val MAX_SNAPSHOT_BYTES = 2 * 1024 * 1024
         private val JSON_MEDIA_TYPE = "application/json".toMediaType()
         private val XML_MEDIA_TYPE = "application/xml".toMediaType()

@@ -134,6 +134,7 @@ type ScoreContext struct {
 	byProxy      map[string]WeightedStats
 	priorDelayMs float64
 	nowSec       int64
+	pricing      ProxyPricingConfig
 }
 
 var (
@@ -543,6 +544,7 @@ func BuildScoreContext() ScoreContext {
 		byProxy:      byProxy,
 		priorDelayMs: computePriorEffectiveDelayMsFromProxies(byProxy),
 		nowSec:       now.Unix(),
+		pricing:      loadPricingConfig(),
 	}
 }
 
@@ -554,17 +556,31 @@ func (ctx ScoreContext) ScoreForGroup(proxyName, groupName string) float64 {
 	return connectivityScoreFromAvgDelay(ctx.EffectiveDelayForGroup(proxyName, groupName))
 }
 
-// EffectiveDelayFor exposes the same pooled cost shown in the score panel.
+// EffectiveDelayFor exposes the cost-adjusted sort delay for the default group.
 func (ctx ScoreContext) EffectiveDelayFor(proxyName string) float64 {
 	return ctx.EffectiveDelayForGroup(proxyName, "")
 }
 
-func (ctx ScoreContext) EffectiveDelayForGroup(proxyName, groupName string) float64 {
+// QualityEffectiveDelayForGroup computes pure connectivity effective delay without price bias.
+func (ctx ScoreContext) QualityEffectiveDelayForGroup(proxyName, groupName string) float64 {
 	nowSec := ctx.nowSec
 	if nowSec <= 0 {
 		nowSec = time.Now().Unix()
 	}
 	return smoothedEffectiveAvgDelayForProfile(ctx.byProxy[proxyName], ctx.priorDelayMs, nowSec, ScoreProfileForGroup(groupName))
+}
+
+func (ctx ScoreContext) EffectiveDelayForGroup(proxyName, groupName string) float64 {
+	stats, ok := ctx.byProxy[proxyName]
+	hasSamples := ok && (stats.Success > 0 || stats.Failure > 0)
+	quality := ctx.QualityEffectiveDelayForGroup(proxyName, groupName)
+	costFactor := ctx.pricing.ResolveCostFactor(proxyName)
+	return ctx.pricing.ApplyCostAdjustment(quality, costFactor, hasSamples, ScoreProfileForGroup(groupName))
+}
+
+// CostFactorFor returns the resolved cost multiplier for proxyName.
+func (ctx ScoreContext) CostFactorFor(proxyName string) float64 {
+	return ctx.pricing.ResolveCostFactor(proxyName)
 }
 
 // DisplayedEffectiveDelayMs is the card number. -1 means this node has no
@@ -573,18 +589,33 @@ func (ctx ScoreContext) DisplayedEffectiveDelayMs(proxyName string) int {
 	return ctx.DisplayedEffectiveDelayMsForGroup(proxyName, "")
 }
 
-// DisplayedEffectiveDelayMsForGroup returns the card number adjusted by the
-// group's scoring profile so displayed delays agree with per-group sort order.
+// DisplayedEffectiveDelayMsForGroup returns the pure quality effective delay
+// (without price bias) so delay mode continues showing real network latency.
 func (ctx ScoreContext) DisplayedEffectiveDelayMsForGroup(proxyName, groupName string) int {
 	stats, ok := ctx.byProxy[proxyName]
 	if !ok || (stats.Success <= 0 && stats.Failure <= 0) {
 		return -1
 	}
-	ms := ctx.EffectiveDelayForGroup(proxyName, groupName)
+	ms := ctx.QualityEffectiveDelayForGroup(proxyName, groupName)
 	if math.IsNaN(ms) || math.IsInf(ms, 0) || ms < 0 {
 		return -1
 	}
 	return int(math.Round(ms))
+}
+
+// DisplayedScoreForGroup returns the rounded 0-100 cost-adjusted display score
+// matching sort order, or -1 when the node has no samples of its own.
+func (ctx ScoreContext) DisplayedScoreForGroup(proxyName, groupName string) int {
+	stats, ok := ctx.byProxy[proxyName]
+	if !ok || (stats.Success <= 0 && stats.Failure <= 0) {
+		return -1
+	}
+	ms := ctx.EffectiveDelayForGroup(proxyName, groupName)
+	score := displayScoreFromAvgDelay(ms)
+	if math.IsNaN(score) || math.IsInf(score, 0) || score < 0 {
+		return -1
+	}
+	return int(math.Round(score))
 }
 
 func ensureStatsLoaded() {
@@ -1294,6 +1325,8 @@ func ClearProxyWithResets(proxyName, resetWatermarksRaw string) bool {
 type ScoreRow struct {
 	Name                string  `json:"name"`
 	Score               float64 `json:"score"`
+	QualityScore        float64 `json:"qualityScore,omitempty"`
+	CostFactor          float64 `json:"costFactor,omitempty"`
 	WeightedSuccess     float64 `json:"weightedSuccess"`
 	WeightedFailure     float64 `json:"weightedFailure"`
 	EffectiveAvgDelayMs float64 `json:"effectiveAvgDelayMs"`
@@ -1316,16 +1349,20 @@ func QueryScoreRows(names []string) []ScoreRow {
 	for i, name := range names {
 		stats := ctx.byProxy[name]
 		hasStats := stats.Success > 0 || stats.Failure > 0
-		avg := smoothedEffectiveAvgDelay(stats, ctx.priorDelayMs, ctx.nowSec)
+		qualityAvg := smoothedEffectiveAvgDelay(stats, ctx.priorDelayMs, ctx.nowSec)
+		costFactor := ctx.pricing.ResolveCostFactor(name)
+		sortAvg := ctx.pricing.ApplyCostAdjustment(qualityAvg, costFactor, hasStats, ScoreProfileDefault)
 		keys[i] = keyed{
 			index:     i,
-			rankScore: connectivityScoreFromAvgDelay(avg),
+			rankScore: connectivityScoreFromAvgDelay(sortAvg),
 			row: ScoreRow{
 				Name:                name,
-				Score:               displayScoreFromAvgDelay(avg),
+				Score:               displayScoreFromAvgDelay(sortAvg),
+				QualityScore:        displayScoreFromAvgDelay(qualityAvg),
+				CostFactor:          costFactor,
 				WeightedSuccess:     stats.Success,
 				WeightedFailure:     stats.Failure,
-				EffectiveAvgDelayMs: avg,
+				EffectiveAvgDelayMs: qualityAvg,
 				LastSuccessAt:       stats.LastSuccessAt,
 				HasStats:            hasStats,
 			},

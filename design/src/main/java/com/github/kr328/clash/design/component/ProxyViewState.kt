@@ -7,7 +7,9 @@ import android.graphics.Rect
 import com.github.kr328.clash.core.model.Proxy
 import com.github.kr328.clash.design.model.ProxyState
 import kotlin.math.absoluteValue
+import kotlin.math.ln
 import kotlin.math.max
+import kotlin.math.roundToInt
 
 class ProxyViewState(
     val config: ProxyViewConfig,
@@ -47,6 +49,8 @@ class ProxyViewState(
 
     private var delay: Int = Int.MIN_VALUE  // 使用不可能的值确保第一次 update() 时 delayText 被设置
     private var effectiveDelay: Int = Int.MIN_VALUE
+    private var effectiveScore: Int = Int.MIN_VALUE
+    private var lastShowScoreBadge: Boolean = config.showScoreBadge
     private var selected: Boolean = false
     /** True when this node is the current one AND was manually selected (show manual icon). */
     val isManualSelection: Boolean get() = selected && parent.nowIsManual
@@ -110,12 +114,29 @@ class ProxyViewState(
             }
         }
 
-        if (effectiveDelay != curProxy.effectiveDelay) {
+        if (effectiveDelay != curProxy.effectiveDelay ||
+            effectiveScore != curProxy.effectiveScore ||
+            lastShowScoreBadge != config.showScoreBadge
+        ) {
             effectiveDelay = curProxy.effectiveDelay
-            effectiveDelayText = if (curProxy.effectiveDelay >= 0) {
-                curProxy.effectiveDelay.toString()
+            effectiveScore = curProxy.effectiveScore
+            lastShowScoreBadge = config.showScoreBadge
+            effectiveDelayText = if (config.showScoreBadge) {
+                val score = when {
+                    curProxy.effectiveScore >= 0 -> curProxy.effectiveScore
+                    curProxy.effectiveDelay >= 0 -> {
+                        val d = curProxy.effectiveDelay.toDouble().coerceIn(50.0, 5000.0)
+                        (100.0 * ln(5000.0 / d) / ln(100.0)).roundToInt()
+                    }
+                    else -> -1
+                }
+                if (score >= 0) config.scoreBadgeFormat.format(score) else ""
             } else {
-                ""
+                if (curProxy.effectiveDelay >= 0) {
+                    curProxy.effectiveDelay.toString()
+                } else {
+                    ""
+                }
             }
         }
 

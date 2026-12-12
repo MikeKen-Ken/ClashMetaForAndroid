@@ -8,6 +8,7 @@ import com.github.kr328.clash.design.databinding.AdapterConnectivityStatsBinding
 import com.github.kr328.clash.design.model.ConnectivityScoreRow
 import com.github.kr328.clash.design.util.layoutInflater
 import com.github.kr328.clash.design.util.patchDataSet
+import kotlin.math.abs
 import kotlin.math.roundToInt
 
 class ConnectivityStatsAdapter(
@@ -54,13 +55,23 @@ class ConnectivityStatsAdapter(
             } else {
                 "—"
             }
-            return context.getString(
+            val base = context.getString(
                 R.string.connectivity_stats_subtitle,
                 row.score,
                 success,
                 failure,
                 delay,
             )
+            if (!row.costFactor.isFinite() || abs(row.costFactor - 1.0) < 0.01) {
+                return base
+            }
+            val roundedCost = (row.costFactor * 100.0).roundToInt() / 100.0
+            val costText = if (roundedCost % 1.0 == 0.0) {
+                "${roundedCost.toInt()}x"
+            } else {
+                "${roundedCost}x"
+            }
+            return base + context.getString(R.string.connectivity_stats_cost_suffix, costText)
         }
 
         private fun formatCount(n: Double): String {

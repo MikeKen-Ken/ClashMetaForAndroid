@@ -23,6 +23,8 @@ var healthCheckNotifyFunc atomic.Pointer[func(groupName string)]
 
 var recordProxyConnectivityTestFunc atomic.Pointer[func(proxyName string, delay int, timeoutMs int)]
 
+var recordProxyConnectivityTestAsyncFunc atomic.Pointer[func(proxyName string, delay int, timeoutMs int)]
+
 func SetRecordProxyConnectivityTestFunc(fn func(proxyName string, delay int, timeoutMs int)) {
 	if fn == nil {
 		recordProxyConnectivityTestFunc.Store(nil)
@@ -31,11 +33,28 @@ func SetRecordProxyConnectivityTestFunc(fn func(proxyName string, delay int, tim
 	recordProxyConnectivityTestFunc.Store(&fn)
 }
 
+func SetRecordProxyConnectivityTestAsyncFunc(fn func(proxyName string, delay int, timeoutMs int)) {
+	if fn == nil {
+		recordProxyConnectivityTestAsyncFunc.Store(nil)
+		return
+	}
+	recordProxyConnectivityTestAsyncFunc.Store(&fn)
+}
+
 // RecordProxyConnectivityTest 由 mihomo Proxy.URLTest 统一回调，记录测速联通次数。
 func RecordProxyConnectivityTest(proxyName string, delay int, timeoutMs int) {
 	if fnPtr := recordProxyConnectivityTestFunc.Load(); fnPtr != nil && *fnPtr != nil {
 		(*fnPtr)(proxyName, delay, timeoutMs)
 	}
+}
+
+// RecordProxyConnectivityTestAsync 在失败/后台探测路径异步入队，不阻塞在磁盘 fsync 上。
+func RecordProxyConnectivityTestAsync(proxyName string, delay int, timeoutMs int) {
+	if fnPtr := recordProxyConnectivityTestAsyncFunc.Load(); fnPtr != nil && *fnPtr != nil {
+		(*fnPtr)(proxyName, delay, timeoutMs)
+		return
+	}
+	RecordProxyConnectivityTest(proxyName, delay, timeoutMs)
 }
 
 func SetHealthCheckNotifyFunc(fn func(groupName string)) {

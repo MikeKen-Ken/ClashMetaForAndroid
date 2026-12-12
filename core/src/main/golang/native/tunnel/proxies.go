@@ -30,6 +30,7 @@ type Proxy struct {
 	Type           string `json:"type"`
 	Delay          int    `json:"delay"`
 	EffectiveDelay int    `json:"effectiveDelay"`
+	EffectiveScore int    `json:"effectiveScore"`
 }
 
 type ProxyGroup struct {
@@ -256,6 +257,7 @@ func convertProxies(proxies []C.Proxy, testURL string, uiSubtitlePattern *regexp
 			Type:           p.Type().String(),
 			Delay:          int(latestProxyDelayForURL(p, testURL)),
 			EffectiveDelay: scoreCtx.DisplayedEffectiveDelayMsForGroup(name, groupName),
+			EffectiveScore: scoreCtx.DisplayedScoreForGroup(name, groupName),
 		})
 	}
 	return result
@@ -293,6 +295,7 @@ func collectProviders(providers []provider.ProxyProvider, uiSubtitlePattern *reg
 				Type:           px.Type().String(),
 				Delay:          int(latestProxyDelayForURL(px, testURL)),
 				EffectiveDelay: scoreCtx.DisplayedEffectiveDelayMs(name),
+				EffectiveScore: scoreCtx.DisplayedScoreForGroup(name, ""),
 			})
 		}
 	}
