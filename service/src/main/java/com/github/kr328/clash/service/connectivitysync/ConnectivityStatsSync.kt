@@ -179,6 +179,9 @@ object ConnectivityStatsSync {
             ResetWatermarksPayload.serializer(),
             ResetWatermarksPayload(resets = activeResets, clearAll = activeClearAll),
         )
+        runCatching {
+            webDav.downloadPricingOrNull()?.let { ProxyPricingStorage.save(context, it) }
+        }
         val localResult = json.decodeFromString(
             CoreConnectivityMergeResult.serializer(),
             Clash.mergeProxyConnectivityStats(

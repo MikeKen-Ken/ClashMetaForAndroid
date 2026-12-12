@@ -12,6 +12,8 @@ internal object RuntimeYamlRemote {
     private const val LEGACY = "clash-runtime-yaml/runtime.yaml"
     private const val ALL_NODES = "clash-runtime-all.yaml"
     private const val LEGACY_ALL_NODES = "clash-runtime-yaml/runtime-all.yaml"
+    private const val PRICING = "clash-proxy-pricing.json"
+    private const val MAX_PRICING_BYTES = 1024 * 1024
 
     private val http = OkHttpClient.Builder()
         .connectTimeout(20, TimeUnit.SECONDS)
@@ -37,6 +39,33 @@ internal object RuntimeYamlRemote {
         val primary = get(settings, ALL_NODES, state.pathAll, state.etagAll, state.lastModifiedAll)
         if (primary !is FetchResult.NotFound) return primary
         return get(settings, LEGACY_ALL_NODES, state.pathAll, state.etagAll, state.lastModifiedAll)
+    }
+
+    suspend fun fetchPricingOrNull(settings: RuntimeYamlAutoDownloadSettings): ByteArray? {
+        val request = Request.Builder()
+            .url(objectUrl(settings.url, PRICING))
+            .header("Authorization", Credentials.basic(settings.username.trim(), settings.password))
+            .get()
+            .build()
+        return http.newCall(request).awaitResponse().use { response ->
+            if (response.code == 404) return@use null
+            check(response.isSuccessful) { "HTTP ${response.code}" }
+            val body = response.body ?: return@use null
+            if (body.contentLength() > MAX_PRICING_BYTES) return@use null
+            body.byteStream().use { input ->
+                val output = ByteArrayOutputStream()
+                val buffer = ByteArray(8192)
+                var total = 0
+                while (true) {
+                    val count = input.read(buffer)
+                    if (count < 0) break
+                    total += count
+                    if (total > MAX_PRICING_BYTES) return@use null
+                    output.write(buffer, 0, count)
+                }
+                if (total == 0) null else output.toByteArray()
+            }
+        }
     }
 
     private suspend fun get(

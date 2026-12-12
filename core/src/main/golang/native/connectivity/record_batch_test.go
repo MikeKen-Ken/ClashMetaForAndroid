@@ -69,3 +69,33 @@ func TestConcurrentRecordingPreservesEverySample(t *testing.T) {
 		t.Fatalf("concurrent samples were lost: %+v", counts)
 	}
 }
+
+func TestRecordDelayTestResultAsyncIsNonBlockingAndFlushes(t *testing.T) {
+	ClearAll()
+	t.Cleanup(ClearAll)
+
+	// Hold statsMu while calling RecordDelayTestResultAsync to prove callers
+	// never block on disk fsync or statsMu acquisition.
+	statsMu.Lock()
+	done := make(chan struct{})
+	go func() {
+		RecordDelayTestResultAsync("async-node", 0, 5000)
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(200 * time.Millisecond):
+		statsMu.Unlock()
+		t.Fatal("RecordDelayTestResultAsync blocked while statsMu/persistence was busy")
+	}
+	statsMu.Unlock()
+
+	Flush()
+	statsMu.Lock()
+	entry := statsCache["async-node"]
+	statsMu.Unlock()
+	counts := entry.Days[todayKey(time.Now())]
+	if counts.Failure != 1 || counts.DelaySum != defaultPenaltyDelayMs {
+		t.Fatalf("async sample after Flush = %+v, want f=1 ds=%d", counts, defaultPenaltyDelayMs)
+	}
+}

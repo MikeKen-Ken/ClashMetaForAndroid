@@ -4,6 +4,7 @@ import android.content.Context
 import android.util.AtomicFile
 import com.github.kr328.clash.common.log.Log
 import com.github.kr328.clash.service.ProfileManager
+import com.github.kr328.clash.service.connectivitysync.ProxyPricingStorage
 import com.github.kr328.clash.service.store.ServiceStore
 import com.github.kr328.clash.service.util.importedDir
 import kotlinx.coroutines.CancellationException
@@ -48,6 +49,10 @@ internal object RuntimeYamlAutoDownload {
         if (!RuntimeYamlAutoDownloadBackoff.isOpen(now)) return
 
         try {
+            runCatching {
+                withContext(Dispatchers.IO) { RuntimeYamlRemote.fetchPricingOrNull(settings) }
+                    ?.let { ProxyPricingStorage.save(context, it) }
+            }
             var nextState = state.copy(lastCheckedAt = now)
             when (val fetched = withContext(Dispatchers.IO) { RuntimeYamlRemote.fetch(settings, state) }) {
                 FetchResult.NotFound -> {

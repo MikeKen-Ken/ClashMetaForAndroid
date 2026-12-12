@@ -533,4 +533,9 @@
     <string name="connections_empty_devices">未检测到局域网设备</string>
     <string name="connections_empty_search">无匹配结果</string>
     <string name="connections_close_all_confirm">确定关闭全部活跃连接吗？</string>
+    <string name="proxy_score_badge_format">%d分</string>
+    <string name="proxy_tools_badge_mode">节点角标显示</string>
+    <string name="proxy_badge_score">综合分</string>
+    <string name="proxy_badge_delay">平均延迟</string>
+    <string name="connectivity_stats_cost_suffix"> · 成本 %s</string>
 </resources>

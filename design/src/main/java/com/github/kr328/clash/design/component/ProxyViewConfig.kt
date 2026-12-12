@@ -10,6 +10,8 @@ import com.github.kr328.clash.design.util.resolveThemedResourceId
 
 class ProxyViewConfig(val context: Context, proxyLine: Int) {
     var showDetail: Boolean = true
+    var showScoreBadge: Boolean = true
+    val scoreBadgeFormat: String = context.getString(R.string.proxy_score_badge_format)
     private val colorSurface = context.resolveThemedColor(com.google.android.material.R.attr.colorSurface)
 
     val clickableBackground =

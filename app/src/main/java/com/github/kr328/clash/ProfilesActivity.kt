@@ -9,6 +9,7 @@ import com.github.kr328.clash.design.R
 import com.github.kr328.clash.design.ui.ToastDuration
 import com.github.kr328.clash.design.util.showExceptionToast
 import com.github.kr328.clash.runtimeyaml.RuntimeYamlWebDav
+import com.github.kr328.clash.service.connectivitysync.ProxyPricingStorage
 import com.github.kr328.clash.service.model.Profile
 import com.github.kr328.clash.service.runtimeyaml.RuntimeYamlProfileSlot
 import com.github.kr328.clash.util.withClash
@@ -208,6 +209,11 @@ class ProfilesActivity : BaseActivity<ProfilesDesign>() {
             try {
                 val bytes = RuntimeYamlWebDav.download(uiStore)
                 val allBytes = RuntimeYamlWebDav.downloadAllOrNull(uiStore)
+                runCatching {
+                    RuntimeYamlWebDav.downloadPricingOrNull(uiStore)?.let {
+                        ProxyPricingStorage.save(this@ProfilesActivity, it)
+                    }
+                }
                 withContext(Dispatchers.IO) {
                     cacheFile.writeBytes(bytes)
                     if (allBytes != null) {

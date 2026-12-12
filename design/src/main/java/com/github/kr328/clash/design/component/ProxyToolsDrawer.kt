@@ -23,6 +23,7 @@ class ProxyToolsDrawer(
     private val uiStore: UiStore,
     initialMode: TunnelState.Mode?,
     initialAdsBlock: Boolean,
+    private val onBadgeModeChanged: (Boolean) -> Unit,
     private val onRequest: (ProxyDesign.Request) -> Unit,
 ) {
     private var mode: TunnelState.Mode? = initialMode
@@ -76,6 +77,9 @@ class ProxyToolsDrawer(
             else -> binding.timeoutToggleGroup.check(R.id.timeout_2000_btn)
         }
         binding.adsToggleGroup.check(if (adsBlock) R.id.ads_on_btn else R.id.ads_off_btn)
+        binding.badgeModeToggleGroup.check(
+            if (uiStore.proxyBadgeShowScore) R.id.badge_score_btn else R.id.badge_delay_btn
+        )
         when (normalizeConcurrency(uiStore.proxyDelayTestConcurrency)) {
             10 -> binding.concurrencyToggleGroup.check(R.id.concurrency_10_btn)
             20 -> binding.concurrencyToggleGroup.check(R.id.concurrency_20_btn)
@@ -121,6 +125,18 @@ class ProxyToolsDrawer(
             }
             adsBlock = enabled
             onRequest(ProxyDesign.Request.PatchAdsBlock(enabled))
+        }
+        binding.badgeModeToggleGroup.addOnButtonCheckedListener { _, checkedId, isChecked ->
+            if (!isChecked) return@addOnButtonCheckedListener
+            val showScore = when (checkedId) {
+                R.id.badge_score_btn -> true
+                R.id.badge_delay_btn -> false
+                else -> return@addOnButtonCheckedListener
+            }
+            if (uiStore.proxyBadgeShowScore != showScore) {
+                uiStore.proxyBadgeShowScore = showScore
+                onBadgeModeChanged(showScore)
+            }
         }
         binding.concurrencyToggleGroup.addOnButtonCheckedListener { _, checkedId, isChecked ->
             if (!isChecked) return@addOnButtonCheckedListener

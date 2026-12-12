@@ -7,6 +7,10 @@ import kotlinx.serialization.Serializable
 data class ConnectivityScoreRow(
     val name: String,
     val score: Double = 0.0,
+    @SerialName("qualityScore")
+    val qualityScore: Double = 0.0,
+    @SerialName("costFactor")
+    val costFactor: Double = 1.0,
     @SerialName("weightedSuccess")
     val weightedSuccess: Double = 0.0,
     @SerialName("weightedFailure")

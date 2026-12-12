@@ -103,6 +103,12 @@ class UiStore(context: Context) {
         defaultValue = true,
     )
 
+    /** True shows 0-100 score badge on proxy cards; false shows effective average delay (ms). */
+    var proxyBadgeShowScore by store.boolean(
+        key = "proxy_badge_show_score",
+        defaultValue = true,
+    )
+
     var proxyLine: Int by store.int(
         key = "proxy_line",
         defaultValue = 3

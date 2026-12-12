@@ -15,6 +15,8 @@ internal object RuntimeYamlWebDav {
     const val MAX_RUNTIME_YAML_BYTES = 10 * 1024 * 1024
     const val FILE_NAME = "clash-runtime.yaml"
     const val FILE_NAME_ALL = "clash-runtime-all.yaml"
+    const val PRICING_FILE_NAME = "clash-proxy-pricing.json"
+    const val MAX_PRICING_BYTES = 1024 * 1024
     private const val LEGACY_DIR = "clash-runtime-yaml"
     private const val LEGACY_FILE_NAME = "runtime.yaml"
     private const val LEGACY_FILE_NAME_ALL = "runtime-all.yaml"
@@ -71,6 +73,35 @@ internal object RuntimeYamlWebDav {
             if (!isNotFound(primaryError)) throw primaryError
             runCatching { getObject(store, "$LEGACY_DIR/$LEGACY_FILE_NAME_ALL") }.getOrElse { legacyError ->
                 if (isNotFound(legacyError)) null else throw legacyError
+            }
+        }
+    }
+
+    suspend fun downloadPricingOrNull(store: UiStore): ByteArray? = withContext(Dispatchers.IO) {
+        val request = Request.Builder()
+            .url(objectUrl(store, PRICING_FILE_NAME))
+            .header("Authorization", authorization(store))
+            .get()
+            .build()
+        http.newCall(request).execute().use { response ->
+            if (response.code == 404) return@withContext null
+            check(response.isSuccessful) { "HTTP ${response.code}" }
+            val body = response.body ?: return@withContext null
+            if (body.contentLength() > MAX_PRICING_BYTES) {
+                error("节点价格配置超过 1 MB")
+            }
+            body.byteStream().use { input ->
+                val output = ByteArrayOutputStream()
+                val buffer = ByteArray(8192)
+                var total = 0
+                while (true) {
+                    val count = input.read(buffer)
+                    if (count < 0) break
+                    total += count
+                    check(total <= MAX_PRICING_BYTES) { "节点价格配置超过 1 MB" }
+                    output.write(buffer, 0, count)
+                }
+                if (total == 0) null else output.toByteArray()
             }
         }
     }

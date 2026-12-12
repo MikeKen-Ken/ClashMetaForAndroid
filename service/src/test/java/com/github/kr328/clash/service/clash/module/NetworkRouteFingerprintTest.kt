@@ -30,13 +30,51 @@ class NetworkRouteFingerprintTest {
         assertFalse(routeRequiresRecovery(dualBefore, dualAfter))
     }
 
-    @Test fun losingOnlyGlobalIpv6AddressRequiresRecovery() {
+    @Test fun dualStackIpv6LossOrLinkLocalOrRouteFlapDoesNotRequireRecovery() {
         val dualBefore = wifi.copy(
-            linkAddresses = wifi.linkAddresses + "2001:db8::10/64",
+            linkAddresses = wifi.linkAddresses + setOf("2001:db8::10/64", "fe80::1/64", "fd00::1/64"),
+            routes = wifi.routes + "::/0 -> fe80::1 wlan0",
         )
-        val onlyLinkLocal = wifi.copy(
-            linkAddresses = wifi.linkAddresses + "fe80::1/64",
+        // Losing sole global IPv6, link-local, ULA, and ::/0 route on dual-stack with surviving IPv4 must NOT close connections.
+        assertFalse(routeRequiresRecovery(dualBefore, wifi))
+    }
+
+    @Test fun ipv6OnlyLosingOnlyGlobalIpv6AddressRequiresRecovery() {
+        val v6OnlyBefore = NetworkRouteFingerprint(
+            "wlan0",
+            setOf("2001:db8::10/64", "fe80::1/64"),
+            setOf("::/0 -> fe80::1 wlan0"),
+            1500,
+            null,
         )
-        assertTrue(routeRequiresRecovery(dualBefore, onlyLinkLocal))
+        val onlyLinkLocal = v6OnlyBefore.copy(linkAddresses = setOf("fe80::1/64"))
+        assertTrue(routeRequiresRecovery(v6OnlyBefore, onlyLinkLocal))
+    }
+
+    @Test fun ipv6PrivacyRotationWithUnchangedDnsEmitsNoRecoveryEvent() {
+        val prevRoute = wifi.copy(linkAddresses = wifi.linkAddresses + "2001:db8::10/64")
+        val nextRoute = wifi.copy(linkAddresses = wifi.linkAddresses + "2001:db8::20/64")
+        val dns = listOf("223.5.5.5")
+        assertNull(
+            classifyNetworkTransition(
+                networkChanged = false,
+                isInitial = false,
+                previousRoute = prevRoute,
+                currentRoute = nextRoute,
+                previousDns = dns,
+                currentDns = dns,
+            ),
+        )
+        assertEquals(
+            NetworkChange.Dns,
+            classifyNetworkTransition(
+                networkChanged = false,
+                isInitial = false,
+                previousRoute = prevRoute,
+                currentRoute = nextRoute,
+                previousDns = dns,
+                currentDns = listOf("119.29.29.29"),
+            ),
+        )
     }
 }

@@ -64,6 +64,7 @@ class ProxyDesign(
 
     private var config = ProxyViewConfig(context, uiStore.proxyLine).also {
         it.showDetail = uiStore.proxyShowDetail
+        it.showScoreBadge = uiStore.proxyBadgeShowScore
     }
 
     private val adapter: ProxyPageAdapter
@@ -80,6 +81,10 @@ class ProxyDesign(
         uiStore,
         overrideMode,
         proxyAdsBlock,
+        onBadgeModeChanged = { showScore ->
+            config.showScoreBadge = showScore
+            adapter.redrawAllProxies()
+        },
     ) { requests.trySend(it) }
 
     private val regionBar = ProxyRegionBar(
