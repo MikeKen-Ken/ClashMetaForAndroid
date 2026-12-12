@@ -7,7 +7,7 @@ import android.graphics.Rect
 import com.github.kr328.clash.core.model.Proxy
 import com.github.kr328.clash.design.model.ProxyState
 import kotlin.math.absoluteValue
-import kotlin.math.ln
+import kotlin.math.exp
 import kotlin.math.max
 import kotlin.math.roundToInt
 
@@ -125,8 +125,8 @@ class ProxyViewState(
                 val score = when {
                     curProxy.effectiveScore >= 0 -> curProxy.effectiveScore
                     curProxy.effectiveDelay >= 0 -> {
-                        val d = curProxy.effectiveDelay.toDouble().coerceIn(50.0, 5000.0)
-                        (100.0 * ln(5000.0 / d) / ln(100.0)).roundToInt()
+                        val delta = (curProxy.effectiveDelay - 50.0).coerceAtLeast(0.0)
+                        (100.0 * exp(-delta / 2800.0)).roundToInt()
                     }
                     else -> -1
                 }

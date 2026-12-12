@@ -18,8 +18,8 @@ const (
 	pricingMinMult      = 0.05
 	pricingMaxNodeMult  = 20.0
 	pricingMaxCost      = 50.0
-	pricingMinAdjFactor = 0.65
-	pricingMaxAdjFactor = 1.80
+	pricingMinAdjFactor = 0.80
+	pricingMaxAdjFactor = 1.50
 )
 
 type PricingTier string
@@ -209,11 +209,11 @@ func tierFactor(tier PricingTier) float64 {
 func sensitivityBaseBeta(s PricingSensitivity) float64 {
 	switch s {
 	case PricingSensitivityLight:
-		return 0.12
+		return 0.08
 	case PricingSensitivityBalanced:
-		return 0.22
+		return 0.14
 	case PricingSensitivityAggressive:
-		return 0.35
+		return 0.24
 	default:
 		return 0.0
 	}
