@@ -4,7 +4,6 @@ import (
 	"strings"
 
 	"github.com/metacubex/mihomo/component/resolver"
-	"github.com/metacubex/mihomo/dns"
 	"github.com/metacubex/mihomo/networkrecovery"
 )
 
@@ -31,7 +30,7 @@ func updateSystemDNS(dnsList string) {
 	if len(dnsList) > 0 {
 		addr = strings.Split(dnsList, ",")
 	}
-	dns.UpdateSystemDNS(addr)
+	applySystemDNS(addr)
 }
 
 // FlushFakeIPCache 清空全部 Fake-IP 映射、DNS 应答缓存，并重置 DoH/DoT/DoQ 连接
