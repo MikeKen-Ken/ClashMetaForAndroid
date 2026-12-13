@@ -1,6 +1,9 @@
 package com.github.kr328.clash.update
 
 import android.content.Context
+import android.content.pm.PackageInfo
+import android.content.pm.PackageManager
+import android.os.Build
 import android.util.Log
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -21,6 +24,14 @@ internal object ApkDownloader {
         .connectTimeout(20, TimeUnit.SECONDS)
         .readTimeout(5, TimeUnit.MINUTES)
         .followRedirects(true)
+        .followSslRedirects(false)
+        .addNetworkInterceptor { chain ->
+            val req = chain.request()
+            if (!req.url.isHttps) {
+                throw IllegalStateException("拒绝非 HTTPS 下载连接：${req.url}")
+            }
+            chain.proceed(req)
+        }
         .build()
 
     suspend fun download(
@@ -50,8 +61,9 @@ internal object ApkDownloader {
             try {
                 Log.i(TAG, "Starting APK download: $url")
                 downloadToFile(url, target, onProgress)
-                if (target.exists() && target.length() > 0L) {
-                    Log.i(TAG, "下载完成：${target.length()} bytes")
+                if (target.exists() && target.length() > 4L) {
+                    verifyDownloadedApk(context, target)
+                    Log.i(TAG, "下载并校验完成：${target.length()} bytes")
                     return@withContext target
                 }
                 lastError = IllegalStateException("下载失败：文件无效（$url）")
@@ -103,6 +115,60 @@ internal object ApkDownloader {
                     output.flush()
                 }
             }
+            if (total > 0L && downloaded != total) {
+                throw IllegalStateException("下载文件不完整：$downloaded / $total bytes（$url）")
+            }
+        }
+    }
+
+    private fun extractCertificateBytes(info: PackageInfo): Set<List<Byte>> {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            val signingInfo = info.signingInfo ?: return emptySet()
+            val signers = if (signingInfo.hasMultipleSigners()) {
+                signingInfo.apkContentsSigners
+            } else {
+                signingInfo.signingCertificateHistory
+            }
+            return signers?.map { it.toByteArray().toList() }?.toSet().orEmpty()
+        }
+        @Suppress("DEPRECATION")
+        return info.signatures?.map { it.toByteArray().toList() }?.toSet().orEmpty()
+    }
+
+    private fun verifyDownloadedApk(context: Context, apkFile: File) {
+        val header = ByteArray(4)
+        val readHeader = apkFile.inputStream().use { it.read(header) }
+        if (readHeader < 4 ||
+            header[0] != 0x50.toByte() ||
+            header[1] != 0x4B.toByte() ||
+            header[2] != 0x03.toByte() ||
+            header[3] != 0x04.toByte()
+        ) {
+            throw IllegalStateException("下载产物不是有效的 APK/ZIP 文件")
+        }
+        val pm = context.packageManager
+        val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            PackageManager.GET_SIGNING_CERTIFICATES
+        } else {
+            @Suppress("DEPRECATION")
+            PackageManager.GET_SIGNATURES
+        }
+        val archiveInfo = pm.getPackageArchiveInfo(apkFile.absolutePath, flags)
+            ?: throw IllegalStateException("无法解析下载的 APK 包信息")
+        if (archiveInfo.packageName != context.packageName) {
+            throw IllegalStateException(
+                "APK 包名不匹配（预期 ${context.packageName}，实际 ${archiveInfo.packageName}），已拒绝安装"
+            )
+        }
+        archiveInfo.applicationInfo?.let { appInfo ->
+            appInfo.sourceDir = apkFile.absolutePath
+            appInfo.publicSourceDir = apkFile.absolutePath
+        }
+        val archiveCerts = extractCertificateBytes(archiveInfo)
+        val installedInfo = pm.getPackageInfo(context.packageName, flags)
+        val installedCerts = extractCertificateBytes(installedInfo)
+        if (archiveCerts.isEmpty() || (installedCerts.isNotEmpty() && archiveCerts.intersect(installedCerts).isEmpty())) {
+            throw IllegalStateException("APK 签名证书校验失败或与当前已安装应用签名不一致")
         }
     }
 }

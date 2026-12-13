@@ -58,25 +58,60 @@ fun Date.format(
 fun Long.toBytesString(): String {
     return when {
         this > 1024.0 * 1024 * 1024 * 1024 * 1024 * 1024 ->
-            String.format("%.2f EiB", (this.toDouble() / 1024 / 1024 / 1024 / 1024 / 1024 / 1024))
+            formatTwoDecimalsUnit(this.toDouble() / 1152921504606846976.0, "EiB")
         this > 1024.0 * 1024 * 1024 * 1024 * 1024 ->
-            String.format("%.2f PiB", (this.toDouble() / 1024 / 1024 / 1024 / 1024 / 1024))
+            formatTwoDecimalsUnit(this.toDouble() / 1125899906842624.0, "PiB")
         this > 1024.0 * 1024 * 1024 * 1024 ->
-            String.format("%.2f TiB", (this.toDouble() / 1024 / 1024 / 1024 / 1024))
+            formatTwoDecimalsUnit(this.toDouble() / 1099511627776.0, "TiB")
         this > 1024 * 1024 * 1024 ->
-            String.format("%.2f GiB", (this.toDouble() / 1024 / 1024 / 1024))
+            formatTwoDecimalsUnit(this.toDouble() / 1073741824.0, "GiB")
         this > 1024 * 1024 ->
-            String.format("%.2f MiB", (this.toDouble() / 1024 / 1024))
+            formatTwoDecimalsUnit(this.toDouble() / 1048576.0, "MiB")
         this > 1024 ->
-            String.format("%.2f KiB", (this.toDouble() / 1024))
+            formatTwoDecimalsUnit(this.toDouble() / 1024.0, "KiB")
         else ->
             "$this Bytes"
     }
 }
 
+private fun formatTwoDecimalsUnit(value: Double, unit: String, suffix: String = ""): String {
+    val scaled = kotlin.math.round(value * 100.0).toLong()
+    val whole = scaled / 100L
+    val frac = kotlin.math.abs((scaled % 100L).toInt())
+    val sb = StringBuilder(20)
+    if (scaled < 0L && whole == 0L) {
+        sb.append('-')
+    }
+    sb.append(whole)
+    sb.append('.')
+    sb.append(('0'.code + frac / 10).toChar())
+    sb.append(('0'.code + frac % 10).toChar())
+    sb.append(' ')
+    sb.append(unit)
+    if (suffix.isNotEmpty()) {
+        sb.append(suffix)
+    }
+    return sb.toString()
+}
+
 /** Format bytes per second as e.g. "123 KiB/s". */
 fun Long.toSpeedString(): String {
-    return toBytesString() + "/s"
+    return when {
+        this > 1024.0 * 1024 * 1024 * 1024 * 1024 * 1024 ->
+            formatTwoDecimalsUnit(this.toDouble() / 1152921504606846976.0, "EiB", "/s")
+        this > 1024.0 * 1024 * 1024 * 1024 * 1024 ->
+            formatTwoDecimalsUnit(this.toDouble() / 1125899906842624.0, "PiB", "/s")
+        this > 1024.0 * 1024 * 1024 * 1024 ->
+            formatTwoDecimalsUnit(this.toDouble() / 1099511627776.0, "TiB", "/s")
+        this > 1024 * 1024 * 1024 ->
+            formatTwoDecimalsUnit(this.toDouble() / 1073741824.0, "GiB", "/s")
+        this > 1024 * 1024 ->
+            formatTwoDecimalsUnit(this.toDouble() / 1048576.0, "MiB", "/s")
+        this > 1024 ->
+            formatTwoDecimalsUnit(this.toDouble() / 1024.0, "KiB", "/s")
+        else ->
+            "$this Bytes/s"
+    }
 }
 
 fun Double.toProgress(): Int {

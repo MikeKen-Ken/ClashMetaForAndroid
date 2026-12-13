@@ -17,7 +17,11 @@ import (
 
 func openRemoteContent(url string) (int, error) {
 	u := C.CString(url)
-	e := (*C.char)(C.malloc(1024))
+	e := (*C.char)(C.calloc(1024, 1))
+	if e == nil {
+		C.free(unsafe.Pointer(u))
+		return -1, errors.New("out of memory allocating error buffer")
+	}
 
 	log.Debugln("Open remote url: %s", url)
 
@@ -26,7 +30,11 @@ func openRemoteContent(url string) (int, error) {
 	fd := C.open_content(u, e, 1024)
 
 	if fd < 0 {
-		return -1, errors.New(C.GoString(e))
+		msg := C.GoString(e)
+		if msg == "" {
+			msg = "open content failed"
+		}
+		return -1, errors.New(msg)
 	}
 
 	return int(fd), nil

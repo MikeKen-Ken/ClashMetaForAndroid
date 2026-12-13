@@ -77,16 +77,19 @@ internal object RuntimeYamlWebDav {
         }
     }
 
-    suspend fun downloadPricingOrNull(store: UiStore): ByteArray? = withContext(Dispatchers.IO) {
+    suspend fun downloadPricing(store: UiStore): com.github.kr328.clash.service.connectivitysync.PricingFetchResult = withContext(Dispatchers.IO) {
         val request = Request.Builder()
             .url(objectUrl(store, PRICING_FILE_NAME))
             .header("Authorization", authorization(store))
             .get()
             .build()
         http.newCall(request).execute().use { response ->
-            if (response.code == 404) return@withContext null
+            if (response.code == 404) {
+                return@withContext com.github.kr328.clash.service.connectivitysync.PricingFetchResult.NotFound
+            }
             check(response.isSuccessful) { "HTTP ${response.code}" }
-            val body = response.body ?: return@withContext null
+            val body = response.body
+                ?: return@withContext com.github.kr328.clash.service.connectivitysync.PricingFetchResult.Skipped
             if (body.contentLength() > MAX_PRICING_BYTES) {
                 error("节点价格配置超过 1 MB")
             }
@@ -101,7 +104,11 @@ internal object RuntimeYamlWebDav {
                     check(total <= MAX_PRICING_BYTES) { "节点价格配置超过 1 MB" }
                     output.write(buffer, 0, count)
                 }
-                if (total == 0) null else output.toByteArray()
+                if (total == 0) {
+                    com.github.kr328.clash.service.connectivitysync.PricingFetchResult.Skipped
+                } else {
+                    com.github.kr328.clash.service.connectivitysync.PricingFetchResult.Found(output.toByteArray())
+                }
             }
         }
     }
@@ -117,6 +124,8 @@ internal object RuntimeYamlWebDav {
         }
     }
 
+    private class WebDavNotFoundException(message: String) : IllegalStateException(message)
+
     private fun getObject(store: UiStore, relativePath: String): ByteArray {
         val request = Request.Builder()
             .url(objectUrl(store, relativePath))
@@ -125,7 +134,7 @@ internal object RuntimeYamlWebDav {
             .build()
         return http.newCall(request).execute().use { response ->
             if (response.code == 404) {
-                error("WebDAV 上尚无运行时 YAML，请先从运行中的客户端上传")
+                throw WebDavNotFoundException("WebDAV 上尚无运行时 YAML，请先从运行中的客户端上传")
             }
             check(response.isSuccessful) { "HTTP ${response.code}" }
             val body = response.body ?: error("WebDAV 返回空响应")
@@ -154,7 +163,7 @@ internal object RuntimeYamlWebDav {
 
     private fun ensureCollection(store: UiStore) {
         val request = Request.Builder()
-            .url(objectUrl(store, LEGACY_DIR))
+            .url(objectUrl(store, "$LEGACY_DIR/"))
             .header("Authorization", authorization(store))
             .method("MKCOL", ByteArray(0).toRequestBody(null))
             .build()
@@ -164,9 +173,9 @@ internal object RuntimeYamlWebDav {
     }
 
     private fun isNotFound(error: Throwable): Boolean {
+        if (error is WebDavNotFoundException) return true
         val message = error.message.orEmpty()
-        return message.contains("404") ||
-            message.contains("No runtime YAML on WebDAV") ||
+        return message.contains("No runtime YAML on WebDAV") ||
             message.contains("尚无运行时 YAML")
     }
 

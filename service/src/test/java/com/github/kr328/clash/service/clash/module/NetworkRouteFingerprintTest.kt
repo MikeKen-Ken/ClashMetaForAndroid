@@ -77,4 +77,37 @@ class NetworkRouteFingerprintTest {
             ),
         )
     }
+
+    @Test fun ipv6OnlyCarrierPrefixSwitchRequiresRecoveryWhileSamePrefixRotationDoesNot() {
+        val v6Before = NetworkRouteFingerprint(
+            "rmnet_data0",
+            setOf("2409:8000:1111:1::10/64", "fe80::1/64"),
+            setOf("::/0 -> fe80::1 rmnet_data0"),
+            1500,
+            null,
+        )
+        val v6SamePrefixRotated = v6Before.copy(
+            linkAddresses = setOf("2409:8000:1111:1::99/64", "fe80::1/64"),
+        )
+        val v6NewCarrierPrefix = v6Before.copy(
+            linkAddresses = setOf("2409:8000:2222:2::10/64", "fe80::1/64"),
+        )
+        assertFalse(routeRequiresRecovery(v6Before, v6SamePrefixRotated))
+        assertTrue(routeRequiresRecovery(v6Before, v6NewCarrierPrefix))
+    }
+
+    @Test fun delayedDhcpRouteArrivalAfterNullRouteTriggersRouteRecovery() {
+        val dns = listOf("223.5.5.5")
+        assertEquals(
+            NetworkChange.Route,
+            classifyNetworkTransition(
+                networkChanged = false,
+                isInitial = false,
+                previousRoute = null,
+                currentRoute = wifi,
+                previousDns = dns,
+                currentDns = dns,
+            ),
+        )
+    }
 }

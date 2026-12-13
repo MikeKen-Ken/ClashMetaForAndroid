@@ -48,7 +48,21 @@ internal class ConnectivityStatsWebDav(private val settings: ConnectivitySyncSet
             .build()
         val xml = http.newCall(request).awaitResponse().use { response ->
             check(response.code == 207 || response.isSuccessful) { "HTTP ${response.code}" }
-            response.body?.string().orEmpty()
+            val body = response.body ?: return@use ""
+            check(body.contentLength() <= MAX_SNAPSHOT_BYTES) { "WebDAV PROPFIND response is too large" }
+            body.byteStream().use { input ->
+                val output = ByteArrayOutputStream()
+                val buffer = ByteArray(8192)
+                var total = 0
+                while (true) {
+                    val count = input.read(buffer)
+                    if (count < 0) break
+                    total += count
+                    check(total <= MAX_SNAPSHOT_BYTES) { "WebDAV PROPFIND response is too large" }
+                    output.write(buffer, 0, count)
+                }
+                output.toByteArray().decodeToString()
+            }
         }
         val refs = linkedSetOf<RemoteSnapshotRef>()
         val deviceIds = linkedSetOf<String>()
@@ -96,12 +110,12 @@ internal class ConnectivityStatsWebDav(private val settings: ConnectivitySyncSet
         }
     }
 
-    suspend fun downloadPricingOrNull(): ByteArray? {
+    suspend fun downloadPricing(): PricingFetchResult {
         val request = requestBuilder(PRICING_PATH).get().build()
         return http.newCall(request).awaitResponse().use { response ->
-            if (response.code == 404) return@use null
+            if (response.code == 404) return@use PricingFetchResult.NotFound
             check(response.isSuccessful) { "HTTP ${response.code}" }
-            val body = response.body ?: return@use null
+            val body = response.body ?: return@use PricingFetchResult.Skipped
             check(body.contentLength() <= ProxyPricingStorage.MAX_PRICING_BYTES) {
                 "Proxy pricing config is too large"
             }
@@ -118,7 +132,7 @@ internal class ConnectivityStatsWebDav(private val settings: ConnectivitySyncSet
                     }
                     output.write(buffer, 0, count)
                 }
-                if (total == 0) null else output.toByteArray()
+                if (total == 0) PricingFetchResult.Skipped else PricingFetchResult.Found(output.toByteArray())
             }
         }
     }

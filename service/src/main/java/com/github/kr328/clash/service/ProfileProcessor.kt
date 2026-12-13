@@ -182,10 +182,12 @@ object ProfileProcessor {
                             .copyRecursively(context.importedDir.resolve(snapshot.uuid.toString()))
                     }
 
-                    val upload = if (metadataOnlyFallback && old != null) old.upload else (userInfo?.upload ?: 0L)
-                    val download = if (metadataOnlyFallback && old != null) old.download else (userInfo?.download ?: 0L)
-                    val total = if (metadataOnlyFallback && old != null) old.total else (userInfo?.total ?: 0L)
-                    val expire = if (metadataOnlyFallback && old != null) old.expire else (userInfo?.expire ?: 0L)
+                    val preserveOldStats = old != null &&
+                        (metadataOnlyFallback || (userInfo == null && old.source == snapshot.source))
+                    val upload = if (preserveOldStats) old!!.upload else (userInfo?.upload ?: 0L)
+                    val download = if (preserveOldStats) old!!.download else (userInfo?.download ?: 0L)
+                    val total = if (preserveOldStats) old!!.total else (userInfo?.total ?: 0L)
+                    val expire = if (preserveOldStats) old!!.expire else (userInfo?.expire ?: 0L)
 
                     val new = Imported(
                         snapshot.uuid,

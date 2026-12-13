@@ -5,11 +5,14 @@ import com.github.kr328.clash.core.model.LogMessage
 import com.github.kr328.clash.design.model.LogFile
 import com.github.kr328.clash.util.logsDir
 import java.io.BufferedReader
-import java.io.FileReader
+import java.io.FileInputStream
+import java.io.InputStreamReader
 import java.util.*
 
 class LogcatReader(context: Context, file: LogFile) : AutoCloseable {
-    private val reader = BufferedReader(FileReader(context.logsDir.resolve(file.fileName)))
+    private val reader = BufferedReader(
+        InputStreamReader(FileInputStream(context.logsDir.resolve(file.fileName)), Charsets.UTF_8)
+    )
 
     override fun close() {
         reader.close()
@@ -31,7 +34,7 @@ class LogcatReader(context: Context, file: LogFile) : AutoCloseable {
                     LogMessage(
                         time = time,
                         level = level,
-                        message = parts[2]
+                        message = unescapeSingleLine(parts[2])
                     )
                 } else {
                     LogMessage(
@@ -44,5 +47,12 @@ class LogcatReader(context: Context, file: LogFile) : AutoCloseable {
                 logMessage
             }
             .toList()
+    }
+
+    companion object {
+        internal fun unescapeSingleLine(escaped: String): String {
+            if (!escaped.contains(LogcatWriter.LINE_BREAK_MARKER)) return escaped
+            return escaped.replace(LogcatWriter.LINE_BREAK_MARKER, '\n')
+        }
     }
 }

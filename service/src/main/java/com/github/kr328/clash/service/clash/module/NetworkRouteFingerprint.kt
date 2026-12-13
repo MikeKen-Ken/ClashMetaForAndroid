@@ -15,18 +15,46 @@ private fun isIpv6LinkAddress(address: String): Boolean {
 private fun isGlobalIpv6LinkAddress(address: String): Boolean {
     val host = address.substringBefore('/')
     return host.contains(':') &&
-        !host.startsWith("fe80:", ignoreCase = true) &&
+        !host.startsWith("fe8", ignoreCase = true) &&
+        !host.startsWith("fe9", ignoreCase = true) &&
+        !host.startsWith("fea", ignoreCase = true) &&
+        !host.startsWith("feb", ignoreCase = true) &&
         !host.startsWith("fc", ignoreCase = true) &&
         !host.startsWith("fd", ignoreCase = true) &&
-        host != "::1"
+        !host.startsWith("ff", ignoreCase = true) &&
+        host != "::1" &&
+        host != "::"
+}
+
+private fun ipv6Prefix64Key(address: String): String? {
+    val host = address.substringBefore('/').lowercase()
+    if (!host.contains(':')) return null
+    val doubleColon = host.indexOf("::")
+    val groups = if (doubleColon >= 0) {
+        val left = host.substring(0, doubleColon).takeIf { it.isNotEmpty() }?.split(':') ?: emptyList()
+        val right = host.substring(doubleColon + 2).takeIf { it.isNotEmpty() }?.split(':') ?: emptyList()
+        val missing = (8 - left.size - right.size).coerceAtLeast(0)
+        buildList(8) {
+            addAll(left)
+            repeat(missing) { add("0") }
+            addAll(right)
+        }
+    } else {
+        host.split(':')
+    }
+    if (groups.size < 4) return host
+    return groups.take(4).joinToString(":") { it.trimStart('0').ifEmpty { "0" } }
 }
 
 private fun hasLostRequiredLinkAddress(oldAddrs: Set<String>, newAddrs: Set<String>): Boolean {
     val hasSurvivingIpv4 by lazy(LazyThreadSafetyMode.NONE) {
         newAddrs.any { !isIpv6LinkAddress(it) }
     }
-    val hasSurvivingGlobalIpv6 by lazy(LazyThreadSafetyMode.NONE) {
-        newAddrs.any(::isGlobalIpv6LinkAddress)
+    val survivingGlobalIpv6Prefixes by lazy(LazyThreadSafetyMode.NONE) {
+        newAddrs.asSequence()
+            .filter(::isGlobalIpv6LinkAddress)
+            .mapNotNull(::ipv6Prefix64Key)
+            .toSet()
     }
     for (removed in oldAddrs) {
         if (removed in newAddrs) continue
@@ -36,8 +64,13 @@ private fun hasLostRequiredLinkAddress(oldAddrs: Set<String>, newAddrs: Set<Stri
         if (!isGlobalIpv6LinkAddress(removed)) {
             continue
         }
-        if (!hasSurvivingIpv4 && !hasSurvivingGlobalIpv6) {
-            return true
+        if (!hasSurvivingIpv4) {
+            val removedPrefix = ipv6Prefix64Key(removed)
+            if (survivingGlobalIpv6Prefixes.isEmpty() ||
+                (removedPrefix != null && removedPrefix !in survivingGlobalIpv6Prefixes)
+            ) {
+                return true
+            }
         }
     }
     return false

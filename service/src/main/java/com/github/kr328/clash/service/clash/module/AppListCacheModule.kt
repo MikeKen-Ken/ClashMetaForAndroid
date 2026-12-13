@@ -14,7 +14,13 @@ class AppListCacheModule(service: Service) : Module<Unit>(service) {
         if (sharedUserId?.isNotBlank() == true) sharedUserId!! else packageName
 
     private fun reload() {
-        val packages = service.packageManager.getInstalledPackages(0)
+        val packages = runCatching {
+            service.packageManager.getInstalledPackages(0)
+        }.onFailure {
+            Log.w("Failed to query installed packages: ${it.message}", it)
+        }.getOrNull() ?: return
+
+        val resolved = packages
             .filter { it.applicationInfo != null }
             .groupBy { it.uniqueUidName() }
             .map { (_, v) ->
@@ -30,9 +36,9 @@ class AppListCacheModule(service: Service) : Module<Unit>(service) {
                 }
             }
 
-        Clash.notifyInstalledAppsChanged(packages)
+        Clash.notifyInstalledAppsChanged(resolved)
 
-        Log.d("Installed ${packages.size} packages cached")
+        Log.d("Installed ${resolved.size} packages cached")
     }
 
     override suspend fun run() {

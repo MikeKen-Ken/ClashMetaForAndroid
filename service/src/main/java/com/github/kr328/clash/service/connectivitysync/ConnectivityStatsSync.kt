@@ -28,6 +28,11 @@ object ConnectivityStatsSync {
     private const val STATE_FILE = "connectivity-sync-state.json"
     private val mutex = Mutex()
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
+    private val lastSyncCacheLock = Any()
+    private var cachedLastSyncPath: String? = null
+    private var cachedLastSyncMtime: Long = -1L
+    private var cachedLastSyncLength: Long = -1L
+    private var cachedLastSyncValue: Long = 0L
 
     internal fun isConfigured(settings: ConnectivitySyncSettings): Boolean =
         hasCredentials(settings) && settings.url.trim().startsWith("https://", ignoreCase = true)
@@ -36,15 +41,32 @@ object ConnectivityStatsSync {
         settings.url.isNotBlank() && settings.username.isNotBlank() && settings.password.isNotBlank()
 
     /** Unix milliseconds of the last successful merge, 0 if this device never merged. */
-    fun lastSyncAt(context: Context): Long = loadState(context).lastSyncAt
+    fun lastSyncAt(context: Context): Long {
+        val file = context.filesDir.resolve(STATE_FILE)
+        val absPath = file.absolutePath
+        synchronized(lastSyncCacheLock) {
+            val exists = file.exists()
+            val mtime = if (exists) file.lastModified() else 0L
+            val length = if (exists) file.length() else 0L
+            if (cachedLastSyncPath == absPath && cachedLastSyncMtime == mtime && cachedLastSyncLength == length) {
+                return cachedLastSyncValue
+            }
+            val ts = loadState(context).lastSyncAt
+            cachedLastSyncPath = absPath
+            cachedLastSyncMtime = if (file.exists()) file.lastModified() else 0L
+            cachedLastSyncLength = if (file.exists()) file.length() else 0L
+            cachedLastSyncValue = ts
+            return ts
+        }
+    }
 
     fun isDue(context: Context, intervalHours: Int): Boolean {
-        val state = loadState(context)
+        val lastSync = lastSyncAt(context)
         val intervalMillis = intervalHours.coerceAtLeast(1) * 60L * 60L * 1000L
         val now = System.currentTimeMillis()
-        if (state.lastSyncAt > now + 5 * 60_000L) return true
+        if (lastSync > now + 5 * 60_000L) return true
         // lastSyncAt is persisted on disk so stopping the VPN does not reset the clock.
-        return now - state.lastSyncAt >= intervalMillis
+        return now - lastSync >= intervalMillis
     }
 
     internal suspend fun merge(
@@ -180,7 +202,7 @@ object ConnectivityStatsSync {
             ResetWatermarksPayload(resets = activeResets, clearAll = activeClearAll),
         )
         runCatching {
-            webDav.downloadPricingOrNull()?.let { ProxyPricingStorage.save(context, it) }
+            ProxyPricingStorage.applyFetchResult(context, webDav.downloadPricing())
         }
         val localResult = json.decodeFromString(
             CoreConnectivityMergeResult.serializer(),
@@ -331,11 +353,17 @@ object ConnectivityStatsSync {
         if (loaded != null && loaded.v in 1..PROTOCOL_VERSION &&
             ConnectivityStatsWebDav.isValidDeviceId(loaded.deviceId)
         ) {
+            val safeResets = runCatching {
+                ConnectivityStatsProtocol.sanitizeResets(loaded.resets)
+            }.getOrElse { emptyMap() }
+            val safeClearAll = runCatching {
+                ConnectivityStatsProtocol.sanitizeClearAll(loaded.clearAll)
+            }.getOrElse { ResetGeneration() }
             return loaded.copy(
                 v = PROTOCOL_VERSION,
                 lastOthers = ConnectivityStatsMerge.prune(loaded.lastOthers),
-                resets = ConnectivityStatsProtocol.sanitizeResets(loaded.resets),
-                clearAll = ConnectivityStatsProtocol.sanitizeClearAll(loaded.clearAll),
+                resets = safeResets,
+                clearAll = safeClearAll,
             )
         }
         return SyncState(deviceId = UUID.randomUUID().toString())
@@ -348,6 +376,12 @@ object ConnectivityStatsSync {
         try {
             output.write(json.encodeToString(SyncState.serializer(), state).encodeToByteArray())
             atomic.finishWrite(output)
+            synchronized(lastSyncCacheLock) {
+                cachedLastSyncPath = file.absolutePath
+                cachedLastSyncMtime = file.lastModified()
+                cachedLastSyncLength = file.length()
+                cachedLastSyncValue = state.lastSyncAt
+            }
         } catch (error: Throwable) {
             atomic.failWrite(output)
             throw error

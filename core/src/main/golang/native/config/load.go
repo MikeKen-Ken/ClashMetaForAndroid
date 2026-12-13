@@ -3,8 +3,7 @@ package config
 import (
 	"encoding/json"
 	"os"
-	P "path"
-	"runtime"
+	"path/filepath"
 	"sync"
 	"sync/atomic"
 
@@ -23,7 +22,7 @@ var (
 )
 
 func UnmarshalAndPatch(profilePath string) (*config.RawConfig, ProcessedConfigMeta, error) {
-	configPath := P.Join(profilePath, "config.yaml")
+	configPath := filepath.Join(profilePath, "config.yaml")
 
 	configData, err := os.ReadFile(configPath)
 	if err != nil {
@@ -118,8 +117,6 @@ func loadRawConfig(rawCfg *config.RawConfig, meta ProcessedConfigMeta, path stri
 	tunnel.StartStartupDelayTest()
 
 	app.ApplySubtitlePattern(rawCfg.ClashForAndroid.UiSubtitlePattern)
-
-	runtime.GC()
 
 	return nil
 }

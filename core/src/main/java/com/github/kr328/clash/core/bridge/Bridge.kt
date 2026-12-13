@@ -101,9 +101,21 @@ object Bridge {
 
         nativeInit(home, versionName, sdkVersion)
 
-        val diagDir = (runCatching { ctx.getExternalFilesDir("logs") }.getOrNull() ?: File(ctx.filesDir, "logs"))
-            .apply { mkdirs() }
-            .absolutePath
-        nativeSetDiagLogDir(diagDir)
+        val processName = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            android.app.Application.getProcessName().orEmpty()
+        } else {
+            runCatching {
+                File("/proc/self/cmdline").readBytes()
+                    .takeWhile { it != 0.toByte() }
+                    .toByteArray()
+                    .toString(Charsets.UTF_8)
+            }.getOrDefault("")
+        }
+        if (processName.endsWith(":background")) {
+            val diagDir = (runCatching { ctx.getExternalFilesDir("logs") }.getOrNull() ?: File(ctx.filesDir, "logs"))
+                .apply { mkdirs() }
+                .absolutePath
+            nativeSetDiagLogDir(diagDir)
+        }
     }
 }

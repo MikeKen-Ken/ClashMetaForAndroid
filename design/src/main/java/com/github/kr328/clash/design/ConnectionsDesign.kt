@@ -121,6 +121,7 @@ class ConnectionsDesign(
     private val closedEntries = mutableListOf<ClosedEntry>()
     private val closedIds = HashSet<String>()
     private val closedRejectIndexByKey = HashMap<String, Int>()
+    private val closedStartLabels = linkedMapOf<String, String>()
     private var closedPersistJob: Job? = null
     private val refreshMutex = Mutex()
     private var refreshDisplayJob: Job? = null
@@ -254,7 +255,11 @@ class ConnectionsDesign(
                     rawItems.filter { matchesSearchQuery(it, query) }
                 }
             }
-            adapter.patchDataSet(adapter::displayItems, items, detectMove = true) { it.connection.id }
+            adapter.patchDataSet(
+                adapter::displayItems,
+                items,
+                detectMove = items.size <= 1500,
+            ) { it.connection.id }
             if (items.isEmpty()) {
                 binding.emptyView.setText(
                     when {
@@ -299,8 +304,21 @@ class ConnectionsDesign(
             if (newestFirst) list.asReversed() else list
         }
         return sorted.map { conn ->
+            val startLabel = synchronized(closedStartLabels) { closedStartLabels[conn.start] }
+                ?: conn.start.formatConnectionStartTime().also { formatted ->
+                    synchronized(closedStartLabels) {
+                        if (closedStartLabels.size >= 4096 && !closedStartLabels.containsKey(conn.start)) {
+                            val it = closedStartLabels.keys.iterator()
+                            if (it.hasNext()) {
+                                it.next()
+                                it.remove()
+                            }
+                        }
+                        closedStartLabels[conn.start] = formatted
+                    }
+                }
             val trafficLine = "↓ ${conn.download.toBytesString()} ↑ ${conn.upload.toBytesString()}"
-            ConnectionDisplayItem(conn, trafficLine, conn.start.formatConnectionStartTime(), isClosed = true)
+            ConnectionDisplayItem(conn, trafficLine, startLabel, isClosed = true)
         }
     }
 
@@ -402,6 +420,7 @@ class ConnectionsDesign(
         closedEntries.clear()
         closedIds.clear()
         closedRejectIndexByKey.clear()
+        synchronized(closedStartLabels) { closedStartLabels.clear() }
         val appContext = context.applicationContext
         val limit = closedLimit
         launch(Dispatchers.IO) { ClosedConnectionsStorage.save(appContext, emptyList(), limit) }
@@ -409,14 +428,22 @@ class ConnectionsDesign(
         updateTabLabels()
     }
 
-    /** 仅按条数上限裁剪，保留 closedAt 最新的条目 */
+    /** 仅按条数上限裁剪，保持按 closedAt 升序（最旧在前、最新在尾）以兼容增量追加，淘汰头部最旧条目 */
     private fun trimClosedEntriesToLimit() {
         val max = closedLimit
-        if (closedEntries.size <= max) return
-        closedEntries.sortByDescending { it.closedAt }
-        while (closedEntries.size > max) {
-            closedEntries.removeAt(closedEntries.lastIndex)
+        val excess = closedEntries.size - max
+        if (excess <= 0) return
+        var monotonic = true
+        for (i in 1 until closedEntries.size) {
+            if (closedEntries[i].closedAt < closedEntries[i - 1].closedAt) {
+                monotonic = false
+                break
+            }
         }
+        if (!monotonic) {
+            closedEntries.sortBy { it.closedAt }
+        }
+        closedEntries.subList(0, excess).clear()
         closedEntries.rebuildClosedIndexes(closedRejectIndexByKey, closedIds)
     }
 

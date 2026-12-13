@@ -83,7 +83,9 @@ func probeAutoDelayLeaf(ctx context.Context) {
 	defer cancel()
 	probeCtx = C.WithHealthCheckSourceName(probeCtx, groupName)
 	probeCtx = C.WithDelayTestTimeoutMs(probeCtx, timeoutMs)
+	explorationStarted.Add(1)
 	_, _ = proxy.URLTest(probeCtx, url, expected)
+	explorationCompleted.Add(1)
 	notifyStartupGroupRefresh(groupName)
 }
 

@@ -50,8 +50,8 @@ internal object RuntimeYamlAutoDownload {
 
         try {
             runCatching {
-                withContext(Dispatchers.IO) { RuntimeYamlRemote.fetchPricingOrNull(settings) }
-                    ?.let { ProxyPricingStorage.save(context, it) }
+                val pricingOutcome = withContext(Dispatchers.IO) { RuntimeYamlRemote.fetchPricing(settings) }
+                ProxyPricingStorage.applyFetchResult(context, pricingOutcome)
             }
             var nextState = state.copy(lastCheckedAt = now)
             when (val fetched = withContext(Dispatchers.IO) { RuntimeYamlRemote.fetch(settings, state) }) {

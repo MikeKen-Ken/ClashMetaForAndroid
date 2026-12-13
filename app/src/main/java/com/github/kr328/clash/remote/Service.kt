@@ -38,29 +38,41 @@ class Service(private val context: Application, val crashed: () -> Unit) {
         }
 
         override fun onServiceDisconnected(name: ComponentName?) {
-            remote.set(null)
-
-            if (System.currentTimeMillis() - lastCrashed < TOGGLE_CRASHED_INTERVAL) {
-                unbind()
-
+            val triggerCrashed: Boolean
+            synchronized(this@Service) {
+                remote.set(null)
+                val now = System.currentTimeMillis()
+                triggerCrashed = lastCrashed >= 0 && now - lastCrashed < TOGGLE_CRASHED_INTERVAL
+                lastCrashed = now
+                if (triggerCrashed) {
+                    unbind()
+                }
+            }
+            Log.w("RemoteService killed or crashed")
+            if (triggerCrashed) {
                 crashed()
             }
-
-            lastCrashed = System.currentTimeMillis()
-            Log.w("RemoteService killed or crashed")
         }
     }
 
-    @Synchronized
     fun setAppVisible(visible: Boolean) {
-        appVisible = visible
-        reconcileBindingLocked()
+        val failed = synchronized(this) {
+            appVisible = visible
+            reconcileBindingLocked()
+        }
+        if (failed) {
+            crashed()
+        }
     }
 
-    @Synchronized
     fun acquireTemporaryBind() {
-        tempBindCount++
-        reconcileBindingLocked()
+        val failed = synchronized(this) {
+            tempBindCount++
+            reconcileBindingLocked()
+        }
+        if (failed) {
+            crashed()
+        }
     }
 
     @Synchronized
@@ -80,33 +92,43 @@ class Service(private val context: Application, val crashed: () -> Unit) {
         }
     }
 
-    private fun reconcileBindingLocked() {
-        if (appVisible || tempBindCount > 0) {
-            bind()
+    private fun reconcileBindingLocked(): Boolean {
+        return if (appVisible || tempBindCount > 0) {
+            bindLocked()
         } else {
             unbind()
+            false
         }
     }
 
-    @Synchronized
     fun bind() {
-        if (_bound.value) {
-            return
+        val failed = synchronized(this) {
+            bindLocked()
         }
-        try {
+        if (failed) {
+            crashed()
+        }
+    }
+
+    private fun bindLocked(): Boolean {
+        if (_bound.value) {
+            return false
+        }
+        return try {
             val ok = context.bindService(RemoteService::class.intent, connection, Context.BIND_AUTO_CREATE)
             if (ok) {
                 _bound.value = true
                 Log.diag("Service", "bindService ok (appVisible=$appVisible, tempBind=$tempBindCount)")
+                false
             } else {
                 Log.w("bindService(RemoteService) returned false")
                 unbind()
-                crashed()
+                true
             }
         } catch (e: Exception) {
             Log.w("bindService(RemoteService) failed: ${e.message}", e)
             unbind()
-            crashed()
+            true
         }
     }
 

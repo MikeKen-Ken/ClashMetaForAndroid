@@ -44,7 +44,10 @@ char *jni_get_string(JNIEnv *env, jstring str) {
     }
 
     jbyteArray array = (*env)->CallObjectMethod(env, str, m_get_bytes);
-    if (array == NULL) {
+    if (jni_catch_exception(env) || array == NULL) {
+        if (array != NULL) {
+            (*env)->DeleteLocalRef(env, array);
+        }
         return NULL;
     }
 
@@ -70,7 +73,10 @@ jstring jni_new_string(JNIEnv *env, const char *str) {
 
     int length = (int) strlen(str);
     jbyteArray array = (*env)->NewByteArray(env, length);
-    if (array == NULL) {
+    if (jni_catch_exception(env) || array == NULL) {
+        if (array != NULL) {
+            (*env)->DeleteLocalRef(env, array);
+        }
         return NULL;
     }
 
@@ -78,6 +84,12 @@ jstring jni_new_string(JNIEnv *env, const char *str) {
 
     jstring result = (jstring) (*env)->NewObject(env, c_string, m_new_string, array);
     (*env)->DeleteLocalRef(env, array);
+    if (jni_catch_exception(env)) {
+        if (result != NULL) {
+            (*env)->DeleteLocalRef(env, result);
+        }
+        return NULL;
+    }
 
     return result;
 }

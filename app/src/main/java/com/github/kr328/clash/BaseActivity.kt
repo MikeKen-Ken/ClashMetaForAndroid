@@ -55,6 +55,7 @@ abstract class BaseActivity<D : Design<*>> : AppCompatActivity(),
         }
 
     private var defer: suspend () -> Unit = {}
+    @Volatile
     private var deferRunning = false
     private val nextRequestKey = AtomicInteger(0)
     private var dayNight: DayNight = DayNight.Day
@@ -201,11 +202,21 @@ abstract class BaseActivity<D : Design<*>> : AppCompatActivity(),
         super.onDestroy()
     }
 
+    fun finishImmediate() {
+        deferRunning = true
+        super.finish()
+    }
+
     override fun finish() {
         if (deferRunning) return
         deferRunning = true
 
-        launch {
+        if (!isActive) {
+            super.finish()
+            return
+        }
+
+        val job = launch {
             withContext(NonCancellable) {
                 try {
                     Remote.service.withTemporaryBind {
@@ -215,6 +226,9 @@ abstract class BaseActivity<D : Design<*>> : AppCompatActivity(),
                     super.finish()
                 }
             }
+        }
+        if (job.isCancelled && !isFinishing) {
+            super.finish()
         }
     }
 

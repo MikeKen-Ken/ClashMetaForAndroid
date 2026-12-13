@@ -60,6 +60,6 @@ suspend fun Context.withModelProgressBar(block: suspend ModelProgressBarScope.()
     try {
         scopeImpl.block()
     } finally {
-        dialog.dismiss()
+        runCatching { dialog.dismiss() }
     }
 }

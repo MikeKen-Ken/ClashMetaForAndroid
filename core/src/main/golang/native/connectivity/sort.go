@@ -1,10 +1,20 @@
 package connectivity
 
-import "sort"
+import "slices"
 
 type nameScoreKey struct {
 	index int
 	score float64
+}
+
+// IsBuiltinPolicyName reports whether name is a Mihomo built-in policy keyword.
+func IsBuiltinPolicyName(name string) bool {
+	switch name {
+	case "DIRECT", "REJECT", "REJECT-DROP", "PASS", "COMPATIBLE":
+		return true
+	default:
+		return false
+	}
 }
 
 // SortNamesByConnectivity 全局按惩罚有效延迟综合分降序，相同时保留原顺序。
@@ -22,30 +32,59 @@ func SortNamesByConnectivityForGroup(names []string, groupName string) []string 
 
 // SortNamesWithContext 复用预构建的 ScoreContext 对节点名称降序排序，避免多组重复扫描统计。
 func SortNamesWithContext(ctx ScoreContext, names []string, groupName string) []string {
+	return SortNamesWithPinnedNonLeaves(ctx, names, groupName, IsBuiltinPolicyName)
+}
+
+// SortNamesWithPinnedNonLeaves sorts leaf proxy names by connectivity score descending
+// while keeping nested policy groups (e.g. Auto fallback at the tail of Download-Auto)
+// and built-in policies pinned at the end in their original relative order.
+func SortNamesWithPinnedNonLeaves(
+	ctx ScoreContext,
+	names []string,
+	groupName string,
+	isNonLeaf func(string) bool,
+) []string {
 	if len(names) <= 1 {
 		return names
 	}
 
-	keys := make([]nameScoreKey, len(names))
+	profile := ScoreProfileForGroup(groupName)
+	keys := make([]nameScoreKey, 0, len(names))
+	var pinned []string
 	for i, name := range names {
-		keys[i] = nameScoreKey{
+		if isNonLeaf != nil && isNonLeaf(name) {
+			pinned = append(pinned, name)
+			continue
+		}
+		keys = append(keys, nameScoreKey{
 			index: i,
-			score: ctx.ScoreForGroup(name, groupName),
-		}
+			score: ctx.ScoreForProfile(name, profile),
+		})
 	}
 
-	sort.SliceStable(keys, func(i, j int) bool {
-		a, b := keys[i], keys[j]
-		if a.score != b.score {
-			return a.score > b.score
-		}
-		return a.index < b.index
-	})
-
-	out := make([]string, len(names))
-	for i, key := range keys {
-		out[i] = names[key.index]
+	if len(keys) > 1 {
+		slices.SortFunc(keys, func(a, b nameScoreKey) int {
+			if a.score != b.score {
+				if a.score > b.score {
+					return -1
+				}
+				return 1
+			}
+			if a.index < b.index {
+				return -1
+			}
+			if a.index > b.index {
+				return 1
+			}
+			return 0
+		})
 	}
+
+	out := make([]string, 0, len(names))
+	for _, key := range keys {
+		out = append(out, names[key.index])
+	}
+	out = append(out, pinned...)
 	return out
 }
 
@@ -55,8 +94,8 @@ func CompareProxyNamesByConnectivity(
 	originalIndexA, originalIndexB int,
 	ctx ScoreContext,
 ) int {
-	scoreA := ctx.ScoreFor(nameA)
-	scoreB := ctx.ScoreFor(nameB)
+	scoreA := ctx.ScoreForProfile(nameA, ScoreProfileDefault)
+	scoreB := ctx.ScoreForProfile(nameB, ScoreProfileDefault)
 	if scoreA != scoreB {
 		if scoreA > scoreB {
 			return -1

@@ -48,6 +48,7 @@ func setDiagLogDir(dir C.c_string) {
 //export reset
 func reset() {
 	diaglog.Flush()
+	unsubscribeLogcat()
 	unsubscribeHealthCheck()
 	connectivity.Flush()
 	config.LoadDefault()

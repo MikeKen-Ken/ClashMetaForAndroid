@@ -25,6 +25,7 @@ import java.io.File
 
 class RunningConfigActivity : BaseActivity<RunningConfigDesign>() {
     private var currentRuntimeYaml: String? = null
+    private var qrDialog: AlertDialog? = null
 
     override suspend fun main() {
         val design = RunningConfigDesign(this)
@@ -53,6 +54,8 @@ class RunningConfigActivity : BaseActivity<RunningConfigDesign>() {
     }
 
     override fun onDestroy() {
+        runCatching { qrDialog?.dismiss() }
+        qrDialog = null
         RuntimeLanShareServer.stopAsync()
         super.onDestroy()
     }
@@ -74,7 +77,7 @@ class RunningConfigActivity : BaseActivity<RunningConfigDesign>() {
         val exportFile = File(cacheDir, "running-config-export.yaml")
         val runtimeYaml = try {
             val wrote = withClash {
-                writeRuntimeYamlByProfile(configFile.parentFile.absolutePath, exportFile.absolutePath)
+                writeRuntimeYamlByProfile((configFile.parentFile ?: filesDir).absolutePath, exportFile.absolutePath)
             }
             if (wrote) withContext(Dispatchers.IO) { exportFile.readText(Charsets.UTF_8) } else ""
         } finally {
@@ -130,7 +133,8 @@ class RunningConfigActivity : BaseActivity<RunningConfigDesign>() {
         container.addView(image)
         container.addView(text)
 
-        AlertDialog.Builder(this)
+        runCatching { qrDialog?.dismiss() }
+        qrDialog = AlertDialog.Builder(this)
             .setTitle(R.string.share_qr_code)
             .setView(container)
             .setPositiveButton(android.R.string.ok, null)

@@ -97,6 +97,11 @@ func subscribeLogcat(remote unsafe.Pointer) {
 			select {
 			case <-done:
 				return
+			default:
+			}
+			select {
+			case <-done:
+				return
 			case msg, ok := <-sub:
 				if !ok {
 					return
@@ -128,44 +133,93 @@ func unsubscribeLogcat() {
 	stopLogcatLocked()
 }
 
+type healthCheckRef struct {
+	mu       sync.Mutex
+	ptr      unsafe.Pointer
+	refs     int
+	disposed bool
+}
+
+func (r *healthCheckRef) retain() unsafe.Pointer {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.disposed || r.ptr == nil {
+		return nil
+	}
+	r.refs++
+	return r.ptr
+}
+
+func (r *healthCheckRef) release() {
+	r.mu.Lock()
+	r.refs--
+	shouldFree := r.disposed && r.refs == 0 && r.ptr != nil
+	ptr := r.ptr
+	if shouldFree {
+		r.ptr = nil
+	}
+	r.mu.Unlock()
+	if shouldFree {
+		C.release_object(ptr)
+	}
+}
+
+func (r *healthCheckRef) dispose() {
+	r.mu.Lock()
+	if r.disposed {
+		r.mu.Unlock()
+		return
+	}
+	r.disposed = true
+	shouldFree := r.refs == 0 && r.ptr != nil
+	ptr := r.ptr
+	if shouldFree {
+		r.ptr = nil
+	}
+	r.mu.Unlock()
+	if shouldFree {
+		C.release_object(ptr)
+	}
+}
+
 var (
-	healthCheckMu       sync.RWMutex
-	healthCheckCallback unsafe.Pointer
+	healthCheckMu  sync.Mutex
+	healthCheckCur *healthCheckRef
 )
 
 func unsubscribeHealthCheck() {
-	delegate.SetHealthCheckNotifyFunc(nil)
-
 	healthCheckMu.Lock()
-	old := healthCheckCallback
-	healthCheckCallback = nil
+	delegate.SetHealthCheckNotifyFunc(nil)
+	old := healthCheckCur
+	healthCheckCur = nil
 	healthCheckMu.Unlock()
 
 	if old != nil {
-		C.release_object(old)
+		old.dispose()
 	}
 }
 
 //export subscribeHealthCheck
 func subscribeHealthCheck(remote unsafe.Pointer) {
+	ref := &healthCheckRef{ptr: remote}
+
 	healthCheckMu.Lock()
-	old := healthCheckCallback
-	healthCheckCallback = remote
+	old := healthCheckCur
+	healthCheckCur = ref
+	delegate.SetHealthCheckNotifyFunc(func(payload string) {
+		cb := ref.retain()
+		if cb == nil {
+			return
+		}
+		defer ref.release()
+		cPayload := C.CString(payload)
+		C.health_check_triggered(cb, cPayload)
+	})
 	healthCheckMu.Unlock()
 
 	if old != nil {
-		C.release_object(old)
+		old.dispose()
 	}
 
 	log.Infoln("[APP] Health check callback registered")
-
-	delegate.SetHealthCheckNotifyFunc(func(payload string) {
-		healthCheckMu.RLock()
-		cb := healthCheckCallback
-		if cb != nil {
-			cPayload := C.CString(payload)
-			C.health_check_triggered(cb, cPayload)
-		}
-		healthCheckMu.RUnlock()
-	})
 }

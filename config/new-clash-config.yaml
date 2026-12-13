@@ -10,7 +10,7 @@ dns:
   respect-rules: true
   ipv6: false
   prefer-h3: false
-  listen: '[::]:1053'
+  listen: '127.0.0.1:1053'
   fake-ip-range: 198.18.0.1/16
   fake-ip-range6: fdfe:dcba:9876::1/64
   cache-algorithm: arc

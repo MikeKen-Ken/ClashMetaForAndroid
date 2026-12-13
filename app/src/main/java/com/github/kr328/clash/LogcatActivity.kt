@@ -127,6 +127,8 @@ class LogcatActivity : BaseActivity<LogcatDesign>() {
                 design.requests.onReceive {
                     when (it) {
                         LogcatDesign.Request.Close -> {
+                            conn?.let { runCatching { unbindService(it) } }
+                            conn = null
                             stopService(LogcatService::class.intent)
                             startActivity(LogsActivity::class.intent)
                             finish()
@@ -197,7 +199,7 @@ class LogcatActivity : BaseActivity<LogcatDesign>() {
     private suspend fun writeLogTo(messages: List<LogMessage>, file: LogFile, uri: Uri) {
         val outputStream = contentResolver.openOutputStream(uri)
             ?: throw IllegalStateException("Unable to open output stream for $uri")
-        LogcatFilter(OutputStreamWriter(outputStream), this).use {
+        LogcatFilter(OutputStreamWriter(outputStream, Charsets.UTF_8), this).use {
             withContext(Dispatchers.Main) {
                 withModelProgressBar {
                     configure {
@@ -217,11 +219,13 @@ class LogcatActivity : BaseActivity<LogcatDesign>() {
                         messages.forEachIndexed { idx, msg ->
                             it.writeMessage(msg)
 
-                            val now = SystemClock.elapsedRealtime()
-                            if ((idx and 127) == 0 || now - lastProgressUpdateMs >= 50L) {
-                                lastProgressUpdateMs = now
-                                configure {
-                                    progress = idx + 1
+                            if ((idx and 127) == 0) {
+                                val now = SystemClock.elapsedRealtime()
+                                if (now - lastProgressUpdateMs >= 50L) {
+                                    lastProgressUpdateMs = now
+                                    configure {
+                                        progress = idx + 1
+                                    }
                                 }
                             }
                         }

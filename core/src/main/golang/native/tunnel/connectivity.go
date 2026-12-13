@@ -8,6 +8,7 @@ import (
 
 	"cfa/native/connectivity"
 
+	"github.com/metacubex/mihomo/adapter"
 	"github.com/metacubex/mihomo/adapter/outboundgroup"
 	pvd "github.com/metacubex/mihomo/adapter/provider"
 	"github.com/metacubex/mihomo/common/utils"
@@ -79,15 +80,63 @@ func HealthCheck(name string) {
 	ApplyRuntimeConnectivityOrderAll()
 }
 
+var healthCheckAllRunning atomic.Bool
+
 func HealthCheckAll() {
-	for _, g := range QueryProxyGroupNames(false) {
-		if shouldSkipDelayCheckGroup(g) {
-			continue
-		}
-		go func(group string) {
-			HealthCheck(group)
-		}(g)
+	if !healthCheckAllRunning.CompareAndSwap(false, true) {
+		return
 	}
+	go func() {
+		defer healthCheckAllRunning.Store(false)
+		groupNames := QueryProxyGroupNames(false)
+		if len(groupNames) == 0 {
+			return
+		}
+		ApplyRuntimeConnectivityOrderAll()
+
+		groups := make([]outboundgroup.ProxyGroup, 0, len(groupNames))
+		providerSet := make(map[provider.ProxyProvider]struct{})
+		providers := make([]provider.ProxyProvider, 0, len(groupNames))
+		allProxies := tunnel.Proxies()
+		for _, gName := range groupNames {
+			if shouldSkipDelayCheckGroup(gName) {
+				continue
+			}
+			p := allProxies[gName]
+			if p == nil {
+				continue
+			}
+			g, ok := p.Adapter().(outboundgroup.ProxyGroup)
+			if !ok {
+				continue
+			}
+			groups = append(groups, g)
+			for _, pr := range g.Providers() {
+				if pr == nil {
+					continue
+				}
+				if _, seen := providerSet[pr]; !seen {
+					providerSet[pr] = struct{}{}
+					providers = append(providers, pr)
+				}
+			}
+		}
+
+		var wg sync.WaitGroup
+		for _, pr := range providers {
+			wg.Add(1)
+			go func(p provider.ProxyProvider) {
+				defer wg.Done()
+				p.HealthCheck()
+			}(pr)
+		}
+		wg.Wait()
+
+		for _, g := range groups {
+			resetGroupConnectTimes(g)
+		}
+		ApplyRuntimeConnectivityOrderAll()
+	}()
 }
 
 type DelayTestResult struct {
@@ -235,11 +284,44 @@ func delayTestSpec(group outboundgroup.ProxyGroup) (string, string) {
 	return C.DefaultTestURL, ""
 }
 
+func isRegisteredGroupName(name string) bool {
+	if name == "" {
+		return false
+	}
+	if reg := tunnel.Proxies()[name]; reg != nil {
+		if ad := reg.Adapter(); ad != nil {
+			_, isGroup := ad.(outboundgroup.ProxyGroup)
+			return isGroup
+		}
+	}
+	return false
+}
+
+func isProxyGroupMember(px C.Proxy) bool {
+	if px == nil {
+		return false
+	}
+	if ap, ok := px.(*adapter.Proxy); ok {
+		if ad := ap.Adapter(); ad != nil {
+			_, isGroup := ad.(outboundgroup.ProxyGroup)
+			return isGroup
+		}
+		return false
+	}
+	if reg := tunnel.Proxies()[px.Name()]; reg != nil {
+		if ad := reg.Adapter(); ad != nil {
+			_, isGroup := ad.(outboundgroup.ProxyGroup)
+			return isGroup
+		}
+	}
+	return false
+}
+
 func effectiveDelayTestMembers(proxies []C.Proxy) []C.Proxy {
 	result := make([]C.Proxy, 0, len(proxies))
 	seen := make(map[string]struct{}, len(proxies))
 	for _, proxy := range proxies {
-		if proxy == nil || isSkipLeafProxyName(proxy.Name()) {
+		if proxy == nil || isSkipLeafProxyName(proxy.Name()) || isProxyGroupMember(proxy) {
 			continue
 		}
 		if _, exists := seen[proxy.Name()]; exists {
@@ -274,20 +356,38 @@ func sortProxiesByConnectivityScoreForGroup(proxies []C.Proxy, groupName string)
 	return sortProxiesByConnectivityScoreWithContext(proxies, groupName, connectivity.BuildScoreContext())
 }
 
+func isNonLeafProxy(px C.Proxy) bool {
+	if px == nil || isSkipLeafProxyName(px.Name()) {
+		return true
+	}
+	return isProxyGroupMember(px)
+}
+
 func sortProxiesByConnectivityScoreWithContext(proxies []C.Proxy, groupName string, scoreCtx connectivity.ScoreContext) []C.Proxy {
 	if len(proxies) <= 1 {
 		return proxies
 	}
 	names := make([]string, len(proxies))
 	byName := make(map[string]C.Proxy, len(proxies))
+	nonLeaves := make(map[string]struct{})
 	for i, px := range proxies {
 		name := px.Name()
 		names[i] = name
 		byName[name] = px
+		if isNonLeafProxy(px) {
+			nonLeaves[name] = struct{}{}
+		}
 	}
+	sortedNames := connectivity.SortNamesWithPinnedNonLeaves(scoreCtx, names, groupName, func(name string) bool {
+		if connectivity.IsBuiltinPolicyName(name) {
+			return true
+		}
+		_, ok := nonLeaves[name]
+		return ok
+	})
 	out := make([]C.Proxy, 0, len(proxies))
 	seen := make(map[string]struct{}, len(proxies))
-	for _, name := range connectivity.SortNamesWithContext(scoreCtx, names, groupName) {
+	for _, name := range sortedNames {
 		px, ok := byName[name]
 		if !ok {
 			continue

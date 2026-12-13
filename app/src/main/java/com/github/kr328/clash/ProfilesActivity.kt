@@ -210,9 +210,10 @@ class ProfilesActivity : BaseActivity<ProfilesDesign>() {
                 val bytes = RuntimeYamlWebDav.download(uiStore)
                 val allBytes = RuntimeYamlWebDav.downloadAllOrNull(uiStore)
                 runCatching {
-                    RuntimeYamlWebDav.downloadPricingOrNull(uiStore)?.let {
-                        ProxyPricingStorage.save(this@ProfilesActivity, it)
-                    }
+                    ProxyPricingStorage.applyFetchResult(
+                        this@ProfilesActivity,
+                        RuntimeYamlWebDav.downloadPricing(uiStore),
+                    )
                 }
                 withContext(Dispatchers.IO) {
                     cacheFile.writeBytes(bytes)

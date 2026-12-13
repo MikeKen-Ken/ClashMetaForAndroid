@@ -209,9 +209,11 @@ class ConnectionsActivity : BaseActivity<ConnectionsDesign>() {
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {
-            design.patchConnections(
-                com.github.kr328.clash.core.model.ConnectionsSnapshot(connections = emptyList())
-            )
+            if (!clashRunning) {
+                design.patchConnections(
+                    com.github.kr328.clash.core.model.ConnectionsSnapshot(connections = emptyList())
+                )
+            }
         }
     }
 }

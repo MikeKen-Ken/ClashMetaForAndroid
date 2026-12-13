@@ -94,3 +94,28 @@ func TestWriterFlattensMultilineErrorsAndWritesMarker(t *testing.T) {
 		t.Fatalf("expected flattened multi-line payload, got %q", lines[1])
 	}
 }
+
+func TestInitCleansTrailingSlashWithoutReopening(t *testing.T) {
+	dir := t.TempDir()
+	t.Cleanup(func() {
+		defaultMu.Lock()
+		old := defaultW
+		defaultW = nil
+		defaultMu.Unlock()
+		if old != nil {
+			old.Close()
+		}
+	})
+
+	Init(dir + string(os.PathSeparator))
+	Init(dir)
+	Flush()
+
+	data, err := os.ReadFile(filepath.Join(dir, "core-diag.log"))
+	if err != nil {
+		t.Fatalf("read core-diag.log: %v", err)
+	}
+	if count := strings.Count(string(data), "=== Core diaglog started"); count != 1 {
+		t.Fatalf("expected exactly 1 start marker across trailing-slash re-init, got %d in %q", count, string(data))
+	}
+}

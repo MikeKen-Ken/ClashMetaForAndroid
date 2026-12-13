@@ -21,12 +21,12 @@ class ConnectivityAutoMergeModule(service: Service) : Module<Unit>(service) {
     }
 
     private suspend fun runOnce() {
-        val settings = ConnectivitySyncSettings.load(service)
-        ConnectivitySyncBackoff.rememberSettings(settings)
-        if (!ConnectivityStatsSync.isConfigured(settings)) return
-        if (!ConnectivityStatsSync.isDue(service, settings.intervalHours)) return
-        if (!ConnectivitySyncBackoff.isOpen()) return
         try {
+            val settings = ConnectivitySyncSettings.load(service)
+            ConnectivitySyncBackoff.rememberSettings(settings)
+            if (!ConnectivityStatsSync.isConfigured(settings)) return
+            if (!ConnectivityStatsSync.isDue(service, settings.intervalHours)) return
+            if (!ConnectivitySyncBackoff.isOpen()) return
             val result = ConnectivityStatsSync.merge(service, settings)
             Log.diag(
                 "Sync",
@@ -34,7 +34,7 @@ class ConnectivityAutoMergeModule(service: Service) : Module<Unit>(service) {
             )
         } catch (error: CancellationException) {
             throw error
-        } catch (error: Throwable) {
+        } catch (error: Exception) {
             Log.w("Automatic connectivity merge failed: ${error.message}", error)
             ConnectivitySyncBackoff.noteFailure()
         }

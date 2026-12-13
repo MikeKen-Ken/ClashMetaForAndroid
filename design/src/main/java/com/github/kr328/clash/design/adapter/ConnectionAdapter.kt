@@ -29,12 +29,29 @@ class ConnectionAdapter(
         setHasStableIds(true)
     }
 
-    override fun getItemId(position: Int): Long = displayItems[position].connection.id.hashCode().toLong()
+    private fun stableIdHash64(id: String): Long {
+        var h = -0x340d631b7bdddcdbL // FNV-1a 64-bit offset basis
+        for (i in id.indices) {
+            h = (h xor id[i].code.toLong()) * 0x100000001b3L
+        }
+        return h
+    }
+
+    override fun getItemId(position: Int): Long = stableIdHash64(displayItems[position].connection.id)
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): Holder {
         return Holder(
             AdapterConnectionItemBinding.inflate(context.layoutInflater, parent, false)
-        )
+        ).also { holder ->
+            holder.binding.closeView.setOnClickListener { holder.item?.let { onClose(it.connection) } }
+            holder.binding.temporaryRuleView.setOnClickListener {
+                holder.item?.let { onAddTemporaryRule?.invoke(it.connection) }
+            }
+            holder.binding.root.setOnLongClickListener {
+                holder.item?.let { onCopy?.invoke(formatCopyText(it)) }
+                true
+            }
+        }
     }
 
     override fun onBindViewHolder(holder: Holder, position: Int) {
@@ -73,13 +90,7 @@ class ConnectionAdapter(
             iconView.visibility = View.GONE
         }
         holder.binding.closeView.visibility = if (item.isClosed) View.GONE else View.VISIBLE
-        holder.binding.closeView.setOnClickListener { holder.item?.let { onClose(it.connection) } }
         holder.binding.temporaryRuleView.visibility = if (item.isClosed) View.GONE else View.VISIBLE
-        holder.binding.temporaryRuleView.setOnClickListener { holder.item?.let { onAddTemporaryRule?.invoke(it.connection) } }
-        holder.binding.root.setOnLongClickListener {
-            holder.item?.let { onCopy?.invoke(formatCopyText(it)) }
-            true
-        }
     }
 
     override fun getItemCount(): Int = displayItems.size

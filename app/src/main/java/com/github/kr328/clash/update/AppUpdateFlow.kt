@@ -254,8 +254,11 @@ object AppUpdateFlow {
                     }
                     .create()
 
+                dialog.setOnDismissListener {
+                    if (cont.isActive) cont.resume(ConfirmAction.Later)
+                }
                 cont.invokeOnCancellation {
-                    dialog.dismiss()
+                    runCatching { dialog.dismiss() }
                 }
                 dialog.show()
             }

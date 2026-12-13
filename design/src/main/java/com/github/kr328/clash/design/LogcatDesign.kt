@@ -52,7 +52,7 @@ class LogcatDesign(
             adapter.messages = messages
 
             val remaining = oldSize - removed
-            if (oldSize > 0 && (removed >= oldSize || remaining < 0 || remaining + appended != messages.size)) {
+            if (removed > oldSize || remaining < 0 || remaining + appended != messages.size || (oldSize > 0 && removed >= oldSize)) {
                 adapter.notifyDataSetChanged()
             } else {
                 if (removed > 0) {

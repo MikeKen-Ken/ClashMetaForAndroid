@@ -3,19 +3,21 @@ package config
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	U "net/url"
 	"os"
-	P "path"
-	"runtime"
+	"path/filepath"
 	"time"
 
 	"cfa/native/app"
 
 	clashHttp "github.com/metacubex/mihomo/component/http"
 )
+
+const maxSubscriptionConfigBytes = 64 * 1024 * 1024
 
 type Status struct {
 	Action      string   `json:"action"`
@@ -64,21 +66,42 @@ func fetch(url *U.URL, file string) error {
 
 	defer reader.Close()
 
-	_ = os.MkdirAll(P.Dir(file), 0700)
-
-	f, err := os.OpenFile(file, os.O_WRONLY|os.O_TRUNC|os.O_CREATE, 0600)
-	if err != nil {
+	dir := filepath.Dir(file)
+	if err := os.MkdirAll(dir, 0700); err != nil {
 		return err
 	}
 
-	defer f.Close()
-
-	_, err = io.Copy(f, reader)
+	tmp, err := os.CreateTemp(dir, ".config-fetch-*.tmp")
 	if err != nil {
-		_ = os.Remove(file)
+		return err
+	}
+	tmpPath := tmp.Name()
+	defer os.Remove(tmpPath)
+
+	if err := tmp.Chmod(0600); err != nil {
+		_ = tmp.Close()
+		return err
 	}
 
-	return err
+	limited := io.LimitReader(reader, maxSubscriptionConfigBytes+1)
+	written, copyErr := io.Copy(tmp, limited)
+	if copyErr != nil {
+		_ = tmp.Close()
+		return copyErr
+	}
+	if written > maxSubscriptionConfigBytes {
+		_ = tmp.Close()
+		return errors.New("configuration exceeds 64 MiB safety limit")
+	}
+	if err := tmp.Sync(); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+
+	return os.Rename(tmpPath, file)
 }
 
 func FetchAndValid(
@@ -87,7 +110,7 @@ func FetchAndValid(
 	force bool,
 	reportStatus func(string),
 ) error {
-	configPath := P.Join(path, "config.yaml")
+	configPath := filepath.Join(path, "config.yaml")
 
 	if _, err := os.Stat(configPath); os.IsNotExist(err) || force {
 		url, err := U.Parse(url)
@@ -108,8 +131,6 @@ func FetchAndValid(
 			return err
 		}
 	}
-
-	defer runtime.GC()
 
 	rawCfg, _, err := UnmarshalAndPatch(path)
 	if err != nil {

@@ -3,6 +3,7 @@ package tunnel
 import (
 	"sort"
 	"strings"
+	"sync"
 
 	"cfa/native/connectivity"
 	"github.com/dlclark/regexp2"
@@ -31,6 +32,12 @@ type Proxy struct {
 	Delay          int    `json:"delay"`
 	EffectiveDelay int    `json:"effectiveDelay"`
 	EffectiveScore int    `json:"effectiveScore"`
+
+	hasRankScore  bool
+	scoredProfile connectivity.ScoreProfile
+	rankScore     float64
+	isNonLeaf     bool
+	origIdx       int
 }
 
 type ProxyGroup struct {
@@ -232,41 +239,116 @@ func PatchSelector(selector, name string) bool {
 	return true
 }
 
-func convertProxies(proxies []C.Proxy, testURL string, uiSubtitlePattern *regexp2.Regexp, scoreCtx connectivity.ScoreContext, groupName string) []*Proxy {
-	result := make([]*Proxy, 0, 128)
+type subtitleCacheEntry struct {
+	title    string
+	subtitle string
+}
 
-	for _, p := range proxies {
-		name := p.Name()
-		title := name
-		subtitle := p.Type().String()
+var (
+	subtitleCacheMu      sync.RWMutex
+	subtitleCachePattern string
+	subtitleCacheEntries map[string]subtitleCacheEntry
+)
 
-		if uiSubtitlePattern != nil {
-			if _, ok := p.Adapter().(outboundgroup.ProxyGroup); !ok {
-				runes := []rune(name)
-				match, err := uiSubtitlePattern.FindRunesMatch(runes)
-				if err == nil && match != nil {
-					title = string(runes[:match.Index]) + string(runes[match.Index+match.Length:])
-					subtitle = string(runes[match.Index : match.Index+match.Length])
-				}
-			}
+const maxSubtitleCacheEntries = 4096
+
+func resetSubtitleCache() {
+	subtitleCacheMu.Lock()
+	subtitleCachePattern = ""
+	subtitleCacheEntries = nil
+	subtitleCacheMu.Unlock()
+}
+
+func resolveTitleAndSubtitleWithPattern(name, defaultSubtitle string, isGroup bool, uiSubtitlePattern *regexp2.Regexp, patStr string) (string, string) {
+	if uiSubtitlePattern == nil || isGroup {
+		return strings.TrimSpace(name), strings.TrimSpace(defaultSubtitle)
+	}
+	subtitleCacheMu.RLock()
+	if subtitleCachePattern == patStr && subtitleCacheEntries != nil {
+		if hit, ok := subtitleCacheEntries[name]; ok {
+			subtitleCacheMu.RUnlock()
+			return hit.title, hit.subtitle
 		}
-		result = append(result, &Proxy{
+	}
+	subtitleCacheMu.RUnlock()
+
+	title := name
+	subtitle := ""
+	runes := []rune(name)
+	match, err := uiSubtitlePattern.FindRunesMatch(runes)
+	if err == nil && match != nil {
+		title = string(runes[:match.Index]) + string(runes[match.Index+match.Length:])
+		subtitle = string(runes[match.Index : match.Index+match.Length])
+	}
+	trimmedTitle := strings.TrimSpace(title)
+	trimmedSub := strings.TrimSpace(subtitle)
+	if trimmedSub == "" && (err != nil || match == nil) {
+		trimmedSub = strings.TrimSpace(defaultSubtitle)
+	}
+
+	subtitleCacheMu.Lock()
+	if subtitleCachePattern != patStr || subtitleCacheEntries == nil || len(subtitleCacheEntries) >= maxSubtitleCacheEntries {
+		subtitleCachePattern = patStr
+		subtitleCacheEntries = make(map[string]subtitleCacheEntry, 256)
+	}
+	subtitleCacheEntries[name] = subtitleCacheEntry{title: trimmedTitle, subtitle: trimmedSub}
+	subtitleCacheMu.Unlock()
+
+	return trimmedTitle, trimmedSub
+}
+
+func convertProxies(proxies []C.Proxy, testURL string, uiSubtitlePattern *regexp2.Regexp, scoreCtx connectivity.ScoreContext, groupName string) []*Proxy {
+	n := len(proxies)
+	if n == 0 {
+		return []*Proxy{}
+	}
+	backing := make([]Proxy, n)
+	result := make([]*Proxy, n)
+	profile := connectivity.ScoreProfileForGroup(groupName)
+	patStr := ""
+	if uiSubtitlePattern != nil {
+		patStr = uiSubtitlePattern.String()
+	}
+
+	for i, p := range proxies {
+		name := p.Name()
+		typeStr := p.Type().String()
+		isGroup := isProxyGroupMember(p)
+		title, subtitle := resolveTitleAndSubtitleWithPattern(name, typeStr, isGroup, uiSubtitlePattern, patStr)
+		effDelay, effScore, rankScore := scoreCtx.EvaluateForProfile(name, profile)
+		backing[i] = Proxy{
 			Name:           name,
-			Title:          strings.TrimSpace(title),
-			Subtitle:       strings.TrimSpace(subtitle),
-			Type:           p.Type().String(),
+			Title:          title,
+			Subtitle:       subtitle,
+			Type:           typeStr,
 			Delay:          int(latestProxyDelayForURL(p, testURL)),
-			EffectiveDelay: scoreCtx.DisplayedEffectiveDelayMsForGroup(name, groupName),
-			EffectiveScore: scoreCtx.DisplayedScoreForGroup(name, groupName),
-		})
+			EffectiveDelay: effDelay,
+			EffectiveScore: effScore,
+			hasRankScore:   true,
+			scoredProfile:  profile,
+			rankScore:      rankScore,
+			isNonLeaf:      isGroup || isSkipLeafProxyName(name),
+			origIdx:        i,
+		}
+		result[i] = &backing[i]
 	}
 	return result
 }
 
 func collectProviders(providers []provider.ProxyProvider, uiSubtitlePattern *regexp2.Regexp) []*Proxy {
-	result := make([]*Proxy, 0, 128)
+	total := 0
+	for _, p := range providers {
+		total += len(p.Proxies())
+	}
+	backing := make([]Proxy, total)
+	result := make([]*Proxy, 0, total)
 	scoreCtx := connectivity.BuildScoreContext()
+	patStr := ""
+	if uiSubtitlePattern != nil {
+		patStr = uiSubtitlePattern.String()
+	}
 
+	idx := 0
 	for _, p := range providers {
 		testURL := p.HealthCheckURL()
 		if testURL == "" {
@@ -274,29 +356,26 @@ func collectProviders(providers []provider.ProxyProvider, uiSubtitlePattern *reg
 		}
 		for _, px := range p.Proxies() {
 			name := px.Name()
-			title := name
-			subtitle := px.Type().String()
-
-			if uiSubtitlePattern != nil {
-				if _, ok := px.Adapter().(outboundgroup.ProxyGroup); !ok {
-					runes := []rune(name)
-					match, err := uiSubtitlePattern.FindRunesMatch(runes)
-					if err == nil && match != nil {
-						title = string(runes[:match.Index]) + string(runes[match.Index+match.Length:])
-						subtitle = string(runes[match.Index : match.Index+match.Length])
-					}
-				}
-			}
-
-			result = append(result, &Proxy{
+			typeStr := px.Type().String()
+			isGroup := isProxyGroupMember(px)
+			title, subtitle := resolveTitleAndSubtitleWithPattern(name, typeStr, isGroup, uiSubtitlePattern, patStr)
+			effDelay, effScore, rankScore := scoreCtx.EvaluateForProfile(name, connectivity.ScoreProfileDefault)
+			backing[idx] = Proxy{
 				Name:           name,
-				Title:          strings.TrimSpace(title),
-				Subtitle:       strings.TrimSpace(subtitle),
-				Type:           px.Type().String(),
+				Title:          title,
+				Subtitle:       subtitle,
+				Type:           typeStr,
 				Delay:          int(latestProxyDelayForURL(px, testURL)),
-				EffectiveDelay: scoreCtx.DisplayedEffectiveDelayMs(name),
-				EffectiveScore: scoreCtx.DisplayedScoreForGroup(name, ""),
-			})
+				EffectiveDelay: effDelay,
+				EffectiveScore: effScore,
+				hasRankScore:   true,
+				scoredProfile:  connectivity.ScoreProfileDefault,
+				rankScore:      rankScore,
+				isNonLeaf:      isGroup || isSkipLeafProxyName(name),
+				origIdx:        idx,
+			}
+			result = append(result, &backing[idx])
+			idx++
 		}
 	}
 

@@ -6,8 +6,10 @@ param(
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
 $gradleHome = if ($env:GRADLE_USER_HOME) { $env:GRADLE_USER_HOME } else { Join-Path $env:USERPROFILE '.gradle' }
-$compiler = Get-ChildItem (Join-Path $gradleHome 'wrapper/dists/gradle-8.10.2-bin') -Recurse -File -Filter 'kotlin-compiler-embeddable-*.jar' | Select-Object -First 1
-if (!$compiler) { throw 'A cached Gradle Kotlin compiler is required.' }
+$cachedCompiler = Get-ChildItem (Join-Path $gradleHome 'caches/modules-2/files-2.1/org.jetbrains.kotlin/kotlin-compiler-embeddable') -Recurse -File -Filter 'kotlin-compiler-embeddable-*.jar' -ErrorAction SilentlyContinue | Sort-Object Name -Descending | Select-Object -First 1
+$wrapperCompiler = Get-ChildItem (Join-Path $gradleHome 'wrapper/dists/gradle-8.10.2-bin') -Recurse -File -Filter 'kotlin-compiler-embeddable-*.jar' -ErrorAction SilentlyContinue | Select-Object -First 1
+$compiler = if ($cachedCompiler) { $cachedCompiler } else { $wrapperCompiler }
+if (!$compiler -or !$wrapperCompiler) { throw 'A cached Gradle Kotlin compiler is required.' }
 if (!(Test-Path -LiteralPath $JsonJar)) {
     if (!$DownloadDependencies) { throw 'Provide -JsonJar or use -DownloadDependencies to fetch the JVM JSON test library.' }
     New-Item -ItemType Directory -Force (Split-Path $JsonJar -Parent) | Out-Null
@@ -16,7 +18,13 @@ if (!(Test-Path -LiteralPath $JsonJar)) {
 $scratch = Join-Path $env:TEMP ('network-health-kotlin-' + [guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Force $scratch | Out-Null
 try {
-$lib = $compiler.Directory.FullName
+$coroutinesJar = Get-ChildItem (Join-Path $gradleHome 'caches/modules-2/files-2.1/org.jetbrains.kotlinx/kotlinx-coroutines-core-jvm') -Recurse -File -Filter 'kotlinx-coroutines-core-jvm-*.jar' -ErrorAction SilentlyContinue | Where-Object Name -NotMatch '(sources|javadoc)' | Sort-Object Name -Descending | Select-Object -First 1
+$lib = $wrapperCompiler.Directory.FullName
+$compilerRuntimeJars = @(Get-ChildItem $lib -File | Where-Object Name -Match '^(kotlin-stdlib|kotlin-reflect|kotlin-script-runtime|trove4j|annotations-)' | ForEach-Object FullName)
+$compilerCpParts = @($compiler.FullName)
+if ($coroutinesJar) { $compilerCpParts += $coroutinesJar.FullName }
+$compilerCpParts += $compilerRuntimeJars
+$compilerCp = $compilerCpParts -join [IO.Path]::PathSeparator
 $stdlib = @(Get-ChildItem $lib -File | Where-Object Name -Match '^(kotlin-stdlib|annotations-)' | ForEach-Object FullName)
 $testJars = @($JsonJar)
 foreach ($artifact in @(
@@ -33,7 +41,7 @@ foreach ($artifact in @(
 $classpath = ($stdlib + $testJars) -join [IO.Path]::PathSeparator
 $reportSource = Join-Path $root 'app/src/main/java/com/github/kr328/clash/diagnostics/NetworkHealthReport.kt'
 $tests = Join-Path $root 'app/src/test/java/com/github/kr328/clash/diagnostics/NetworkHealthReportTest.kt'
-& $Java -cp (Join-Path $lib '*') org.jetbrains.kotlin.cli.jvm.K2JVMCompiler -no-stdlib -no-reflect -classpath $classpath -d $scratch $reportSource $tests
+& $Java -cp $compilerCp org.jetbrains.kotlin.cli.jvm.K2JVMCompiler -no-stdlib -no-reflect -classpath $classpath -d $scratch $reportSource $tests
 if ($LASTEXITCODE -ne 0) { throw 'Health report compilation failed.' }
 & $Java -cp ($scratch + [IO.Path]::PathSeparator + $classpath) org.junit.runner.JUnitCore com.github.kr328.clash.diagnostics.NetworkHealthReportTest
 if ($LASTEXITCODE -ne 0) { throw 'Health report regressions failed.' }
@@ -58,7 +66,17 @@ foreach ($group in @('androidx.appcompat', 'androidx.activity', 'androidx.fragme
             if ($entry) {
                 $target = Join-Path $scratch "api-$n.jar"
                 $n++
-                [IO.Compression.ZipFileExtensions]::ExtractToFile($entry, $target)
+                $inStream = $entry.Open()
+                try {
+                    $outStream = [IO.File]::Create($target)
+                    try {
+                        $inStream.CopyTo($outStream)
+                    } finally {
+                        $outStream.Dispose()
+                    }
+                } finally {
+                    $inStream.Dispose()
+                }
                 $jars.Add($target)
             }
         } finally { $zip.Dispose() }
@@ -68,7 +86,20 @@ $resources = [xml](Get-Content (Join-Path $root 'design/src/main/res/values/netw
 $names = @($resources.resources.string | ForEach-Object { 'const val ' + $_.name + ' = ' + (++$n) })
 ('package com.github.kr328.clash.design' + "`nobject R { object string {`n" + ($names -join "`n") + "`n} }") | Set-Content (Join-Path $scratch 'R.kt') -Encoding utf8
 $apiClasspath = ($stdlib + $jars.ToArray()) -join [IO.Path]::PathSeparator
-& $Java -cp (Join-Path $lib '*') org.jetbrains.kotlin.cli.jvm.K2JVMCompiler -no-stdlib -no-reflect -classpath $apiClasspath -d (Join-Path $scratch 'dialog') $reportSource (Join-Path $root 'app/src/main/java/com/github/kr328/clash/diagnostics/NetworkHealthDialog.kt') (Join-Path $scratch 'R.kt')
+$argFile = Join-Path $scratch 'kotlinc.args'
+@(
+    '-no-stdlib',
+    '-no-reflect',
+    '-Xskip-metadata-version-check',
+    '-classpath',
+    ($apiClasspath -replace '\\', '/'),
+    '-d',
+    ((Join-Path $scratch 'dialog') -replace '\\', '/'),
+    ($reportSource -replace '\\', '/'),
+    ((Join-Path $root 'app/src/main/java/com/github/kr328/clash/diagnostics/NetworkHealthDialog.kt') -replace '\\', '/'),
+    ((Join-Path $scratch 'R.kt') -replace '\\', '/')
+) | Set-Content -LiteralPath $argFile -Encoding utf8
+& $Java -cp $compilerCp org.jetbrains.kotlin.cli.jvm.K2JVMCompiler "@$argFile"
 if ($LASTEXITCODE -ne 0) { throw 'Android dialog API compilation failed.' }
 Write-Host 'Health dialog API compilation passed. Full resources, Binder/JNI linking and device UI remain separate checks.'
 } finally {

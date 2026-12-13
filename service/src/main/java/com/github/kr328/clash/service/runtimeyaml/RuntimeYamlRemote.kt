@@ -1,5 +1,6 @@
 package com.github.kr328.clash.service.runtimeyaml
 
+import com.github.kr328.clash.service.connectivitysync.PricingFetchResult
 import com.github.kr328.clash.service.util.awaitResponse
 import okhttp3.Credentials
 import okhttp3.OkHttpClient
@@ -41,17 +42,17 @@ internal object RuntimeYamlRemote {
         return get(settings, LEGACY_ALL_NODES, state.pathAll, state.etagAll, state.lastModifiedAll)
     }
 
-    suspend fun fetchPricingOrNull(settings: RuntimeYamlAutoDownloadSettings): ByteArray? {
+    suspend fun fetchPricing(settings: RuntimeYamlAutoDownloadSettings): PricingFetchResult {
         val request = Request.Builder()
             .url(objectUrl(settings.url, PRICING))
             .header("Authorization", Credentials.basic(settings.username.trim(), settings.password))
             .get()
             .build()
         return http.newCall(request).awaitResponse().use { response ->
-            if (response.code == 404) return@use null
+            if (response.code == 404) return@use PricingFetchResult.NotFound
             check(response.isSuccessful) { "HTTP ${response.code}" }
-            val body = response.body ?: return@use null
-            if (body.contentLength() > MAX_PRICING_BYTES) return@use null
+            val body = response.body ?: return@use PricingFetchResult.Skipped
+            if (body.contentLength() > MAX_PRICING_BYTES) return@use PricingFetchResult.Skipped
             body.byteStream().use { input ->
                 val output = ByteArrayOutputStream()
                 val buffer = ByteArray(8192)
@@ -60,10 +61,10 @@ internal object RuntimeYamlRemote {
                     val count = input.read(buffer)
                     if (count < 0) break
                     total += count
-                    if (total > MAX_PRICING_BYTES) return@use null
+                    if (total > MAX_PRICING_BYTES) return@use PricingFetchResult.Skipped
                     output.write(buffer, 0, count)
                 }
-                if (total == 0) null else output.toByteArray()
+                if (total == 0) PricingFetchResult.Skipped else PricingFetchResult.Found(output.toByteArray())
             }
         }
     }

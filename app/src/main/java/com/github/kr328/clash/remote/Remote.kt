@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import com.github.kr328.clash.ApkBrokenActivity
 import com.github.kr328.clash.AppCrashedActivity
+import com.github.kr328.clash.BaseActivity
 import com.github.kr328.clash.common.Global
 import com.github.kr328.clash.common.log.Log
 import com.github.kr328.clash.common.util.intent
@@ -19,12 +20,16 @@ import kotlinx.coroutines.withContext
 object Remote {
     val broadcasts: Broadcasts = Broadcasts(Global.application)
     val service: Service = Service(Global.application) {
-        ApplicationObserver.createdActivities.forEach { it.finish() }
+        Global.launch(Dispatchers.Main.immediate) {
+            ApplicationObserver.createdActivities.forEach { activity ->
+                (activity as? BaseActivity<*>)?.finishImmediate() ?: activity.finish()
+            }
 
-        val intent = AppCrashedActivity::class.intent
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            val intent = AppCrashedActivity::class.intent
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
 
-        Global.application.startActivity(intent)
+            Global.application.startActivity(intent)
+        }
     }
 
     private val visible = Channel<Boolean>(Channel.CONFLATED)
@@ -59,7 +64,9 @@ object Remote {
         if (store.updatedAt != updatedAt) {
             if (!context.verifyApk()) {
                 withContext(Dispatchers.Main) {
-                    ApplicationObserver.createdActivities.toList().forEach { it.finish() }
+                    ApplicationObserver.createdActivities.forEach { activity ->
+                        (activity as? BaseActivity<*>)?.finishImmediate() ?: activity.finish()
+                    }
 
                     val intent = ApkBrokenActivity::class.intent
                         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)

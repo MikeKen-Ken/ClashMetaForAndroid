@@ -140,18 +140,53 @@ object RuntimeLanShareServer {
         }
     }
 
+    private const val MAX_HTTP_HEADER_BYTES = 8 * 1024
+
+    private fun readBoundedRequestHeaders(socket: Socket): String? {
+        val input = socket.getInputStream()
+        val buf = ByteArray(MAX_HTTP_HEADER_BYTES)
+        var len = 0
+        while (len < MAX_HTTP_HEADER_BYTES) {
+            val b = input.read()
+            if (b < 0) break
+            buf[len++] = b.toByte()
+            if (len >= 4 &&
+                buf[len - 4] == '\r'.code.toByte() &&
+                buf[len - 3] == '\n'.code.toByte() &&
+                buf[len - 2] == '\r'.code.toByte() &&
+                buf[len - 1] == '\n'.code.toByte()
+            ) {
+                return String(buf, 0, len, Charsets.ISO_8859_1)
+            }
+            if (len >= 2 &&
+                buf[len - 2] == '\n'.code.toByte() &&
+                buf[len - 1] == '\n'.code.toByte()
+            ) {
+                return String(buf, 0, len, Charsets.ISO_8859_1)
+            }
+        }
+        return if (len in 1 until MAX_HTTP_HEADER_BYTES) {
+            String(buf, 0, len, Charsets.ISO_8859_1)
+        } else {
+            null
+        }
+    }
+
     private fun handleRequest(socket: Socket, expectedPath: String, yaml: String): Boolean {
         socket.use { s ->
-            val reader = BufferedReader(InputStreamReader(s.getInputStream()))
-            val request = reader.readLine().orEmpty()
-            while (true) {
-                val headerLine = reader.readLine() ?: break
-                if (headerLine.isEmpty()) break
-            }
-            val parts = request.split(' ')
-            val path = parts.getOrNull(1).orEmpty()
-            val ok = parts.firstOrNull() == "GET" && path == expectedPath
+            val rawHeaders = readBoundedRequestHeaders(s)
             val output = s.getOutputStream()
+            if (rawHeaders == null) {
+                output.write("HTTP/1.1 431 Request Header Fields Too Large\r\nConnection: close\r\n\r\n".toByteArray())
+                output.flush()
+                return false
+            }
+            val requestLine = rawHeaders.lineSequence().firstOrNull()?.trim().orEmpty()
+            val parts = requestLine.split(' ')
+            val method = parts.firstOrNull().orEmpty()
+            val path = parts.getOrNull(1).orEmpty()
+            val validMethod = method == "GET" || method == "HEAD"
+            val ok = validMethod && path == expectedPath
 
             if (!ok) {
                 output.write("HTTP/1.1 404 Not Found\r\nConnection: close\r\n\r\n".toByteArray())
@@ -168,9 +203,12 @@ object RuntimeLanShareServer {
                         "Connection: close\r\n\r\n"
                     ).toByteArray()
             )
-            output.write(body)
+            if (method == "GET") {
+                output.write(body)
+            }
             output.flush()
-            return true
+            // HEAD probes from QR scanners must not burn the single-use share token.
+            return method == "GET"
         }
     }
 

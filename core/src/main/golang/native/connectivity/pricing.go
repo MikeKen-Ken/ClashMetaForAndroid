@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"math"
 	"os"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -39,6 +40,12 @@ const (
 	PricingSensitivityAggressive PricingSensitivity = "aggressive"
 )
 
+type compiledNameTier struct {
+	mark    string
+	runeLen int
+	tier    PricingTier
+}
+
 // ProxyPricingConfig stores subscription tier pricing and per-node multipliers.
 type ProxyPricingConfig struct {
 	V                     int                    `json:"v"`
@@ -49,6 +56,8 @@ type ProxyPricingConfig struct {
 	NodeSources           map[string]string      `json:"nodeSources,omitempty"`
 	NodeMultipliers       map[string]float64     `json:"nodeMultipliers,omitempty"`
 	UpdatedAt             int64                  `json:"updatedAt,omitempty"`
+
+	compiledNameTiers []compiledNameTier
 }
 
 type rawPricingConfig struct {
@@ -152,12 +161,16 @@ func sanitizePricingConfig(raw rawPricingConfig) ProxyPricingConfig {
 			if key == "" {
 				continue
 			}
-			if tier, ok := normalizePricingTier(v); ok && tier != PricingTierNormal {
+			// Preserve explicit "normal" entries in SubscriptionNameTiers so longer
+			// normal subscription names (e.g. "黑猫") disambiguate shorter non-normal
+			// substring marks (e.g. "猫": "expensive").
+			if tier, ok := normalizePricingTier(v); ok {
 				nameTiers[key] = tier
 			}
 		}
 		if len(nameTiers) > 0 {
 			cfg.SubscriptionNameTiers = nameTiers
+			cfg.compiledNameTiers = compileNameTiers(nameTiers)
 		}
 	}
 
@@ -230,6 +243,35 @@ func profileBetaScale(profile ScoreProfile) float64 {
 	}
 }
 
+func compileNameTiers(nameTiers map[string]PricingTier) []compiledNameTier {
+	if len(nameTiers) == 0 {
+		return nil
+	}
+	rules := make([]compiledNameTier, 0, len(nameTiers))
+	for mark, tier := range nameTiers {
+		if mark == "" {
+			continue
+		}
+		rules = append(rules, compiledNameTier{
+			mark:    mark,
+			runeLen: utf8.RuneCountInString(mark),
+			tier:    tier,
+		})
+	}
+	sort.Slice(rules, func(i, j int) bool {
+		if rules[i].runeLen != rules[j].runeLen {
+			return rules[i].runeLen > rules[j].runeLen
+		}
+		return rules[i].mark < rules[j].mark
+	})
+	return rules
+}
+
+// IsEffective reports whether price-aware scoring is active.
+func (cfg ProxyPricingConfig) IsEffective() bool {
+	return cfg.Enabled && cfg.Sensitivity != PricingSensitivityOff
+}
+
 // ResolveCostFactor computes tierFactor * nodeMultiplier for a proxy name.
 func (cfg ProxyPricingConfig) ResolveCostFactor(proxyName string) float64 {
 	if proxyName == "" {
@@ -239,28 +281,40 @@ func (cfg ProxyPricingConfig) ResolveCostFactor(proxyName string) float64 {
 	resolved := false
 
 	if uid := cfg.NodeSources[proxyName]; uid != "" {
+		// NodeSources pins the exact originating subscription UID. If that UID is
+		// absent from SubscriptionTiers, its tier is normal (1.0x) and must NOT
+		// fall back to substring guessing against other subscriptions' names.
 		if t, ok := cfg.SubscriptionTiers[uid]; ok {
 			tier = t
-			resolved = true
 		}
+		resolved = true
 	}
 	if !resolved && len(cfg.SubscriptionNameTiers) > 0 {
-		bestMark := ""
-		bestLen := 0
-		var bestTier PricingTier
-		for mark, t := range cfg.SubscriptionNameTiers {
-			if mark == "" || !strings.Contains(proxyName, mark) {
-				continue
+		if len(cfg.compiledNameTiers) == len(cfg.SubscriptionNameTiers) {
+			for _, rule := range cfg.compiledNameTiers {
+				if strings.Contains(proxyName, rule.mark) {
+					tier = rule.tier
+					break
+				}
 			}
-			l := utf8.RuneCountInString(mark)
-			if l > bestLen || (l == bestLen && mark < bestMark) {
-				bestLen = l
-				bestMark = mark
-				bestTier = t
+		} else {
+			bestMark := ""
+			bestLen := 0
+			var bestTier PricingTier
+			for mark, t := range cfg.SubscriptionNameTiers {
+				if mark == "" || !strings.Contains(proxyName, mark) {
+					continue
+				}
+				l := utf8.RuneCountInString(mark)
+				if l > bestLen || (l == bestLen && mark < bestMark) {
+					bestLen = l
+					bestMark = mark
+					bestTier = t
+				}
 			}
-		}
-		if bestLen > 0 {
-			tier = bestTier
+			if bestLen > 0 {
+				tier = bestTier
+			}
 		}
 	}
 
@@ -393,5 +447,6 @@ func SetPricingConfigForTest(cfg *ProxyPricingConfig) {
 		return
 	}
 	copyCfg := *cfg
+	copyCfg.compiledNameTiers = compileNameTiers(copyCfg.SubscriptionNameTiers)
 	pricingTestOverride = &copyCfg
 }

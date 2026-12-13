@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 
@@ -43,6 +45,7 @@ var processMu sync.Mutex
 // read-only callers (queryRuntimeYamlByProfile, FetchAndValid) stay pure and
 // mutations are applied only after Parse succeeds in loadRawConfig.
 type ProcessedConfigMeta struct {
+	ProfileDir               string
 	NonProxyMode             bool
 	HealthCheckWorkerLimit   int
 	HasProxyAdsRuleIdxUpdate bool
@@ -62,31 +65,32 @@ const (
 	proxyAdsNsPolicyKey = "rule-set:ads"
 )
 
-// 关闭「代理广告拦截」时记录被移除的规则位置，再次开启时按原顺序写回（同进程内有效）。
+// 关闭「代理广告拦截」时按 profileDir 记录被移除的规则位置，再次开启时按原顺序写回（同进程内有效，互不串台）。
 var (
 	savedProxyAdsRuleMu  sync.Mutex
-	savedProxyAdsRuleIdx *int
+	savedProxyAdsRuleIdx = map[string]int{}
 )
 
-func getSavedProxyAdsRuleIdx() *int {
+func getSavedProxyAdsRuleIdx(profileDir string) *int {
+	key := filepath.Clean(profileDir)
 	savedProxyAdsRuleMu.Lock()
 	defer savedProxyAdsRuleMu.Unlock()
-	if savedProxyAdsRuleIdx == nil {
+	v, ok := savedProxyAdsRuleIdx[key]
+	if !ok {
 		return nil
 	}
-	v := *savedProxyAdsRuleIdx
 	return &v
 }
 
-func setSavedProxyAdsRuleIdx(idx *int) {
+func setSavedProxyAdsRuleIdx(profileDir string, idx *int) {
+	key := filepath.Clean(profileDir)
 	savedProxyAdsRuleMu.Lock()
 	defer savedProxyAdsRuleMu.Unlock()
 	if idx == nil {
-		savedProxyAdsRuleIdx = nil
+		delete(savedProxyAdsRuleIdx, key)
 		return
 	}
-	v := *idx
-	savedProxyAdsRuleIdx = &v
+	savedProxyAdsRuleIdx[key] = *idx
 }
 
 type overrideProxyAdsBlock struct {
@@ -367,7 +371,7 @@ func patchProxyAdsBlock(cfg *config.RawConfig, profileDir string) error {
 	return patchProxyAdsBlockWithMeta(cfg, profileDir, nil)
 }
 
-func patchProxyAdsBlockWithMeta(cfg *config.RawConfig, _ string, meta *ProcessedConfigMeta) error {
+func patchProxyAdsBlockWithMeta(cfg *config.RawConfig, profileDir string, meta *ProcessedConfigMeta) error {
 	enableProxyAdsBlock := true
 
 	var persist overrideProxyAdsBlock
@@ -384,7 +388,7 @@ func patchProxyAdsBlockWithMeta(cfg *config.RawConfig, _ string, meta *Processed
 	stripAdsNameserverPolicyFromDNS(cfg)
 
 	_, hasAdsProvider := cfg.RuleProvider["ads"]
-	savedIdx := getSavedProxyAdsRuleIdx()
+	savedIdx := getSavedProxyAdsRuleIdx(profileDir)
 
 	if enableProxyAdsBlock {
 		if !hasAdsProvider {
@@ -582,16 +586,16 @@ func patchDns(cfg *config.RawConfig, _ string) error {
 	if !cfg.DNS.Enable {
 		cfg.DNS = config.DefaultRawConfig().DNS
 		cfg.DNS.Enable = true
-		cfg.DNS.NameServer = defaultNameServers
+		cfg.DNS.NameServer = slices.Clone(defaultNameServers)
 		cfg.DNS.EnhancedMode = C.DNSFakeIP
 		cfg.DNS.FakeIPRange = defaultFakeIPRange
-		cfg.DNS.FakeIPFilter = defaultFakeIPFilter
+		cfg.DNS.FakeIPFilter = slices.Clone(defaultFakeIPFilter)
 
 		cfg.ClashForAndroid.AppendSystemDNS = true
 	}
 
 	if cfg.ClashForAndroid.AppendSystemDNS {
-		cfg.DNS.NameServer = append(cfg.DNS.NameServer, "system://")
+		cfg.DNS.NameServer = append(slices.Clone(cfg.DNS.NameServer), "system://")
 	}
 
 	return nil
@@ -640,7 +644,7 @@ func validConfig(cfg *config.RawConfig, _ string) error {
 		return errors.New("profile does not contain `proxies` or `proxy-providers`")
 	}
 
-	if _, err := regexp2.Compile(cfg.ClashForAndroid.UiSubtitlePattern, 0); err != nil {
+	if _, err := regexp2.Compile(cfg.ClashForAndroid.UiSubtitlePattern, regexp2.IgnoreCase|regexp2.Compiled); err != nil {
 		return fmt.Errorf("compile ui-subtitle-pattern: %s", err.Error())
 	}
 
@@ -652,6 +656,7 @@ func process(cfg *config.RawConfig, profileDir string) (ProcessedConfigMeta, err
 	defer processMu.Unlock()
 
 	meta := ProcessedConfigMeta{
+		ProfileDir:             profileDir,
 		HealthCheckWorkerLimit: 30,
 	}
 	for _, p := range processors {
@@ -672,6 +677,6 @@ func applyProcessedConfigMeta(meta ProcessedConfigMeta) {
 	provider.SetHealthCheckWorkerLimit(limit)
 	log.Infoln("Applied proxy-delay-test-concurrency: %d", provider.EffectiveHealthCheckWorkerLimit())
 	if meta.HasProxyAdsRuleIdxUpdate {
-		setSavedProxyAdsRuleIdx(meta.ProxyAdsRuleIdx)
+		setSavedProxyAdsRuleIdx(meta.ProfileDir, meta.ProxyAdsRuleIdx)
 	}
 }

@@ -1,7 +1,7 @@
 package tunnel
 
 import (
-	"sort"
+	"slices"
 
 	"cfa/native/connectivity"
 )
@@ -19,17 +19,36 @@ func sortProxiesByConnectivityWithContext(proxies []*Proxy, groupName string, sc
 		return
 	}
 
-	names := make([]string, len(proxies))
+	profile := connectivity.ScoreProfileForGroup(groupName)
 	for i, p := range proxies {
-		names[i] = p.Name
-	}
-	sorted := connectivity.SortNamesWithContext(scoreCtx, names, groupName)
-	indexByName := make(map[string]int, len(sorted))
-	for i, name := range sorted {
-		indexByName[name] = i
+		p.origIdx = i
+		if !p.hasRankScore || p.scoredProfile != profile {
+			p.rankScore = scoreCtx.ScoreForProfile(p.Name, profile)
+			p.isNonLeaf = isSkipLeafProxyName(p.Name) || isRegisteredGroupName(p.Name)
+			p.scoredProfile = profile
+			p.hasRankScore = true
+		}
 	}
 
-	sort.SliceStable(proxies, func(i, j int) bool {
-		return indexByName[proxies[i].Name] < indexByName[proxies[j].Name]
+	slices.SortFunc(proxies, func(a, b *Proxy) int {
+		if a.isNonLeaf != b.isNonLeaf {
+			if a.isNonLeaf {
+				return 1
+			}
+			return -1
+		}
+		if a.rankScore != b.rankScore {
+			if a.rankScore > b.rankScore {
+				return -1
+			}
+			return 1
+		}
+		if a.origIdx < b.origIdx {
+			return -1
+		}
+		if a.origIdx > b.origIdx {
+			return 1
+		}
+		return 0
 	})
 }

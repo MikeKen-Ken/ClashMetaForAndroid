@@ -27,18 +27,66 @@ import kotlinx.coroutines.withTimeout
 import kotlin.coroutines.CoroutineContext
 
 private val clashPatchMutex = Mutex()
+private val subProxyCacheLock = Any()
+private var cachedRemoteForSubProxies: IRemoteService? = null
+private var cachedClashManager: IClashManager? = null
+private var cachedProfileManager: IProfileManager? = null
 private val UNBOUND_SENTINEL = Any()
 
 private const val DBG_TAG_UI_OVERRIDE = "覆写UI"
 private const val REMOTE_BIND_TIMEOUT_MS = 15_000L
 private const val REMOTE_RETRY_LIMIT = 5
 
+private fun resolveCachedClash(remote: IRemoteService): IClashManager {
+    synchronized(subProxyCacheLock) {
+        if (cachedRemoteForSubProxies === remote) {
+            cachedClashManager?.let { return it }
+        }
+    }
+    val fresh = remote.clash()
+    synchronized(subProxyCacheLock) {
+        if (cachedRemoteForSubProxies !== remote) {
+            cachedRemoteForSubProxies = remote
+            cachedProfileManager = null
+        }
+        cachedClashManager = fresh
+    }
+    return fresh
+}
+
+private fun resolveCachedProfile(remote: IRemoteService): IProfileManager {
+    synchronized(subProxyCacheLock) {
+        if (cachedRemoteForSubProxies === remote) {
+            cachedProfileManager?.let { return it }
+        }
+    }
+    val fresh = remote.profile()
+    synchronized(subProxyCacheLock) {
+        if (cachedRemoteForSubProxies !== remote) {
+            cachedRemoteForSubProxies = remote
+            cachedClashManager = null
+        }
+        cachedProfileManager = fresh
+    }
+    return fresh
+}
+
+private fun invalidateSubProxyCache(remote: IRemoteService) {
+    synchronized(subProxyCacheLock) {
+        if (cachedRemoteForSubProxies === remote) {
+            cachedRemoteForSubProxies = null
+            cachedClashManager = null
+            cachedProfileManager = null
+        }
+    }
+}
+
 suspend fun <T> withClash(
     context: CoroutineContext = Dispatchers.IO,
     block: suspend IClashManager.() -> T
 ): T {
     return withRemoteRetry { remote ->
-        withContext(context) { remote.clash().block() }
+        withContext(context) { resolveCachedClash(remote).block() }
     }
 }
 
@@ -77,7 +125,7 @@ suspend fun <T> withProfile(
     block: suspend IProfileManager.() -> T
 ): T {
     return withRemoteRetry { remote ->
-        withContext(context) { remote.profile().block() }
+        withContext(context) { resolveCachedProfile(remote).block() }
     }
 }
 
@@ -142,6 +190,7 @@ private suspend fun <T> withRemoteRetry(block: suspend (IRemoteService) -> T): T
             return block(remote)
         } catch (e: DeadObjectException) {
             Log.w("Remote services panic (attempt $attempt/$REMOTE_RETRY_LIMIT)")
+            invalidateSubProxyCache(remote)
             Remote.service.remote.reset(remote)
             if (attempt >= REMOTE_RETRY_LIMIT) {
                 throw RemoteException("Clash service unavailable after $REMOTE_RETRY_LIMIT retries").apply { initCause(e) }

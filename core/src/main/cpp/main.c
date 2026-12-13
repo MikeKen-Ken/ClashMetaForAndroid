@@ -822,6 +822,10 @@ static int open_content_impl(const char *url, char *error, int error_length) {
                 (jthrowable) exception,
                 (jmethodID) m_get_message
         );
+        if (jni_catch_exception(env)) {
+            if (message != NULL) (*env)->DeleteLocalRef(env, message);
+            message = NULL;
+        }
 
         if (error != NULL && error_length > 0) {
             if (message == NULL) {
@@ -838,6 +842,11 @@ static int open_content_impl(const char *url, char *error, int error_length) {
         if (exception != NULL) (*env)->DeleteLocalRef(env, exception);
 
         return -1;
+    }
+
+    if (fd < 0 && error != NULL && error_length > 0 && error[0] == '\0') {
+        strncpy(error, "open content returned invalid fd", error_length - 1);
+        error[error_length - 1] = '\0';
     }
 
     return fd;

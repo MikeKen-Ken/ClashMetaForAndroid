@@ -9,6 +9,7 @@ import (
 
 const (
 	statsRecordBatchLimit  = 64
+	statsRecordQueueCap    = 512
 	statsRecordBatchWindow = 5 * time.Millisecond
 	statsAsyncFlushDelay   = 15 * time.Second
 )
@@ -39,7 +40,7 @@ func (w *statsRecordBatchWriter) ensureStarted() {
 		// Keep the queue bounded so a large delay test cannot grow memory
 		// without limit. Acknowledgement remains synchronous: when URLTest
 		// returns, its sample is already durable.
-		w.requests = make(chan statsRecordRequest, statsRecordBatchLimit)
+		w.requests = make(chan statsRecordRequest, statsRecordQueueCap)
 		w.started.Store(true)
 		go runStatsRecordBatchesWithFlush(
 			w.requests,
@@ -181,10 +182,20 @@ func persistStatsRecordBatch(samples []statsRecordSample) {
 	persistStatsRecordBatchWithMode(samples, true)
 }
 
+func advanceLocalSampleTimestamp(nowUnix, prev int64) int64 {
+	if nowUnix > prev {
+		return nowUnix
+	}
+	ceiling := nowUnix + maxFutureTimestampSkew
+	if prev < ceiling {
+		return prev + 1
+	}
+	return ceiling
+}
+
 func persistStatsRecordBatchWithMode(samples []statsRecordSample, syncPersist bool) {
 	now := time.Now()
 	statsMu.Lock()
-	defer statsMu.Unlock()
 	ensureStatsLoadedAt(now)
 	if len(samples) > 0 {
 		if pruneDay := todayKey(now); pruneDay != lastPrunedDay {
@@ -226,11 +237,7 @@ func persistStatsRecordBatchWithMode(samples []statsRecordSample, syncPersist bo
 					entry.ThroughputSamples = tpn
 				}
 			}
-			if nowUnix > tpt {
-				entry.ThroughputUpdatedAt = nowUnix
-			} else {
-				entry.ThroughputUpdatedAt = tpt
-			}
+			entry.ThroughputUpdatedAt = advanceLocalSampleTimestamp(nowUnix, tpt)
 			statsCache[sample.name] = entry
 			continue
 		}
@@ -249,9 +256,7 @@ func persistStatsRecordBatchWithMode(samples []statsRecordSample, syncPersist bo
 			counts.JitterSuccess = safeAddCount(counts.JitterSuccess, 1)
 			counts.JitterDelaySum = safeAddCount(counts.JitterDelaySum, d)
 			counts.JitterDelaySqSum = safeAddCount(counts.JitterDelaySqSum, d*d)
-			if nowUnix > entry.LastSuccessAt {
-				entry.LastSuccessAt = nowUnix
-			}
+			entry.LastSuccessAt = advanceLocalSampleTimestamp(nowUnix, entry.LastSuccessAt)
 			if entry.LastFailureAt >= entry.LastSuccessAt && entry.LastSuccessAt > 0 {
 				entry.LastFailureAt = entry.LastSuccessAt - 1
 			}
@@ -259,9 +264,7 @@ func persistStatsRecordBatchWithMode(samples []statsRecordSample, syncPersist bo
 		} else {
 			counts.Failure = safeAddCount(counts.Failure, 1)
 			counts.DelaySum = safeAddCount(counts.DelaySum, int64(defaultPenaltyDelayMs))
-			if nowUnix > entry.LastFailureAt {
-				entry.LastFailureAt = nowUnix
-			}
+			entry.LastFailureAt = advanceLocalSampleTimestamp(nowUnix, entry.LastFailureAt)
 			if entry.LastFailureAt < entry.LastSuccessAt {
 				entry.LastFailureAt = entry.LastSuccessAt
 			}
@@ -273,10 +276,34 @@ func persistStatsRecordBatchWithMode(samples []statsRecordSample, syncPersist bo
 		statsCache[sample.name] = entry
 	}
 
+	var seq uint64
 	if len(samples) > 0 {
 		statsDirty = true
+		seq = bumpStatsMutationLocked()
+	} else {
+		seq = statsMutationSeq
 	}
-	if syncPersist && statsDirty {
-		_ = persistConnectivityStats()
+	if !syncPersist || !statsDirty || statsCache == nil {
+		statsMu.Unlock()
+		return
+	}
+	encoded, encErr := encodeConnectivityStatsData(
+		statsCache,
+		statsLastOthers,
+		statsResets,
+		statsClearAll,
+		statsHasBaseline,
+	)
+	statsMu.Unlock()
+	if encErr != nil {
+		return
+	}
+
+	if writeEncodedStatsForSeq(encoded, seq) == nil {
+		statsMu.Lock()
+		if statsMutationSeq <= seq {
+			statsDirty = false
+		}
+		statsMu.Unlock()
 	}
 }

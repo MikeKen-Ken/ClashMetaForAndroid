@@ -49,10 +49,14 @@ func shouldApplyConnectivityOrder(group map[string]any) bool {
 }
 
 func sortGroupProxiesField(group map[string]any) {
-	sortGroupProxiesFieldWithContext(BuildScoreContext(), group)
+	sortGroupProxiesFieldWithGroups(BuildScoreContext(), group, nil)
 }
 
 func sortGroupProxiesFieldWithContext(ctx ScoreContext, group map[string]any) {
+	sortGroupProxiesFieldWithGroups(ctx, group, nil)
+}
+
+func sortGroupProxiesFieldWithGroups(ctx ScoreContext, group map[string]any, groupNames map[string]struct{}) {
 	if !shouldApplyConnectivityOrder(group) {
 		return
 	}
@@ -60,6 +64,16 @@ func sortGroupProxiesFieldWithContext(ctx ScoreContext, group map[string]any) {
 	raw, ok := group["proxies"]
 	if !ok || raw == nil {
 		return
+	}
+	isNonLeaf := func(name string) bool {
+		if IsBuiltinPolicyName(name) {
+			return true
+		}
+		if len(groupNames) > 0 {
+			_, isGroup := groupNames[name]
+			return isGroup
+		}
+		return false
 	}
 	switch list := raw.(type) {
 	case []any:
@@ -74,7 +88,7 @@ func sortGroupProxiesFieldWithContext(ctx ScoreContext, group map[string]any) {
 		if len(names) <= 1 {
 			return
 		}
-		sorted := SortNamesWithContext(ctx, names, groupName)
+		sorted := SortNamesWithPinnedNonLeaves(ctx, names, groupName, isNonLeaf)
 		out := make([]any, len(sorted))
 		for i, name := range sorted {
 			out[i] = name
@@ -84,7 +98,7 @@ func sortGroupProxiesFieldWithContext(ctx ScoreContext, group map[string]any) {
 		if len(list) <= 1 {
 			return
 		}
-		group["proxies"] = SortNamesWithContext(ctx, list, groupName)
+		group["proxies"] = SortNamesWithPinnedNonLeaves(ctx, list, groupName, isNonLeaf)
 	}
 }
 
@@ -97,9 +111,18 @@ func ApplyProxyOrderToRawConfig(cfg *config.RawConfig) {
 	if len(cfg.Proxy) > 1 {
 		sortProxyMappingsWithContext(ctx, cfg.Proxy)
 	}
+	groupNames := make(map[string]struct{}, len(cfg.ProxyGroup))
+	for _, group := range cfg.ProxyGroup {
+		if group == nil {
+			continue
+		}
+		if name, ok := group["name"].(string); ok && name != "" {
+			groupNames[name] = struct{}{}
+		}
+	}
 	for _, group := range cfg.ProxyGroup {
 		if group != nil {
-			sortGroupProxiesFieldWithContext(ctx, group)
+			sortGroupProxiesFieldWithGroups(ctx, group, groupNames)
 		}
 	}
 }

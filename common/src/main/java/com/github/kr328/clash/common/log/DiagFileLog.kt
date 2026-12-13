@@ -47,7 +47,7 @@ class RollingLogSink(
         try {
             val bytes = (line + "\n").toByteArray(Charsets.UTF_8)
             var out = ensureStream()
-            if (currentBytes + bytes.size > maxBytes) {
+            if (currentBytes > 0L && currentBytes + bytes.size > maxBytes) {
                 closeStreamLocked()
                 if (backupFile.exists()) {
                     backupFile.delete()
@@ -89,9 +89,17 @@ object DiagFileLog {
     private const val MAX_QUEUE_SIZE = 256
     private const val MAX_BATCH_SIZE = 64
 
+    private data class QueuedEntry(
+        val timestampMs: Long,
+        val level: Char,
+        val tag: String,
+        val message: String,
+        val throwable: Throwable?,
+    )
+
     private val initialized = AtomicBoolean(false)
     private val crashHandlerInstalled = AtomicBoolean(false)
-    private val queue = ArrayBlockingQueue<String>(MAX_QUEUE_SIZE)
+    private val queue = ArrayBlockingQueue<QueuedEntry>(MAX_QUEUE_SIZE)
     private val droppedCount = AtomicInteger(0)
 
     @Volatile
@@ -128,11 +136,11 @@ object DiagFileLog {
                         drainDroppedNotice(droppedCount)?.let { notice ->
                             localSink.append(notice, flushNow = false)
                         }
-                        localSink.append(first, flushNow = false)
+                        localSink.append(formatEntry(first), flushNow = false)
                         var batchCount = 1
                         while (batchCount < MAX_BATCH_SIZE) {
                             val next = queue.poll() ?: break
-                            localSink.append(next, flushNow = false)
+                            localSink.append(formatEntry(next), flushNow = false)
                             batchCount++
                         }
                         localSink.flush()
@@ -174,12 +182,18 @@ object DiagFileLog {
 
     fun record(level: Char, tag: String, message: String, throwable: Throwable? = null) {
         if (sink == null) return
-        val line = formatLine(level, tag, message, throwable)
-        if (!queue.offer(line)) {
+        val entry = QueuedEntry(
+            timestampMs = System.currentTimeMillis(),
+            level = level,
+            tag = tag,
+            message = message,
+            throwable = throwable,
+        )
+        if (!queue.offer(entry)) {
             if (queue.poll() != null) {
                 droppedCount.incrementAndGet()
             }
-            if (!queue.offer(line)) {
+            if (!queue.offer(entry)) {
                 droppedCount.incrementAndGet()
             }
         }
@@ -197,7 +211,7 @@ object DiagFileLog {
         }
         while (true) {
             val pending = queue.poll() ?: break
-            localSink.append(pending, flushNow = false)
+            localSink.append(formatEntry(pending), flushNow = false)
         }
         localSink.append(formatLine(level, tag, message, throwable), flushNow = true)
     }
@@ -208,13 +222,24 @@ object DiagFileLog {
         return formatLine('W', "DiagFileLog", "Dropped $count queued diagnostic log lines", null)
     }
 
+    private fun formatEntry(entry: QueuedEntry): String =
+        formatLineAt(entry.timestampMs, entry.level, entry.tag, entry.message, entry.throwable)
+
     internal fun formatLine(
         level: Char,
         tag: String,
         message: String,
         throwable: Throwable?,
+    ): String = formatLineAt(System.currentTimeMillis(), level, tag, message, throwable)
+
+    private fun formatLineAt(
+        timestampMs: Long,
+        level: Char,
+        tag: String,
+        message: String,
+        throwable: Throwable?,
     ): String {
-        val ts = timeFormat.get()!!.format(Date())
+        val ts = timeFormat.get()!!.format(Date(timestampMs))
         val base = "$ts [$level] [$tag] $message"
         if (throwable == null) return base
         val sw = StringWriter()

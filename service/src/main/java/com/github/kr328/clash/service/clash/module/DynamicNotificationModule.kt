@@ -78,8 +78,10 @@ class DynamicNotificationModule(service: Service) : Module<Unit>(service) {
             select<Unit> {
                 screenToggle.onReceive {
                     when (it.action) {
-                        Intent.ACTION_SCREEN_ON ->
+                        Intent.ACTION_SCREEN_ON -> {
                             shouldUpdate = true
+                            update()
+                        }
                         Intent.ACTION_SCREEN_OFF ->
                             shouldUpdate = false
                     }
@@ -87,6 +89,7 @@ class DynamicNotificationModule(service: Service) : Module<Unit>(service) {
                 profileLoaded.onReceive {
                     builder.setContentTitle(StatusProvider.currentProfile ?: "Not selected")
                     titleDirty = true
+                    update()
                 }
                 if (shouldUpdate) {
                     ticker.onReceive {

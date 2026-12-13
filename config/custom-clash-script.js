@@ -27,12 +27,13 @@ function main(config) {
         "🇦🇫", // 阿富汗
         "🇲🇲", // 缅甸
     ]);
-    /** 无国旗节点兜底匹配不支持 Google 的地区名称（保留中国台湾/台北等） */
+    /** 无国旗节点兜底匹配不支持 Google 的地区名称（保留中国台湾/台北等；英文加词边界避免误伤 Tirana / Cubao 等） */
     const UNSUPPORTED_GOOGLE_NAME_RE =
-        /香港|Hong\s*Kong|澳门|Macau|Macao|中国(?!台湾|台北|高雄|台中|台南)|大陆|回国|China|Mainland|俄罗斯|莫斯科|圣彼得堡|Russia|Moscow|白俄罗斯|明斯克|Belarus|伊朗|德黑兰|Iran|朝鲜|北韩|North\s*Korea|DPRK|古巴|Cuba|叙利亚|Syria|委内瑞拉|Venezuela|阿富汗|Afghanistan|缅甸|Myanmar|Burma|克里米亚|Crimea/i;
-    /** 无国旗节点安全缩写匹配（CN(?!2) 避开 CN2 线路；不匹配 CU/BY 避免误伤联通 CU9929 或英文 by） */
+        /香港|澳门|中国(?!台湾|台北|高雄|台中|台南|新北|桃园|新竹|基隆|嘉义)|大陆|回国|俄罗斯|莫斯科|圣彼得堡|白俄罗斯|明斯克|伊朗|德黑兰|朝鲜|北韩|古巴|叙利亚|委内瑞拉|阿富汗|缅甸|克里米亚|\b(?:Hong\s*Kong|Macau|Macao|China|Mainland|Russia|Moscow|Belarus|Minsk|Iran|Tehran|North\s*Korea|DPRK|Cuba|Syria|Venezuela|Afghanistan|Myanmar|Burma|Crimea)\b/i;
+    /** 无国旗节点安全缩写匹配（CN(?!2) 避开 CN2 线路；MO 要求大写且避开 US-MO / /mo；不匹配 CU/BY 避免误伤 CU9929 或英文 by） */
     const UNSUPPORTED_GOOGLE_CODE_RE =
-        /(?:^|[^A-Za-z])(?:HK(?:G|T|BN|IX)?|MO|RU|CN(?!2))(?:$|[^A-Za-z])/i;
+        /(?:^|[^A-Za-z])(?:HK(?:G|T|BN|IX)?|RU|CN(?!2))(?:$|[^A-Za-z])/i;
+    const UNSUPPORTED_MACAU_CODE_RE = /(?:^|[^A-Za-z/-])MO(?:$|[^A-Za-z])/;
     const INFO_NODE_RE =
         /剩余流量|套餐到期|到期时间|过期时间|距离下次重置|重置流量|更新订阅|最新官网|官方网站|防失联|网址发布|traffic|expire/i;
     /** Google 组排除的订阅标记（❤ 同时兼容 ❤️ 与不带 U+FE0F 的 ❤） */
@@ -161,6 +162,16 @@ function main(config) {
 
     const BUILTIN_POLICY_NAMES = new Set(["DIRECT", "REJECT", "REJECT-DROP", "PASS", "COMPATIBLE"]);
 
+    const stripProviderIncludeFields = (group) => {
+        delete group.use;
+        delete group["include-all"];
+        delete group["include-all-proxies"];
+        delete group["include-all-providers"];
+        delete group.filter;
+        delete group["exclude-filter"];
+        delete group["exclude-type"];
+    };
+
     const stripAutoTestFields = (group) => {
         delete group.url;
         delete group.interval;
@@ -170,28 +181,56 @@ function main(config) {
         delete group["expected-status"];
         delete group["max-failed-times"];
         delete group["max-connect-times"];
+        delete group.tolerance;
+        stripProviderIncludeFields(group);
     };
 
     const modifyProxyGroup = (group) => {
+        if (!group || typeof group !== "object") {
+            return group;
+        }
         if (group.name === DEFAULT_AUTO) {
             return { ...group, ...AUTO_GROUP_PROPS };
         }
         if (Array.isArray(group.proxies)) {
             group.proxies = group.proxies.map((proxy) =>
-                typeof proxy === "string" ? proxy.replaceAll(DEFAULT_AUTO, AUTO) : proxy
+                proxy === DEFAULT_AUTO ? AUTO : proxy
             );
         }
         return group;
     };
 
     try {
-        if (!config) {
+        if (!config || typeof config !== "object") {
             console.error("Config is null or undefined");
             return null;
         }
-        if (!config["proxy-groups"] || config["proxy-groups"].length < 3) {
-            console.error("Config needs at least 3 proxy groups");
-            return config;
+        const hasProxies = Array.isArray(config.proxies) && config.proxies.length > 0;
+        const hasProxyProviders =
+            config["proxy-providers"] &&
+            typeof config["proxy-providers"] === "object" &&
+            Object.keys(config["proxy-providers"]).length > 0;
+        if (!Array.isArray(config["proxy-groups"]) || config["proxy-groups"].length === 0) {
+            if (!hasProxies && !hasProxyProviders) {
+                console.error("Config has neither proxy-groups nor proxies");
+                return config;
+            }
+            const seedAutoGroup = hasProxies
+                ? {
+                      ...AUTO_GROUP_PROPS,
+                      proxies: config.proxies
+                          .map((p) => (p && typeof p.name === "string" ? p.name : ""))
+                          .filter(Boolean),
+                  }
+                : {
+                      ...AUTO_GROUP_PROPS,
+                      use: Object.keys(config["proxy-providers"]),
+                  };
+            config["proxy-groups"] = [
+                seedAutoGroup,
+                { name: DIRECT, type: "select", proxies: ["DIRECT", AUTO] },
+                { name: FALLBACK, type: "select", proxies: [AUTO, "DIRECT"] },
+            ];
         }
 
         // PROCESS-NAME 规则依赖进程查找；off 时规则集不会生效
@@ -212,14 +251,9 @@ function main(config) {
                 }
             }
 
-            /** 沿用原有尾字母裁剪规则，仅对 config.proxies 生效并配合碰撞检查，避免重名崩溃或误裁策略名 */
+            /** 仅裁剪紧跟在数字序号后的大写单字母后缀（如 "香港 01A" -> "香港 01"），避免误伤英文地区名（Japan/Singapore/GIA）或破坏定价键名 */
             const removeLastChar = (name) => {
-                if (
-                    typeof name === "string" &&
-                    name.length > 1 &&
-                    /^[A-Z]$/i.test(name.slice(-1)) &&
-                    name.slice(-2, -1) !== "-"
-                ) {
+                if (typeof name === "string" && name.length > 2 && /\d[A-Z]$/.test(name)) {
                     return name.slice(0, -1);
                 }
                 return name;
@@ -232,40 +266,63 @@ function main(config) {
                 }
             }
 
-            /** 提取节点名中的地区国旗 emoji（连续两个 Regional Indicator 码位 U+1F1E6..U+1F1FF），兼容 Boa / QuickJS / V8 */
-            const extractRegionFlags = (name) => {
-                const flags = [];
-                const chars = Array.from(name);
-                for (let i = 0; i < chars.length - 1; i++) {
-                    const cp1 = chars[i].codePointAt(0);
-                    const cp2 = chars[i + 1].codePointAt(0);
-                    if (cp1 >= 0x1f1e6 && cp1 <= 0x1f1ff && cp2 >= 0x1f1e6 && cp2 <= 0x1f1ff) {
-                        flags.push(chars[i] + chars[i + 1]);
-                        i++;
-                    }
+            const exitFlagCache = new Map();
+            /** 零数组分配提取节点名中的最后一个地区国旗 emoji（连续两个 Regional Indicator 码位 U+1F1E6..U+1F1FF），兼容 Boa / QuickJS / V8 */
+            const extractExitRegionFlag = (name) => {
+                let cached = exitFlagCache.get(name);
+                if (cached !== undefined) {
+                    return cached;
                 }
-                return flags;
+                let lastFlag = "";
+                const len = name.length;
+                for (let i = 0; i < len; ) {
+                    const cp1 = name.codePointAt(i);
+                    const step1 = cp1 > 0xffff ? 2 : 1;
+                    if (cp1 >= 0x1f1e6 && cp1 <= 0x1f1ff && i + step1 < len) {
+                        const cp2 = name.codePointAt(i + step1);
+                        if (cp2 >= 0x1f1e6 && cp2 <= 0x1f1ff) {
+                            const step2 = cp2 > 0xffff ? 2 : 1;
+                            lastFlag = name.slice(i, i + step1 + step2);
+                            i += step1 + step2;
+                            continue;
+                        }
+                    }
+                    i += step1;
+                }
+                exitFlagCache.set(name, lastFlag);
+                return lastFlag;
             };
 
-            const isCleanProxyName = (proxy) =>
-                typeof proxy === "string" &&
-                !groupNames.has(proxy) &&
-                !BUILTIN_POLICY_NAMES.has(proxy) &&
-                !INFO_NODE_RE.test(proxy);
+            const cleanNameCache = new Map();
+            const isCleanProxyName = (proxy) => {
+                if (typeof proxy !== "string") {
+                    return false;
+                }
+                let hit = cleanNameCache.get(proxy);
+                if (hit !== undefined) {
+                    return hit;
+                }
+                hit =
+                    !groupNames.has(proxy) &&
+                    !BUILTIN_POLICY_NAMES.has(proxy) &&
+                    !INFO_NODE_RE.test(proxy);
+                cleanNameCache.set(proxy, hit);
+                return hit;
+            };
 
-            const JAPAN_NAME_RE = /日本|东京|大阪|名古屋|京都|福冈|札幌|横滨|Japan|Tokyo|Osaka/i;
+            const JAPAN_NAME_RE = /日本|东京|大阪|名古屋|京都|福冈|札幌|横滨|\b(?:Japan|Tokyo|Osaka)\b/i;
             const JAPAN_CODE_RE = /(?:^|[^A-Za-z])(?:JP|JPN|NRT|HND|KIX)(?:$|[^A-Za-z])/i;
             const CHINA_MAINLAND_NAME_RE =
-                /中国(?!台湾|台北|高雄|台中|台南)|大陆|回国|China|Mainland/i;
+                /中国(?!台湾|台北|高雄|台中|台南|新北|桃园|新竹|基隆|嘉义)|大陆|回国|\b(?:China|Mainland)\b/i;
             const CHINA_MAINLAND_CODE_RE = /(?:^|[^A-Za-z])CN(?!2)(?:$|[^A-Za-z])/i;
 
             const isJapanNode = (proxy) => {
                 if (!isCleanProxyName(proxy)) {
                     return false;
                 }
-                const flags = extractRegionFlags(proxy);
-                if (flags.length > 0) {
-                    return flags[flags.length - 1] === "🇯🇵";
+                const exitFlag = extractExitRegionFlag(proxy);
+                if (exitFlag) {
+                    return exitFlag === "🇯🇵";
                 }
                 return JAPAN_NAME_RE.test(proxy) || JAPAN_CODE_RE.test(proxy);
             };
@@ -274,9 +331,9 @@ function main(config) {
                 if (typeof proxy !== "string") {
                     return false;
                 }
-                const flags = extractRegionFlags(proxy);
-                if (flags.length > 0) {
-                    return flags[flags.length - 1] === "🇨🇳";
+                const exitFlag = extractExitRegionFlag(proxy);
+                if (exitFlag) {
+                    return exitFlag === "🇨🇳";
                 }
                 return CHINA_MAINLAND_NAME_RE.test(proxy) || CHINA_MAINLAND_CODE_RE.test(proxy);
             };
@@ -291,14 +348,14 @@ function main(config) {
                 if (!isCleanProxyName(proxy)) {
                     return false;
                 }
-                const flags = extractRegionFlags(proxy);
-                if (flags.length > 0) {
-                    const exitFlag = flags[flags.length - 1];
+                const exitFlag = extractExitRegionFlag(proxy);
+                if (exitFlag) {
                     return !UNSUPPORTED_GOOGLE_FLAGS.has(exitFlag);
                 }
                 return (
                     !UNSUPPORTED_GOOGLE_NAME_RE.test(proxy) &&
-                    !UNSUPPORTED_GOOGLE_CODE_RE.test(proxy)
+                    !UNSUPPORTED_GOOGLE_CODE_RE.test(proxy) &&
+                    !UNSUPPORTED_MACAU_CODE_RE.test(proxy)
                 );
             };
 
@@ -309,7 +366,34 @@ function main(config) {
                 isGoogleSupportedRegionNode(proxy);
 
             const autoGroup = config["proxy-groups"][autoIndex];
-            const rawAutoProxies = Array.isArray(autoGroup.proxies) ? autoGroup.proxies : [];
+            const autoHasProviderBacking =
+                (Array.isArray(autoGroup.use) && autoGroup.use.length > 0) ||
+                autoGroup["include-all"] === true ||
+                autoGroup["include-all-providers"] === true ||
+                (autoGroup["include-all-proxies"] === true && hasProxies);
+            const proxyList = Array.isArray(config.proxies) ? config.proxies : [];
+            const rawLeafNamesFromConfig = proxyList
+                .map((p) => (p && typeof p.name === "string" ? p.name : ""))
+                .filter((name) => name && isCleanProxyName(name));
+            const rawAutoEntries = Array.isArray(autoGroup.proxies) ? autoGroup.proxies : [];
+            const cleanedAutoEntries = rawAutoEntries.filter(isCleanProxyName);
+            const rawAutoProxies =
+                cleanedAutoEntries.length > 0
+                    ? cleanedAutoEntries
+                    : rawLeafNamesFromConfig.length > 0
+                      ? rawLeafNamesFromConfig
+                      : rawAutoEntries.filter(
+                            (p) => typeof p === "string" && !groupNames.has(p) && !INFO_NODE_RE.test(p)
+                        );
+            if (rawAutoProxies.length > 0) {
+                autoGroup.proxies = [...rawAutoProxies];
+            } else if (autoHasProviderBacking) {
+                // Provider-backed subscription with no inline proxies: do NOT inject "DIRECT" at index 0
+                // of a fallback group (which would hijack 100% of traffic to DIRECT).
+                delete autoGroup.proxies;
+            } else {
+                autoGroup.proxies = ["DIRECT"];
+            }
             const existingGoogleIndex = config["proxy-groups"].findIndex(
                 (g, idx) => idx !== autoIndex && g && g.name === GOOGLE
             );
@@ -378,7 +462,6 @@ function main(config) {
 
             const rawProxyNames = new Set();
             const candidateCounts = new Map();
-            const proxyList = Array.isArray(config.proxies) ? config.proxies : [];
             for (const proxy of proxyList) {
                 if (!proxy || typeof proxy.name !== "string") {
                     continue;
@@ -419,12 +502,18 @@ function main(config) {
             const googleProxies = googleIndexes
                 .map((index) => renamedGoogleSourceProxies[index])
                 .filter(Boolean);
+            const cleanAutoFallback = autoGroupProxies.filter(
+                (p) => typeof p === "string" && !groupNames.has(p) && !INFO_NODE_RE.test(p)
+            );
+            const supportedFromAuto = autoGroupProxies.filter(isGoogleSupportedRegionNode);
             const googleFallbackProxies =
-                hasPreconfiguredGoogle && renamedGoogleSourceProxies.length > 0
-                    ? renamedGoogleSourceProxies
-                    : autoGroupProxies;
+                supportedFromAuto.length > 0
+                    ? supportedFromAuto
+                    : cleanAutoFallback.length > 0
+                      ? cleanAutoFallback
+                      : ["DIRECT"];
             if (googleProxies.length === 0) {
-                console.warn(`未匹配到支持 Google 的地区节点，${GOOGLE} 策略组回退为源节点列表`);
+                console.warn(`未匹配到支持 Google 的地区节点，${GOOGLE} 策略组回退为可用节点列表`);
             }
 
             const renamedDownloadSourceProxies = hasPreconfiguredDownloadAuto
@@ -444,12 +533,27 @@ function main(config) {
             // Google 收录支持 Google 的地区节点；整份继承 Auto 的 fallback / url / interval /
             // max-connect-times，才会自己测速、参与积分重排，
             // 并在标题后显示 (connectTimes/maxConnectTimes)。
+            const providerOnlyMode =
+                rawAutoProxies.length === 0 && !hasPreconfiguredGoogle && autoHasProviderBacking;
             const googleGroup = {
                 ...autoGroup,
                 name: GOOGLE,
                 "max-connect-times": 100,
                 proxies: googleProxies.length > 0 ? googleProxies : [...googleFallbackProxies],
             };
+            if (providerOnlyMode && googleProxies.length === 0) {
+                // Preserve provider `use`/`include-all` for pure proxy-provider subscriptions and filter out
+                // unsupported Google regions + info pseudo-nodes via Mihomo's native exclude-filter.
+                delete googleGroup.proxies;
+                const providerExclude =
+                    "(?i)(🇨🇳|🇭🇰|🇲🇴|🇷🇺|🇧🇾|🇮🇷|🇰🇵|🇸🇾|🇨🇺|🇻🇪|🇦🇫|🇲🇲|香港|Hong\\s*Kong|澳门|Macau|Macao|大陆|回国|俄罗斯|Russia|白俄罗斯|Belarus|伊朗|Iran|朝鲜|古巴|叙利亚|委内瑞拉|阿富汗|缅甸|Myanmar|剩余流量|套餐到期|到期时间|官方网站)";
+                googleGroup["exclude-filter"] =
+                    typeof googleGroup["exclude-filter"] === "string" && googleGroup["exclude-filter"]
+                        ? `${googleGroup["exclude-filter"]}|${providerExclude}`
+                        : providerExclude;
+            } else {
+                stripProviderIncludeFields(googleGroup);
+            }
 
             const downloadGroup = {
                 name: DOWNLOAD,
@@ -477,6 +581,7 @@ function main(config) {
                             : [...downloadAutoProxies, AUTO]
                         : [AUTO],
             };
+            stripProviderIncludeFields(downloadAutoGroup);
 
             config["proxy-groups"].splice(autoIndex + 1, 0, googleGroup, downloadGroup, downloadAutoGroup);
 

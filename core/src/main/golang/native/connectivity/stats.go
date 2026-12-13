@@ -6,8 +6,8 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"reflect"
 	"sort"
-	"strings"
 	"sync"
 	"time"
 
@@ -55,12 +55,47 @@ const (
 	ScoreProfileDownload
 )
 
+func containsFoldASCII(s, lowerNeedle string) bool {
+	n := len(lowerNeedle)
+	if n == 0 {
+		return true
+	}
+	if len(s) < n {
+		return false
+	}
+	first := lowerNeedle[0]
+	limit := len(s) - n
+	for i := 0; i <= limit; i++ {
+		c := s[i]
+		if c >= 'A' && c <= 'Z' {
+			c += 'a' - 'A'
+		}
+		if c != first {
+			continue
+		}
+		matched := true
+		for j := 1; j < n; j++ {
+			cj := s[i+j]
+			if cj >= 'A' && cj <= 'Z' {
+				cj += 'a' - 'A'
+			}
+			if cj != lowerNeedle[j] {
+				matched = false
+				break
+			}
+		}
+		if matched {
+			return true
+		}
+	}
+	return false
+}
+
 func ScoreProfileForGroup(groupName string) ScoreProfile {
-	lower := strings.ToLower(groupName)
-	if strings.Contains(lower, "download") {
+	if containsFoldASCII(groupName, "download") {
 		return ScoreProfileDownload
 	}
-	if strings.Contains(lower, "google") {
+	if containsFoldASCII(groupName, "google") {
 		return ScoreProfileGoogle
 	}
 	return ScoreProfileDefault
@@ -147,7 +182,30 @@ var (
 	statsLoaded      bool
 	statsDirty       bool
 	lastPrunedDay    string
+
+	statsMutationSeq     uint64
+	cachedWeightedMapPtr uintptr
+	cachedWeightedMapLen int
+	cachedWeightedSeq    uint64
+	cachedWeightedDayKey string
+	cachedWeightedSec    int64
+	cachedByProxy        map[string]WeightedStats
+	cachedPriorDelayMs   float64
+
+	cachedDayWeightKey   string
+	cachedDayWeightTable map[string]dayWeightEntry
+
+	persistDiskMu    sync.Mutex
+	persistLatestSeq uint64
 )
+
+func bumpStatsMutationLocked() uint64 {
+	statsMutationSeq++
+	cachedByProxy = nil
+	cachedWeightedMapPtr = 0
+	cachedWeightedMapLen = 0
+	return statsMutationSeq
+}
 
 func statsFilePath() string {
 	return C.Path.Resolve("proxy-connectivity-stats.json")
@@ -245,6 +303,9 @@ func pruneExpiredEntries(now time.Time) (changed bool) {
 			changed = true
 		}
 	}
+	if changed {
+		bumpStatsMutationLocked()
+	}
 	return changed
 }
 
@@ -333,6 +394,18 @@ func sumWeightedDays(days map[string]dayCounts, today time.Time) WeightedStats {
 
 func weightedTrialCount(stats WeightedStats) float64 {
 	return stats.Success + stats.Failure
+}
+
+func dayWeightTableForToday(today time.Time, dayKey string) map[string]dayWeightEntry {
+	if dayKey != "" && dayKey == cachedDayWeightKey && cachedDayWeightTable != nil {
+		return cachedDayWeightTable
+	}
+	table := buildDayWeightTable(today)
+	if dayKey != "" {
+		cachedDayWeightKey = dayKey
+		cachedDayWeightTable = table
+	}
+	return table
 }
 
 func collectWeightedStatsFromCache(
@@ -535,68 +608,172 @@ func penalizedDelayScoreForGroup(stats WeightedStats, priorDelayMs float64, nowS
 }
 
 func BuildScoreContext() ScoreContext {
-	statsMu.Lock()
-	defer statsMu.Unlock()
-	ensureStatsLoaded()
+	pricing := loadPricingConfig()
 	now := time.Now()
-	_, byProxy := collectWeightedStatsFromCache(statsCache, now)
+	nowSec := now.Unix()
+	dayKey := todayKey(now)
+
+	statsMu.Lock()
+	ensureStatsLoadedAt(now)
+	var mapPtr uintptr
+	if statsCache != nil {
+		mapPtr = reflect.ValueOf(statsCache).Pointer()
+	}
+	mapLen := len(statsCache)
+	if cachedByProxy != nil &&
+		mapPtr == cachedWeightedMapPtr &&
+		mapLen == cachedWeightedMapLen &&
+		statsMutationSeq == cachedWeightedSeq &&
+		dayKey == cachedWeightedDayKey &&
+		nowSec == cachedWeightedSec {
+		byProxy := cachedByProxy
+		prior := cachedPriorDelayMs
+		statsMu.Unlock()
+		return ScoreContext{
+			byProxy:      byProxy,
+			priorDelayMs: prior,
+			nowSec:       nowSec,
+			pricing:      pricing,
+		}
+	}
+
+	dayWeights := dayWeightTableForToday(now, dayKey)
+	byProxy := make(map[string]WeightedStats, mapLen)
+	for name, entry := range statsCache {
+		weighted := sumWeightedDaysWithTable(entry.Days, dayWeights)
+		tp, tpn, tpt := sanitizeThroughput(entry.ThroughputKbps, entry.ThroughputSamples, entry.ThroughputUpdatedAt, nowSec)
+		hasDays := weighted.Success > 0 || weighted.Failure > 0
+		if !hasDays && tp <= 0 {
+			continue
+		}
+		ls := lastSuccessAtOfWithNow(entry, nowSec)
+		lf := lastFailureAtOfWithNow(entry, nowSec)
+		cf := consecutiveFailuresOf(entry, ls, lf)
+		weighted.LastSuccessAt = ls
+		weighted.LastFailureAt = lf
+		weighted.ConsecutiveFailures = cf
+		weighted.ThroughputKbps = tp
+		weighted.ThroughputSamples = tpn
+		weighted.ThroughputUpdatedAt = tpt
+		byProxy[name] = weighted
+	}
+	prior := computePriorEffectiveDelayMsFromProxies(byProxy)
+	cachedWeightedMapPtr = mapPtr
+	cachedWeightedMapLen = mapLen
+	cachedWeightedSeq = statsMutationSeq
+	cachedWeightedDayKey = dayKey
+	cachedWeightedSec = nowSec
+	cachedByProxy = byProxy
+	cachedPriorDelayMs = prior
+	statsMu.Unlock()
+
 	return ScoreContext{
 		byProxy:      byProxy,
-		priorDelayMs: computePriorEffectiveDelayMsFromProxies(byProxy),
-		nowSec:       now.Unix(),
-		pricing:      loadPricingConfig(),
+		priorDelayMs: prior,
+		nowSec:       nowSec,
+		pricing:      pricing,
 	}
 }
 
+func (ctx ScoreContext) nowUnix() int64 {
+	if ctx.nowSec > 0 {
+		return ctx.nowSec
+	}
+	return time.Now().Unix()
+}
+
 func (ctx ScoreContext) ScoreFor(proxyName string) float64 {
-	return connectivityScoreFromAvgDelay(ctx.EffectiveDelayFor(proxyName))
+	return ctx.ScoreForProfile(proxyName, ScoreProfileDefault)
 }
 
 func (ctx ScoreContext) ScoreForGroup(proxyName, groupName string) float64 {
-	return connectivityScoreFromAvgDelay(ctx.EffectiveDelayForGroup(proxyName, groupName))
+	return ctx.ScoreForProfile(proxyName, ScoreProfileForGroup(groupName))
+}
+
+func (ctx ScoreContext) ScoreForProfile(proxyName string, profile ScoreProfile) float64 {
+	return connectivityScoreFromAvgDelay(ctx.EffectiveDelayForProfile(proxyName, profile))
 }
 
 // EffectiveDelayFor exposes the cost-adjusted sort delay for the default group.
 func (ctx ScoreContext) EffectiveDelayFor(proxyName string) float64 {
-	return ctx.EffectiveDelayForGroup(proxyName, "")
+	return ctx.EffectiveDelayForProfile(proxyName, ScoreProfileDefault)
 }
 
 // QualityEffectiveDelayForGroup computes pure connectivity effective delay without price bias.
 func (ctx ScoreContext) QualityEffectiveDelayForGroup(proxyName, groupName string) float64 {
-	nowSec := ctx.nowSec
-	if nowSec <= 0 {
-		nowSec = time.Now().Unix()
-	}
-	return smoothedEffectiveAvgDelayForProfile(ctx.byProxy[proxyName], ctx.priorDelayMs, nowSec, ScoreProfileForGroup(groupName))
+	return smoothedEffectiveAvgDelayForProfile(ctx.byProxy[proxyName], ctx.priorDelayMs, ctx.nowUnix(), ScoreProfileForGroup(groupName))
 }
 
 func (ctx ScoreContext) EffectiveDelayForGroup(proxyName, groupName string) float64 {
+	return ctx.EffectiveDelayForProfile(proxyName, ScoreProfileForGroup(groupName))
+}
+
+func (ctx ScoreContext) EffectiveDelayForProfile(proxyName string, profile ScoreProfile) float64 {
 	stats, ok := ctx.byProxy[proxyName]
 	hasSamples := ok && (stats.Success > 0 || stats.Failure > 0)
-	quality := ctx.QualityEffectiveDelayForGroup(proxyName, groupName)
+	quality := smoothedEffectiveAvgDelayForProfile(stats, ctx.priorDelayMs, ctx.nowUnix(), profile)
+	if !ctx.pricing.IsEffective() {
+		return quality
+	}
 	costFactor := ctx.pricing.ResolveCostFactor(proxyName)
-	return ctx.pricing.ApplyCostAdjustment(quality, costFactor, hasSamples, ScoreProfileForGroup(groupName))
+	return ctx.pricing.ApplyCostAdjustment(quality, costFactor, hasSamples, profile)
+}
+
+// EvaluateForProfile computes displayed quality delay, displayed 0-100 score,
+// and sort rank score in a single map lookup and formula pass.
+func (ctx ScoreContext) EvaluateForProfile(proxyName string, profile ScoreProfile) (effectiveDelayMs int, displayScore int, rankScore float64) {
+	stats, ok := ctx.byProxy[proxyName]
+	hasSamples := ok && (stats.Success > 0 || stats.Failure > 0)
+	quality := smoothedEffectiveAvgDelayForProfile(stats, ctx.priorDelayMs, ctx.nowUnix(), profile)
+	adjusted := quality
+	if ctx.pricing.IsEffective() {
+		costFactor := ctx.pricing.ResolveCostFactor(proxyName)
+		adjusted = ctx.pricing.ApplyCostAdjustment(quality, costFactor, hasSamples, profile)
+	}
+	rankScore = connectivityScoreFromAvgDelay(adjusted)
+	if !hasSamples {
+		return -1, -1, rankScore
+	}
+	if math.IsNaN(quality) || math.IsInf(quality, 0) || quality < 0 {
+		effectiveDelayMs = -1
+	} else {
+		effectiveDelayMs = int(math.Round(quality))
+	}
+	ds := displayScoreFromAvgDelay(adjusted)
+	if math.IsNaN(ds) || math.IsInf(ds, 0) || ds < 0 {
+		displayScore = -1
+	} else {
+		displayScore = int(math.Round(ds))
+	}
+	return effectiveDelayMs, displayScore, rankScore
 }
 
 // CostFactorFor returns the resolved cost multiplier for proxyName.
 func (ctx ScoreContext) CostFactorFor(proxyName string) float64 {
+	if !ctx.pricing.IsEffective() {
+		return 1.0
+	}
 	return ctx.pricing.ResolveCostFactor(proxyName)
 }
 
 // DisplayedEffectiveDelayMs is the card number. -1 means this node has no
 // samples of its own, so the global prior must not be shown as its delay.
 func (ctx ScoreContext) DisplayedEffectiveDelayMs(proxyName string) int {
-	return ctx.DisplayedEffectiveDelayMsForGroup(proxyName, "")
+	return ctx.DisplayedEffectiveDelayMsForProfile(proxyName, ScoreProfileDefault)
 }
 
 // DisplayedEffectiveDelayMsForGroup returns the pure quality effective delay
 // (without price bias) so delay mode continues showing real network latency.
 func (ctx ScoreContext) DisplayedEffectiveDelayMsForGroup(proxyName, groupName string) int {
+	return ctx.DisplayedEffectiveDelayMsForProfile(proxyName, ScoreProfileForGroup(groupName))
+}
+
+func (ctx ScoreContext) DisplayedEffectiveDelayMsForProfile(proxyName string, profile ScoreProfile) int {
 	stats, ok := ctx.byProxy[proxyName]
 	if !ok || (stats.Success <= 0 && stats.Failure <= 0) {
 		return -1
 	}
-	ms := ctx.QualityEffectiveDelayForGroup(proxyName, groupName)
+	ms := smoothedEffectiveAvgDelayForProfile(stats, ctx.priorDelayMs, ctx.nowUnix(), profile)
 	if math.IsNaN(ms) || math.IsInf(ms, 0) || ms < 0 {
 		return -1
 	}
@@ -606,11 +783,15 @@ func (ctx ScoreContext) DisplayedEffectiveDelayMsForGroup(proxyName, groupName s
 // DisplayedScoreForGroup returns the rounded 0-100 cost-adjusted display score
 // matching sort order, or -1 when the node has no samples of its own.
 func (ctx ScoreContext) DisplayedScoreForGroup(proxyName, groupName string) int {
+	return ctx.DisplayedScoreForProfile(proxyName, ScoreProfileForGroup(groupName))
+}
+
+func (ctx ScoreContext) DisplayedScoreForProfile(proxyName string, profile ScoreProfile) int {
 	stats, ok := ctx.byProxy[proxyName]
 	if !ok || (stats.Success <= 0 && stats.Failure <= 0) {
 		return -1
 	}
-	ms := ctx.EffectiveDelayForGroup(proxyName, groupName)
+	ms := ctx.EffectiveDelayForProfile(proxyName, profile)
 	score := displayScoreFromAvgDelay(ms)
 	if math.IsNaN(score) || math.IsInf(score, 0) || score < 0 {
 		return -1
@@ -684,16 +865,17 @@ func ensureStatsLoadedAt(now time.Time) {
 		_ = persistConnectivityStats()
 	}
 	lastPrunedDay = todayKey(now)
+	bumpStatsMutationLocked()
 	statsLoaded = true
 }
 
-func persistConnectivityStatsData(
+func encodeConnectivityStatsData(
 	data map[string]proxyConnectivityEntry,
 	lastOthers map[string]proxyConnectivityEntry,
 	resetWatermarks map[string]resetGeneration,
 	clearAll resetGeneration,
 	hasBaseline bool,
-) error {
+) ([]byte, error) {
 	payload := statsFileV2{V: 2, Data: data}
 	if hasBaseline || len(resetWatermarks) > 0 || clearAll.Counter > 0 {
 		payload.Sync = &statsSyncState{
@@ -702,11 +884,10 @@ func persistConnectivityStatsData(
 			ClearAll:        clearAll,
 		}
 	}
-	encoded, err := json.Marshal(payload)
-	if err != nil {
-		return err
-	}
+	return json.Marshal(payload)
+}
 
+func writeConnectivityStatsBytes(encoded []byte) error {
 	path := statsFilePath()
 	temporary, err := os.CreateTemp(filepath.Dir(path), ".proxy-connectivity-stats-*.tmp")
 	if err != nil {
@@ -733,11 +914,54 @@ func persistConnectivityStatsData(
 	return os.Rename(temporaryPath, path)
 }
 
+func writeEncodedStatsForSeq(encoded []byte, seq uint64) error {
+	persistDiskMu.Lock()
+	defer persistDiskMu.Unlock()
+	if seq > 0 && seq < persistLatestSeq {
+		// A newer mutation (such as ClearAllWithResets or MergeRaw) has already
+		// persisted to disk; never let an older snapshot clobber it.
+		return nil
+	}
+	if err := writeConnectivityStatsBytes(encoded); err != nil {
+		return err
+	}
+	if seq > persistLatestSeq {
+		persistLatestSeq = seq
+	}
+	return nil
+}
+
+func persistConnectivityStatsDataWithSeq(
+	data map[string]proxyConnectivityEntry,
+	lastOthers map[string]proxyConnectivityEntry,
+	resetWatermarks map[string]resetGeneration,
+	clearAll resetGeneration,
+	hasBaseline bool,
+	seq uint64,
+) error {
+	encoded, err := encodeConnectivityStatsData(data, lastOthers, resetWatermarks, clearAll, hasBaseline)
+	if err != nil {
+		return err
+	}
+	return writeEncodedStatsForSeq(encoded, seq)
+}
+
+func persistConnectivityStatsData(
+	data map[string]proxyConnectivityEntry,
+	lastOthers map[string]proxyConnectivityEntry,
+	resetWatermarks map[string]resetGeneration,
+	clearAll resetGeneration,
+	hasBaseline bool,
+) error {
+	return persistConnectivityStatsDataWithSeq(data, lastOthers, resetWatermarks, clearAll, hasBaseline, 0)
+}
+
 func persistConnectivityStats() error {
 	if statsCache == nil {
 		return nil
 	}
-	err := persistConnectivityStatsData(statsCache, statsLastOthers, statsResets, statsClearAll, statsHasBaseline)
+	seq := bumpStatsMutationLocked()
+	err := persistConnectivityStatsDataWithSeq(statsCache, statsLastOthers, statsResets, statsClearAll, statsHasBaseline, seq)
 	if err == nil {
 		statsDirty = false
 	}
@@ -746,11 +970,29 @@ func persistConnectivityStats() error {
 
 func flushDirtyConnectivityStats() {
 	statsMu.Lock()
-	defer statsMu.Unlock()
 	if !statsDirty || statsCache == nil {
+		statsMu.Unlock()
 		return
 	}
-	_ = persistConnectivityStats()
+	seq := bumpStatsMutationLocked()
+	encoded, encErr := encodeConnectivityStatsData(
+		statsCache,
+		statsLastOthers,
+		statsResets,
+		statsClearAll,
+		statsHasBaseline,
+	)
+	statsMu.Unlock()
+	if encErr != nil {
+		return
+	}
+	if writeEncodedStatsForSeq(encoded, seq) == nil {
+		statsMu.Lock()
+		if statsMutationSeq <= seq {
+			statsDirty = false
+		}
+		statsMu.Unlock()
+	}
 }
 
 // Flush drains queued asynchronous connectivity samples and persists dirty state to disk.
@@ -800,7 +1042,8 @@ func ReplaceRaw(raw string) bool {
 	ensureStatsLoaded()
 	now := time.Now()
 	candidate := pruneStatsData(payload.Data, now)
-	if persistConnectivityStatsData(candidate, statsLastOthers, statsResets, statsClearAll, statsHasBaseline) != nil {
+	seq := bumpStatsMutationLocked()
+	if persistConnectivityStatsDataWithSeq(candidate, statsLastOthers, statsResets, statsClearAll, statsHasBaseline, seq) != nil {
 		return false
 	}
 	statsCache = candidate
@@ -1144,11 +1387,17 @@ func MergeRaw(previousOthersRaw, remoteOthersRaw, resetWatermarksRaw string) str
 	} else {
 		baseline = pruneStatsData(fallbackOthers, now)
 	}
-	activeResets, err := mergeResetWatermarks(statsResets, incomingResets)
+	activeClearAll, err := mergeClearAll(statsClearAll, incomingClearAll)
 	if err != nil {
 		return encodeMergeResult(statsSyncMergeResult{OK: false, Error: err.Error()})
 	}
-	activeClearAll, err := mergeClearAll(statsClearAll, incomingClearAll)
+	var activeResets map[string]resetGeneration
+	if compareResetGeneration(incomingClearAll, statsClearAll) > 0 {
+		// Advancing global clear-all supersedes pre-wipe per-node watermarks on this device.
+		activeResets, err = sanitizeResetWatermarks(incomingResets)
+	} else {
+		activeResets, err = mergeResetWatermarks(statsResets, incomingResets)
+	}
 	if err != nil {
 		return encodeMergeResult(statsSyncMergeResult{OK: false, Error: err.Error()})
 	}
@@ -1179,7 +1428,8 @@ func MergeRaw(previousOthersRaw, remoteOthersRaw, resetWatermarksRaw string) str
 	if compareResetGeneration(statsClearAll, incomingClearAll) > 0 {
 		persistedBaseline = baseline
 	}
-	if err := persistConnectivityStatsData(merged, persistedBaseline, activeResets, activeClearAll, true); err != nil {
+	seq := bumpStatsMutationLocked()
+	if err := persistConnectivityStatsDataWithSeq(merged, persistedBaseline, activeResets, activeClearAll, true, seq); err != nil {
 		return encodeMergeResult(statsSyncMergeResult{OK: false, Error: err.Error()})
 	}
 
@@ -1211,8 +1461,14 @@ func ClearAll() {
 	statsClearAll = resetGeneration{}
 	statsDirty = false
 	lastPrunedDay = ""
+	seq := bumpStatsMutationLocked()
 	statsLoaded = true
+	persistDiskMu.Lock()
 	_ = os.Remove(statsFilePath())
+	if seq > persistLatestSeq {
+		persistLatestSeq = seq
+	}
+	persistDiskMu.Unlock()
 }
 
 // ClearAllWithResets clears the aggregate and stores the clear-all generation
@@ -1226,16 +1482,32 @@ func ClearAllWithResets(resetWatermarksRaw string) bool {
 	statsMu.Lock()
 	defer statsMu.Unlock()
 	ensureStatsLoaded()
-	activeResets, err := mergeResetWatermarks(statsResets, incomingResets)
+	// Allow a strictly valid incoming clear-all generation to recover even if
+	// local on-disk reset watermarks accumulated past maxResetEntries or corrupted.
+	localClearAll, clearErr := sanitizeClearAll(statsClearAll)
+	if clearErr != nil {
+		if incomingClearAll.Counter < 1 {
+			return false
+		}
+		localClearAll = resetGeneration{}
+	}
+	activeClearAll, err := mergeClearAll(localClearAll, incomingClearAll)
 	if err != nil {
 		return false
 	}
-	activeClearAll, err := mergeClearAll(statsClearAll, incomingClearAll)
-	if err != nil {
-		return false
+	var activeResets map[string]resetGeneration
+	if compareResetGeneration(activeClearAll, localClearAll) > 0 {
+		// Global clear-all supersedes stale per-node reset watermarks.
+		activeResets = incomingResets
+	} else {
+		activeResets, err = mergeResetWatermarks(statsResets, incomingResets)
+		if err != nil {
+			return false
+		}
 	}
 	empty := make(map[string]proxyConnectivityEntry)
-	if err := persistConnectivityStatsData(empty, empty, activeResets, activeClearAll, true); err != nil {
+	seq := bumpStatsMutationLocked()
+	if err := persistConnectivityStatsDataWithSeq(empty, empty, activeResets, activeClearAll, true, seq); err != nil {
 		return false
 	}
 	statsCache = empty
@@ -1293,19 +1565,23 @@ func ClearProxyWithResets(proxyName, resetWatermarksRaw string) bool {
 	if err != nil {
 		return false
 	}
+	var activeResets map[string]resetGeneration
 	if compareResetGeneration(activeClearAll, statsClearAll) > 0 {
 		current = map[string]proxyConnectivityEntry{}
 		baseline = map[string]proxyConnectivityEntry{}
+		activeResets = incomingResets
+	} else {
+		activeResets, err = mergeResetWatermarks(statsResets, incomingResets)
+		if err != nil {
+			return false
+		}
 	}
 	delete(current, proxyName)
 	delete(baseline, proxyName)
-	activeResets, err := mergeResetWatermarks(statsResets, incomingResets)
-	if err != nil {
-		return false
-	}
 	removeAdvancedResetData(current, baseline, statsResets, activeResets)
 	keepSync := statsHasBaseline || len(activeResets) > 0 || activeClearAll.Counter > 0
-	if err := persistConnectivityStatsData(current, baseline, activeResets, activeClearAll, keepSync); err != nil {
+	seq := bumpStatsMutationLocked()
+	if err := persistConnectivityStatsDataWithSeq(current, baseline, activeResets, activeClearAll, keepSync, seq); err != nil {
 		return false
 	}
 	statsCache = current
@@ -1340,6 +1616,7 @@ func QueryScoreRows(names []string) []ScoreRow {
 		return []ScoreRow{}
 	}
 	ctx := BuildScoreContext()
+	pricingActive := ctx.pricing.IsEffective()
 	type keyed struct {
 		index     int
 		rankScore float64
@@ -1350,8 +1627,12 @@ func QueryScoreRows(names []string) []ScoreRow {
 		stats := ctx.byProxy[name]
 		hasStats := stats.Success > 0 || stats.Failure > 0
 		qualityAvg := smoothedEffectiveAvgDelay(stats, ctx.priorDelayMs, ctx.nowSec)
-		costFactor := ctx.pricing.ResolveCostFactor(name)
-		sortAvg := ctx.pricing.ApplyCostAdjustment(qualityAvg, costFactor, hasStats, ScoreProfileDefault)
+		costFactor := 1.0
+		sortAvg := qualityAvg
+		if pricingActive {
+			costFactor = ctx.pricing.ResolveCostFactor(name)
+			sortAvg = ctx.pricing.ApplyCostAdjustment(qualityAvg, costFactor, hasStats, ScoreProfileDefault)
+		}
 		keys[i] = keyed{
 			index:     i,
 			rankScore: connectivityScoreFromAvgDelay(sortAvg),

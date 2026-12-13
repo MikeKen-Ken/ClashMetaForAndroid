@@ -39,6 +39,7 @@ type Writer struct {
 	doneCh  chan struct{}
 
 	dropped   atomic.Int64
+	closed    atomic.Bool
 	closeOnce sync.Once
 
 	mu     sync.Mutex
@@ -59,19 +60,33 @@ func Init(dir string) {
 	if dir == "" {
 		return
 	}
+	dir = filepath.Clean(dir)
 	defaultMu.Lock()
 	if defaultW != nil && filepath.Dir(defaultW.activePath) == dir {
 		defaultMu.Unlock()
 		return
 	}
 	old := defaultW
-	w := NewWriter(dir, MaxFileBytes)
-	w.writeMarker(fmt.Sprintf("=== Core diaglog started (pid=%d) ===", os.Getpid()))
-	defaultW = w
+	defaultW = nil
 	defaultMu.Unlock()
 
 	if old != nil {
 		old.Close()
+	}
+
+	w := NewWriter(dir, MaxFileBytes)
+	w.writeMarker(fmt.Sprintf("=== Core diaglog started (pid=%d) ===", os.Getpid()))
+
+	var stale *Writer
+	defaultMu.Lock()
+	if defaultW == nil {
+		defaultW = w
+	} else {
+		stale = w
+	}
+	defaultMu.Unlock()
+	if stale != nil {
+		stale.Close()
 	}
 }
 
@@ -120,7 +135,15 @@ func (w *Writer) Record(level log.LogLevel, payload string) {
 	if level != log.WARNING && level != log.ERROR {
 		return
 	}
+	if w.closed.Load() {
+		return
+	}
 	item := entry{level: level, payload: payload, ts: time.Now()}
+	select {
+	case <-w.stopCh:
+		return
+	default:
+	}
 	select {
 	case w.queue <- item:
 	default:
@@ -144,6 +167,7 @@ func (w *Writer) Flush() {
 	select {
 	case w.flushCh <- done:
 	case <-w.stopCh:
+		<-w.doneCh
 		return
 	}
 	select {
@@ -155,6 +179,7 @@ func (w *Writer) Flush() {
 // Close flushes pending entries and stops the background writer goroutine.
 func (w *Writer) Close() {
 	w.closeOnce.Do(func() {
+		w.closed.Store(true)
 		close(w.stopCh)
 		<-w.doneCh
 	})
@@ -274,10 +299,17 @@ func (w *Writer) appendLineLocked(line string) {
 		w.closeStreamLocked()
 		_ = os.Remove(w.backupPath)
 		if err := os.Rename(w.activePath, w.backupPath); err != nil {
-			_ = os.Truncate(w.activePath, 0)
+			if truncErr := os.Truncate(w.activePath, 0); truncErr != nil {
+				_ = os.Remove(w.activePath)
+			}
 		}
 		w.written = 0
 		if !w.ensureStreamLocked() {
+			return
+		}
+		// Guard against runaway file growth if both rename and truncate/remove failed.
+		if w.written > 0 && w.written+lineBytes > w.maxBytes {
+			w.dropped.Add(1)
 			return
 		}
 	}
@@ -296,30 +328,55 @@ func (w *Writer) writeMarker(message string) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 
-	w.appendLineLocked(fmt.Sprintf("%s [I] [Core] %s", time.Now().Format(timeLayout), flattenPayload(message)))
+	w.appendLineLocked(formatLineWithLevelChar(time.Now(), 'I', message))
 	if w.buf != nil {
 		_ = w.buf.Flush()
 	}
 }
 
 func flattenPayload(payload string) string {
-	normalized := strings.ReplaceAll(payload, "\r\n", "\n")
-	normalized = strings.ReplaceAll(normalized, "\r", "\n")
-	parts := strings.Split(normalized, "\n")
-	out := make([]string, 0, len(parts))
-	for _, part := range parts {
-		trimmed := strings.TrimSpace(part)
-		if trimmed != "" {
-			out = append(out, trimmed)
+	if strings.IndexByte(payload, '\n') < 0 && strings.IndexByte(payload, '\r') < 0 {
+		return strings.TrimSpace(payload)
+	}
+	var b strings.Builder
+	b.Grow(len(payload))
+	n := len(payload)
+	i := 0
+	wrotePart := false
+	for i < n {
+		lineStart := i
+		for i < n && payload[i] != '\n' && payload[i] != '\r' {
+			i++
+		}
+		part := strings.TrimSpace(payload[lineStart:i])
+		if part != "" {
+			if wrotePart {
+				b.WriteString(" | ")
+			}
+			b.WriteString(part)
+			wrotePart = true
+		}
+		for i < n && (payload[i] == '\n' || payload[i] == '\r') {
+			i++
 		}
 	}
-	return strings.Join(out, " | ")
+	return b.String()
+}
+
+func formatLineWithLevelChar(ts time.Time, ch byte, payload string) string {
+	flat := flattenPayload(payload)
+	// len(timeLayout) == 23, len(" [W] [Core] ") == 12
+	buf := make([]byte, 0, 23+12+len(flat))
+	buf = ts.AppendFormat(buf, timeLayout)
+	buf = append(buf, ' ', '[', ch, ']', ' ', '[', 'C', 'o', 'r', 'e', ']', ' ')
+	buf = append(buf, flat...)
+	return string(buf)
 }
 
 func formatLine(ts time.Time, level log.LogLevel, payload string) string {
-	ch := 'W'
+	ch := byte('W')
 	if level == log.ERROR {
 		ch = 'E'
 	}
-	return fmt.Sprintf("%s [%c] [Core] %s", ts.Format(timeLayout), ch, flattenPayload(payload))
+	return formatLineWithLevelChar(ts, ch, payload)
 }

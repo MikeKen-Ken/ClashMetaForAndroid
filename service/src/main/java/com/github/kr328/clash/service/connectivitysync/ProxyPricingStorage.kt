@@ -9,6 +9,12 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import java.io.File
 
+sealed class PricingFetchResult {
+    data object NotFound : PricingFetchResult()
+    data object Skipped : PricingFetchResult()
+    class Found(val bytes: ByteArray) : PricingFetchResult()
+}
+
 object ProxyPricingStorage {
     const val MAX_PRICING_BYTES = 1024 * 1024
     const val PRICING_FILE_NAME = "proxy-pricing.json"
@@ -20,8 +26,16 @@ object ProxyPricingStorage {
             return false
         }
         val valid = runCatching {
-            val root = json.parseToJsonElement(bytes.decodeToString()).jsonObject
-            val version = root["v"]?.jsonPrimitive?.intOrNull ?: 1
+            val text = bytes.decodeToString(throwOnInvalidSequence = true)
+            val root = json.parseToJsonElement(text).jsonObject
+            val vElem = root["v"]
+            val version = if (vElem == null) {
+                1
+            } else {
+                val prim = vElem.jsonPrimitive
+                if (prim.isString) return@runCatching false
+                prim.intOrNull ?: return@runCatching false
+            }
             version >= 1
         }.getOrDefault(false)
         if (!valid) {
@@ -41,5 +55,19 @@ object ProxyPricingStorage {
             Log.w("Failed to persist proxy pricing config: ${error.message}", error)
             return false
         }
+    }
+
+    fun applyFetchResult(context: Context, result: PricingFetchResult) {
+        when (result) {
+            is PricingFetchResult.Found -> save(context, result.bytes)
+            PricingFetchResult.NotFound -> delete(context)
+            PricingFetchResult.Skipped -> Unit
+        }
+    }
+
+    fun delete(context: Context) {
+        val target = File(File(context.filesDir, "clash"), PRICING_FILE_NAME)
+        runCatching { AtomicFile(target).delete() }
+        runCatching { if (target.exists()) target.delete() }
     }
 }

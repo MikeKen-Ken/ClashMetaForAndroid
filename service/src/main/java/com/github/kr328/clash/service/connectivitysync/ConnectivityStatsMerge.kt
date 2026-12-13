@@ -196,6 +196,7 @@ internal object ConnectivityStatsMerge {
     }
 
     private fun parseDay(value: String, dayFormat: SimpleDateFormat): Boolean {
+        if (value.length != 10) return false
         val position = ParsePosition(0)
         val parsed = dayFormat.parse(value, position)
         return parsed != null && position.index == value.length

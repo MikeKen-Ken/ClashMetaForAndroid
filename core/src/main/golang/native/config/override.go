@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"time"
 
 	"cfa/native/tunnel"
 
@@ -24,7 +25,14 @@ const defaultPersistOverride = `{}`
 const defaultSessionOverride = `{}`
 
 var (
-	persistOverrideMu sync.Mutex
+	persistOverrideMu      sync.Mutex
+	persistOverridePath    string
+	persistOverrideModTime time.Time
+	persistOverrideSize    int64
+	persistOverrideExists  bool
+	persistOverrideLoaded  bool
+	persistOverrideCache   = defaultPersistOverride
+
 	sessionOverrideMu sync.RWMutex
 	sessionOverride   = defaultSessionOverride
 )
@@ -42,13 +50,41 @@ func ReadOverride(slot OverrideSlot) string {
 	switch slot {
 	case OverrideSlotPersist:
 		persistOverrideMu.Lock()
-		buf, err := os.ReadFile(overridePersistPath())
-		persistOverrideMu.Unlock()
-		if err != nil {
+		defer persistOverrideMu.Unlock()
+		path := overridePersistPath()
+		info, statErr := os.Stat(path)
+		if statErr != nil {
+			persistOverridePath = path
+			persistOverrideExists = false
+			persistOverrideModTime = time.Time{}
+			persistOverrideSize = 0
+			persistOverrideLoaded = true
+			persistOverrideCache = defaultPersistOverride
 			return defaultPersistOverride
 		}
-
-		return string(buf)
+		if persistOverrideLoaded &&
+			persistOverrideExists &&
+			persistOverridePath == path &&
+			persistOverrideSize == info.Size() &&
+			persistOverrideModTime.Equal(info.ModTime()) {
+			return persistOverrideCache
+		}
+		buf, err := os.ReadFile(path)
+		persistOverridePath = path
+		if err != nil {
+			persistOverrideExists = false
+			persistOverrideModTime = time.Time{}
+			persistOverrideSize = 0
+			persistOverrideLoaded = true
+			persistOverrideCache = defaultPersistOverride
+			return defaultPersistOverride
+		}
+		persistOverrideExists = true
+		persistOverrideModTime = info.ModTime()
+		persistOverrideSize = info.Size()
+		persistOverrideLoaded = true
+		persistOverrideCache = string(buf)
+		return persistOverrideCache
 	case OverrideSlotSession:
 		sessionOverrideMu.RLock()
 		content := sessionOverride
@@ -89,12 +125,23 @@ func WriteOverride(slot OverrideSlot, content string) {
 	switch slot {
 	case OverrideSlotPersist:
 		persistOverrideMu.Lock()
-		_ = writePersistOverrideAtomically(overridePersistPath(), content)
+		path := overridePersistPath()
+		if err := writePersistOverrideAtomically(path, content); err != nil {
+			log.Errorln("Persist override write failed (%s): %v", path, err)
+		} else if info, statErr := os.Stat(path); statErr == nil {
+			persistOverridePath = path
+			persistOverrideExists = true
+			persistOverrideModTime = info.ModTime()
+			persistOverrideSize = info.Size()
+			persistOverrideCache = content
+			persistOverrideLoaded = true
+		} else {
+			persistOverrideLoaded = false
+		}
 		persistOverrideMu.Unlock()
 	case OverrideSlotSession:
 		sessionOverrideMu.Lock()
 		sessionOverride = content
-		sessionOverrideMu.Unlock()
 		applyAutoDelayFromSession(content)
 		// Apply log-level immediately so changing level in UI takes effect without reloading config
 		var o sessionOverrideLogLevel
@@ -104,6 +151,7 @@ func WriteOverride(slot OverrideSlot, content string) {
 				log.SetLevel(level)
 			}
 		}
+		sessionOverrideMu.Unlock()
 	}
 }
 
@@ -111,13 +159,20 @@ func ClearOverride(slot OverrideSlot) {
 	switch slot {
 	case OverrideSlotPersist:
 		persistOverrideMu.Lock()
-		_ = os.Remove(overridePersistPath())
+		path := overridePersistPath()
+		_ = os.Remove(path)
+		persistOverridePath = path
+		persistOverrideExists = false
+		persistOverrideModTime = time.Time{}
+		persistOverrideSize = 0
+		persistOverrideCache = defaultPersistOverride
+		persistOverrideLoaded = true
 		persistOverrideMu.Unlock()
 	case OverrideSlotSession:
 		sessionOverrideMu.Lock()
 		sessionOverride = defaultSessionOverride
-		sessionOverrideMu.Unlock()
 		tunnel.SetAutoDelayDetection(false, 5)
+		sessionOverrideMu.Unlock()
 	}
 }
 
