@@ -81,6 +81,8 @@ func queryRuntimeYamlByProfile(profilePath C.c_string) *C.char {
 		return C.CString("")
 	}
 
+	config.SanitizeRawConfigForExport(rawCfg, path)
+
 	content, err := yaml.Marshal(rawCfg)
 	if err != nil {
 		return C.CString("")
