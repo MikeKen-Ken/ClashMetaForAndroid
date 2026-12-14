@@ -1,31 +1,44 @@
 package com.github.kr328.clash
 
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.graphics.Bitmap
 import android.graphics.Color
+import android.net.ConnectivityManager
+import android.net.LinkProperties
+import android.net.NetworkCapabilities
+import android.view.Gravity
+import android.widget.Button
 import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.TextView
 import androidx.appcompat.app.AlertDialog
+import androidx.core.content.getSystemService
+import androidx.lifecycle.lifecycleScope
 import com.github.kr328.clash.design.R
 import com.github.kr328.clash.design.RunningConfigDesign
 import com.github.kr328.clash.design.ui.ToastDuration
+import com.github.kr328.clash.share.RuntimeLanShareInfo
 import com.github.kr328.clash.share.RuntimeLanShareServer
-import com.google.zxing.BarcodeFormat
-import com.google.zxing.MultiFormatWriter
 import com.github.kr328.clash.util.withClash
 import com.github.kr328.clash.util.withProfile
+import com.google.zxing.BarcodeFormat
+import com.google.zxing.MultiFormatWriter
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.isActive
-import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.lang.ref.WeakReference
+import java.net.Inet4Address
 
 class RunningConfigActivity : BaseActivity<RunningConfigDesign>() {
     private var currentRuntimeYaml: String? = null
-    private var qrDialog: AlertDialog? = null
+    private var activeQrDialog: AlertDialog? = null
 
     override suspend fun main() {
         val design = RunningConfigDesign(this)
@@ -54,8 +67,8 @@ class RunningConfigActivity : BaseActivity<RunningConfigDesign>() {
     }
 
     override fun onDestroy() {
-        runCatching { qrDialog?.dismiss() }
-        qrDialog = null
+        runCatching { activeQrDialog?.dismiss() }
+        activeQrDialog = null
         RuntimeLanShareServer.stopAsync()
         super.onDestroy()
     }
@@ -104,41 +117,217 @@ class RunningConfigActivity : BaseActivity<RunningConfigDesign>() {
             design.showToast(R.string.running_config_share_start_failed, ToastDuration.Long)
             return
         }
+
+        val preferredIpv4 = resolvePreferredLanIpv4()
+        val activityRef = WeakReference(this)
+        var consumedViewRef: WeakReference<TextView>? = null
+        var qrViewRef: WeakReference<ImageView>? = null
+
         val shareInfo = try {
-            RuntimeLanShareServer.start(runtimeYaml)
+            RuntimeLanShareServer.start(
+                runtimeYaml = runtimeYaml,
+                preferredLanIpv4 = preferredIpv4,
+                onConsumed = {
+                    val activity = activityRef.get() ?: return@start
+                    if (activity.isDestroyed || activity.isFinishing) return@start
+                    activity.runOnUiThread {
+                        if (activity.isDestroyed || activity.isFinishing) return@runOnUiThread
+                        consumedViewRef?.get()?.text = activity.getString(R.string.running_config_share_consumed)
+                        qrViewRef?.get()?.alpha = 0.35f
+                    }
+                },
+            )
         } catch (e: CancellationException) {
             throw e
-        } catch (e: Exception) {
+        } catch (_: Exception) {
             design.showToast(R.string.running_config_share_start_failed, ToastDuration.Long)
             return
         }
+
         val size = (resources.displayMetrics.density * 240).toInt()
-        val qr = withContext(Dispatchers.Default) {
+        val initialQr = withContext(Dispatchers.Default) {
             createQrBitmap(shareInfo.primaryUrl, size, size)
         }
-        showQrDialog(shareInfo.primaryUrl, shareInfo.ttlSecs, qr)
+        val refs = showQrDialog(shareInfo, initialQr, size, design)
+        consumedViewRef = WeakReference(refs.first)
+        qrViewRef = WeakReference(refs.second)
     }
 
-    private fun showQrDialog(url: String, ttlSecs: Long, qr: Bitmap) {
+    private fun showQrDialog(
+        shareInfo: RuntimeLanShareInfo,
+        initialQr: Bitmap,
+        qrSizePx: Int,
+        design: RunningConfigDesign,
+    ): Pair<TextView, ImageView> {
+        runCatching { activeQrDialog?.dismiss() }
+
+        var currentUrl = shareInfo.primaryUrl
+        var usingIpv6 = shareInfo.lanUrls.isEmpty() && shareInfo.ipv6Urls.isNotEmpty()
+        var ipv6Index = 0
+        var lanIndex = 0
+
+        val density = resources.displayMetrics.density
+        val padH = (20 * density).toInt()
+        val padV = (12 * density).toInt()
 
         val container = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(48, 24, 48, 12)
+            setPadding(padH, padV, padH, padV)
+            gravity = Gravity.CENTER_HORIZONTAL
         }
-        val image = ImageView(this).apply { setImageBitmap(qr) }
-        val text = TextView(this).apply {
-            text = getString(R.string.running_config_share_url_hint, ttlSecs, url)
-            setTextIsSelectable(true)
-        }
-        container.addView(image)
-        container.addView(text)
 
-        runCatching { qrDialog?.dismiss() }
-        qrDialog = AlertDialog.Builder(this)
+        val statusView = TextView(this).apply {
+            textSize = 13f
+            setPadding(0, 0, 0, (8 * density).toInt())
+        }
+
+        val image = ImageView(this).apply {
+            setImageBitmap(initialQr)
+            adjustViewBounds = true
+        }
+
+        val urlText = TextView(this).apply {
+            setTextIsSelectable(true)
+            textSize = 12f
+            setPadding(0, (12 * density).toInt(), 0, 0)
+        }
+
+        fun updateTexts(url: String, isIpv6: Boolean) {
+            currentUrl = url
+            urlText.text = getString(R.string.running_config_share_url_hint, shareInfo.ttlSecs, url)
+            statusView.text = if (isIpv6) {
+                getString(R.string.running_config_share_ipv6_hint)
+            } else {
+                getString(R.string.running_config_share_lan_hint)
+            }
+        }
+
+        fun renderQrFor(url: String, isIpv6: Boolean) {
+            updateTexts(url, isIpv6)
+            lifecycleScope.launch {
+                val bitmap = withContext(Dispatchers.Default) {
+                    createQrBitmap(url, qrSizePx, qrSizePx)
+                }
+                if (!isDestroyed && !isFinishing) {
+                    image.setImageBitmap(bitmap)
+                }
+            }
+        }
+
+        updateTexts(currentUrl, usingIpv6)
+
+        if (shareInfo.lanUrls.isNotEmpty() && shareInfo.ipv6Urls.isNotEmpty()) {
+            val switchRow = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER
+                setPadding(0, 0, 0, (8 * density).toInt())
+            }
+            val lanBtn = Button(this).apply {
+                text = getString(R.string.running_config_share_mode_lan)
+            }
+            val ipv6Btn = Button(this).apply {
+                text = getString(R.string.running_config_share_mode_ipv6)
+            }
+            fun syncButtons() {
+                lanBtn.isEnabled = usingIpv6 || shareInfo.lanUrls.size > 1
+                ipv6Btn.isEnabled = !usingIpv6 || shareInfo.ipv6Urls.size > 1
+            }
+            lanBtn.setOnClickListener {
+                if (!usingIpv6 && shareInfo.lanUrls.size > 1) {
+                    lanIndex = (lanIndex + 1) % shareInfo.lanUrls.size
+                }
+                usingIpv6 = false
+                renderQrFor(shareInfo.lanUrls[lanIndex], false)
+                syncButtons()
+            }
+            ipv6Btn.setOnClickListener {
+                if (usingIpv6 && shareInfo.ipv6Urls.size > 1) {
+                    ipv6Index = (ipv6Index + 1) % shareInfo.ipv6Urls.size
+                }
+                usingIpv6 = true
+                renderQrFor(shareInfo.ipv6Urls[ipv6Index], true)
+                syncButtons()
+            }
+            syncButtons()
+            switchRow.addView(lanBtn)
+            switchRow.addView(ipv6Btn)
+            container.addView(switchRow)
+        }
+
+        container.addView(statusView)
+        container.addView(image)
+        container.addView(urlText)
+
+        val scroll = ScrollView(this).apply {
+            addView(container)
+        }
+
+        val dialog = AlertDialog.Builder(this)
             .setTitle(R.string.share_qr_code)
-            .setView(container)
+            .setView(scroll)
+            .setNeutralButton(R.string.running_config_share_copy_url, null)
             .setPositiveButton(android.R.string.ok, null)
-            .show()
+            .create()
+
+        dialog.setOnShowListener {
+            dialog.getButton(AlertDialog.BUTTON_NEUTRAL)?.setOnClickListener {
+                getSystemService<ClipboardManager>()?.setPrimaryClip(
+                    ClipData.newPlainText("runtime_share_url", currentUrl)
+                )
+                lifecycleScope.launch {
+                    design.showToast(R.string.copied, ToastDuration.Short)
+                }
+            }
+        }
+        dialog.setOnDismissListener {
+            if (activeQrDialog === dialog) {
+                activeQrDialog = null
+            }
+            RuntimeLanShareServer.stopAsync()
+        }
+
+        activeQrDialog = dialog
+        dialog.show()
+        return statusView to image
+    }
+
+    private fun resolvePreferredLanIpv4(): String? {
+        val cm = getSystemService<ConnectivityManager>() ?: return null
+        val active = cm.activeNetwork
+        if (active != null) {
+            val caps = cm.getNetworkCapabilities(active)
+            if (isWifiNetwork(caps) && !isVpnNetwork(caps)) {
+                cm.getLinkProperties(active)?.let { props ->
+                    extractIpv4Address(props)?.let { return it }
+                }
+            }
+        }
+        for (network in cm.allNetworks) {
+            val caps = cm.getNetworkCapabilities(network) ?: continue
+            if (!isWifiNetwork(caps) || isVpnNetwork(caps)) continue
+            cm.getLinkProperties(network)?.let { props ->
+                extractIpv4Address(props)?.let { return it }
+            }
+        }
+        return null
+    }
+
+    private fun isWifiNetwork(caps: NetworkCapabilities?): Boolean {
+        return caps?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true
+    }
+
+    private fun isVpnNetwork(caps: NetworkCapabilities?): Boolean {
+        return caps?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true
+    }
+
+    private fun extractIpv4Address(props: LinkProperties): String? {
+        for (linkAddr in props.linkAddresses) {
+            val addr = linkAddr.address
+            if (addr is Inet4Address && !addr.isLoopbackAddress && !addr.isLinkLocalAddress) {
+                return addr.hostAddress
+            }
+        }
+        return null
     }
 
     private fun createQrBitmap(content: String, width: Int, height: Int): Bitmap {

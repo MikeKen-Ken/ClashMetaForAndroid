@@ -463,8 +463,14 @@
     <string name="running_config_empty">当前配置为空。</string>
     <string name="share_qr_code">二维码分享</string>
     <string name="running_config_share_only_when_running">请先启动 Clash.Meta 再分享运行配置。</string>
-    <string name="running_config_share_start_failed">运行配置局域网分享启动失败。</string>
-    <string name="running_config_share_url_hint">二维码将在 %1$d 秒后过期。\n%2$s</string>
+    <string name="running_config_share_start_failed">运行配置分享启动失败。</string>
+    <string name="running_config_share_url_hint">二维码将在 %1$d 秒后过期（首次扫码下载后即失效）。\n%2$s</string>
+    <string name="running_config_share_mode_lan">局域网 IPv4</string>
+    <string name="running_config_share_mode_ipv6">公网 IPv6</string>
+    <string name="running_config_share_lan_hint">局域网模式：对方设备需连接同一 Wi-Fi。</string>
+    <string name="running_config_share_ipv6_hint">公网 IPv6 模式：支持跨网直连，但需当前网络允许 IPv6 入站（部分运营商 5G 会拦截入站）；明文一次性链接请仅在可信环境分享。</string>
+    <string name="running_config_share_copy_url">复制地址</string>
+    <string name="running_config_share_consumed">二维码已被扫码下载并自动失效。</string>
     <string name="import_from_qr_no_permission">相机权限受限，请前往设置开启。</string>
     <string name="import_from_qr_exception">发生系统未知异常，操作失败。</string>
     <string name="connectivity_stats_title">节点连通性统计</string>
