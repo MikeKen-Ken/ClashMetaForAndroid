@@ -22,8 +22,8 @@
     "afterReview": "把对应组件的 reviewedThrough 更新为当时的上游 tip SHA；把摘入/跳过的提交追加进 ported 或 skipped。"
   },
   "lastReview": {
-    "date": "2026-11-30",
-    "method": "Incremental review completed: Android 1a4f9492..6e635124 (ported #864), Mihomo 69c16319..5807ee08 (ported 14 commits + 4 Go patch bumps), Desktop f076d4cd..e04fae62 (ported 2 fixes). Also fixed local clock-rollback lockups and bumped Android serialization/room."
+    "date": "2026-12-15",
+    "method": "Incremental review + macOS parity audit: Android 6e635124..7d82b6ca (0 ported, 2 skipped), Mihomo 5807ee08..89c812ba (ported 6 incremental + 1 pending IPv6 XHTTP fix), Desktop e04fae62..b52aaccc + targeted backports (ported 4 fixes/features + 6 macOS parity fixes)."
   },
   "components": {
     "android": {
@@ -31,9 +31,9 @@
       "upstreamRemote": "upstream",
       "upstreamUrl": "git@github.com:MetaCubeX/ClashMetaForAndroid.git",
       "upstreamRef": "main",
-      "localHeadAtReview": "e930d5590b029e9c55663c22a2ee1ad62039d799",
-      "reviewedThrough": "6e635124cc72f8c102b7e76d849c384deba28b3f",
-      "reviewedThroughSubject": "Fix VPN hotspot routing with private-network bypass enabled. (#864)",
+      "localHeadAtReview": "99aeef0e0382e39a834572141a8869a47a57bd4d",
+      "reviewedThrough": "7d82b6ca8f35d16db7b19dcf5d6aded4e5f89088",
+      "reviewedThroughSubject": "Bump version to 2.11.38 (211038)",
       "note": "本仓 main 与 MetaCubeX main 历史分叉较大。增量窗口以 upstream/main 的 SHA 为准，不要用本仓 HEAD..upstream/main 当全量历史。",
       "ported": [
         {
@@ -127,6 +127,18 @@
           "subject": "Bump version to 2.11.37 (211037)",
           "reason": "Upstream version bump. Local versionName stays 2.11.22.",
           "reviewDate": "2026-11-30"
+        },
+        {
+          "sha": "da9ca8684a3e6e41598515491106ab4257adef4e",
+          "subject": "Update Dependencies (#863)",
+          "reason": "Wholesale upstream core gitlink jump tied to skipped mips stack/utls alpha modules; local fork tracks MikeKen-Ken/mihomo Alpha selectively.",
+          "reviewDate": "2026-12-15"
+        },
+        {
+          "sha": "7d82b6ca8f35d16db7b19dcf5d6aded4e5f89088",
+          "subject": "Bump version to 2.11.38 (211038)",
+          "reason": "Upstream version bump; local versionName managed independently.",
+          "reviewDate": "2026-12-15"
         }
       ],
       "pending": [
@@ -138,11 +150,11 @@
         }
       ],
       "lastIncrementalReview": {
-        "date": "2026-11-30",
-        "from": "1a4f949213fcbb7f0c9e2a4a21138642d84b8f22",
-        "to": "6e635124cc72f8c102b7e76d849c384deba28b3f",
-        "commitCount": 3,
-        "scope": "Screened 3 upstream commits. Ported #864 hotspot routing fix; upgraded serialization to 1.7.3 and room to 2.6.1."
+        "date": "2026-12-15",
+        "from": "6e635124cc72f8c102b7e76d849c384deba28b3f",
+        "to": "7d82b6ca8f35d16db7b19dcf5d6aded4e5f89088",
+        "commitCount": 2,
+        "scope": "Screened 2 upstream commits (#863 dependency bump and 2.11.38 version bump); both skipped to preserve fork core gitlink."
       },
       "additionalBranchReview": {
         "date": "2026-09-13",
@@ -159,10 +171,10 @@
       "upstreamRemote": "upstream",
       "upstreamUrl": "git@github.com:MetaCubeX/mihomo.git",
       "upstreamRef": "Alpha",
-      "localHeadAtReview": "7453aa964222078fdc621cd9dbd26ae74cbfde23",
+      "localHeadAtReview": "d2224b5ca04cb3907f7c38727d2424dd8b12efe6",
       "mergeBaseWithUpstreamAtReview": "f99d4e1be6bef9479fd5f13213ad17edcd0cd3e4",
-      "reviewedThrough": "5807ee08fd27a35b73eb38957953fd83ed75abcd",
-      "reviewedThroughSubject": "fix: forget in-flight dns lookups on ResetConnection (#3533)",
+      "reviewedThrough": "89c812ba31462574a34c9a7e6d1cfdf9ca9c9e1f",
+      "reviewedThroughSubject": "fix: fall back to KERN_PROCARGS2 for process path on macOS (#3630)",
       "note": "2026-10-13 的小补丁已提交到自有 mihomo Alpha 8ebcb536 并推送。尚未发布 Prerelease-Alpha。2026-11-04 窗口 bc76c139..69c16319 已改在工作区，尚未提交。",
       "ported": [
         {
@@ -526,6 +538,55 @@
           "date": "2026-11-30",
           "how": "Adapted to dns/resolver.go: added post-reset r.group.Reset().",
           "status": "Applied in working tree; go build & tests verified"
+        },
+        {
+          "sha": "faf5a5e0a2d72a31bac4de4f50e4f2250312fd23",
+          "subject": "fix: do not cache zero-byte closed connections in sniffer skipList (#3550)",
+          "date": "2026-12-15",
+          "how": "Adapted onto component/sniffer/dispatcher.go preserving local whitelist/FakeIP useSkipList gating, plus regression tests in sniff_test.go.",
+          "status": "Committed as d847b0ea on Alpha, pushed and published as alpha-d847b0e / Prerelease-Alpha (CI Build #49453024411 passed)"
+        },
+        {
+          "sha": "8800161758a6203680a83c4ed96c96b17e48576a",
+          "subject": "fix: apply ech-opts in tuic outbound dial (#3564)",
+          "date": "2026-12-15",
+          "how": "Adapted onto adapter/outbound/tuic.go preserving local 7-argument common.DialQuic bool ReduceRtt signature.",
+          "status": "Committed as d847b0ea on Alpha, pushed and published as alpha-d847b0e / Prerelease-Alpha (CI Build #49453024411 passed)"
+        },
+        {
+          "sha": "cb8073921dacf1d94f0e545cc7bfd2d2ef8e49a3",
+          "subject": "fix: keep snell inbound records in sync across read deadlines (#3597)",
+          "date": "2026-12-15",
+          "how": "Clean apply wrapping tcpRequestConn in N.NewDeadlineConn in listener/snell/server.go.",
+          "status": "Committed as d847b0ea on Alpha, pushed and published as alpha-d847b0e / Prerelease-Alpha (CI Build #49453024411 passed)"
+        },
+        {
+          "sha": "8fd76679dd21d0261999f1b9d27e82558fbd0591",
+          "subject": "fix: decode Hysteria2 URI userinfo in converter (#3575)",
+          "date": "2026-12-15",
+          "how": "Clean apply using url.PathUnescape in common/convert/converter.go plus unit tests.",
+          "status": "Committed as d847b0ea on Alpha, pushed and published as alpha-d847b0e / Prerelease-Alpha (CI Build #49453024411 passed)"
+        },
+        {
+          "sha": "af0c8cd6fe314e01cad8bb6bfbe3df717262a1a0",
+          "subject": "fix: avoid DIRECT UDP self-loop on source port collision (#3616)",
+          "date": "2026-12-15",
+          "how": "Adapted onto adapter/outbound/direct.go preserving local lowercase newPacketConn wrapper.",
+          "status": "Committed as d847b0ea on Alpha, pushed and published as alpha-d847b0e / Prerelease-Alpha (CI Build #49453024411 passed)"
+        },
+        {
+          "sha": "89c812ba31462574a34c9a7e6d1cfdf9ca9c9e1f",
+          "subject": "fix: fall back to KERN_PROCARGS2 for process path on macOS (#3630)",
+          "date": "2026-12-15",
+          "how": "Applied in component/process/process_darwin.go with cross-platform parseProcArgsExecPath in procargs.go and unit tests.",
+          "status": "Committed as d847b0ea on Alpha, pushed and published as alpha-d847b0e / Prerelease-Alpha (CI Build #49453024411 passed)"
+        },
+        {
+          "sha": "68ec4fae652318bb1474bdfca3918191b167806d",
+          "subject": "fix: ipv6 url parse in xhttp (#3160)",
+          "date": "2026-12-15",
+          "how": "Bracket bare IPv6 literals for requestHost and downloadHost in adapter/outbound/vless.go.",
+          "status": "Committed as d847b0ea on Alpha, pushed and published as alpha-d847b0e / Prerelease-Alpha (CI Build #49453024411 passed)"
         }
       ],
       "skipped": [
@@ -893,6 +954,48 @@
           "subject": "feat: allow configuring XHTTP HTTP/2 stream receive window (#3331)",
           "reason": "New protocol/config feature; deferred from small security/crash-fix scope.",
           "reviewDate": "2026-11-30"
+        },
+        {
+          "sha": "ffe2bda3ee81977be56b629954460467aad96512",
+          "subject": "fix: some ipv6 problem in tun",
+          "reason": "sing-tun pseudo-version bump tied to skipped mips stack refactor; local fork stays on sing-tun v0.4.20.",
+          "reviewDate": "2026-12-15"
+        },
+        {
+          "sha": "4b229ff6e97a180873d79e0116fd33fca49a71a1",
+          "subject": "fix: converter keep IPv6 Hysteria2 links with port hopping (#3610)",
+          "reason": "Targets splitHysteria2Ports in common/convert/v.go, which is not present in this fork.",
+          "reviewDate": "2026-12-15"
+        },
+        {
+          "sha": "a2a717c49a0dc1961fad26b444633ba07b7ba094",
+          "subject": "chore: enable wasm compiler engine on android",
+          "reason": "Dependency bump for wazero compiler engine outside targeted bug/security fix scope.",
+          "reviewDate": "2026-12-15"
+        },
+        {
+          "sha": "39a03b84f98efb5e3ea22698eb0226ac391b5866",
+          "subject": "chore: do not modify outer ALPN if ECH is used for WSS",
+          "reason": "Relies on utls v1.9.0-alpha.1 behavior; on local stable utls v1.8.4 BuildHandshakeState already marshals inner ECH before NextProtos is updated, risking h2 negotiation on WSS.",
+          "reviewDate": "2026-12-15"
+        },
+        {
+          "sha": "1ca3a6883318af3d95b34a1ef2c1b63970a56bac",
+          "subject": "chore: update mieru version (#3638)",
+          "reason": "Multi-version mieru dependency bump deferred; local tree keeps v3.33.0.",
+          "reviewDate": "2026-12-15"
+        },
+        {
+          "sha": "1c0a2ef626e17a302da65c671c8fe5dee793999f",
+          "subject": "feat: support `advertise-tags` for Tailscale outbound (#3632)",
+          "reason": "New Tailscale OAuth feature outside targeted fix scope.",
+          "reviewDate": "2026-12-15"
+        },
+        {
+          "sha": "57233cc1fcbe27d0ac0f06c3c57fc9c454818fc2",
+          "subject": "chore: support preserving fixed selection in group delay test for restful api (#3626)",
+          "reason": "Local hub/route/groups.go already preserves fixed pins unconditionally on group delay tests; upstream opt-in flag would regress default behavior.",
+          "reviewDate": "2026-12-15"
         }
       ],
       "pending": [
@@ -921,12 +1024,6 @@
           "reviewDate": "2026-09-13"
         },
         {
-          "sha": "68ec4fae652318bb1474bdfca3918191b167806d",
-          "subject": "fix: ipv6 url parse in xhttp (#3160)",
-          "reason": "Candidate: local XHTTP request/download host construction lacks IPv6 brackets.",
-          "reviewDate": "2026-09-13"
-        },
-        {
           "sha": "99c49780fdc3146d9ee708d04db0d4185b2df5c3",
           "subject": "fix: prevent nil pointer dereference in WireGuard initialization (#3148)",
           "reason": "Low-priority defensive candidate: bind nil guard absent; verify local dependency can actually return nil before claiming a reachable crash.",
@@ -934,11 +1031,11 @@
         }
       ],
       "lastIncrementalReview": {
-        "date": "2026-11-30",
-        "from": "69c16319b12d10ec1ed05eefca3a482357f5ffbb",
-        "to": "5807ee08fd27a35b73eb38957953fd83ed75abcd",
-        "commitCount": 31,
-        "scope": "Screened all 27 new Alpha commits. Ported 14 fixes (10 clean, 3 adapted, 1 sing-shadowsocks bump) plus 4 previously deferred Go patch-module fixes (http v0.1.8, sing v0.5.9, sing-mux v0.3.12, sing-shadowsocks2 v0.2.8)."
+        "date": "2026-12-15",
+        "from": "5807ee08fd27a35b73eb38957953fd83ed75abcd",
+        "to": "89c812ba31462574a34c9a7e6d1cfdf9ca9c9e1f",
+        "commitCount": 13,
+        "scope": "Screened all 13 new Alpha commits. Ported 6 fixes (#3550, #3564, #3597, #3575, #3616, #3630) plus pending #3160; skipped 7 incompatible/feature/dependency commits."
       }
     },
     "clash-verge-rev": {
@@ -946,10 +1043,10 @@
       "upstreamRemote": "upstream",
       "upstreamUrl": "git@github.com:clash-verge-rev/clash-verge-rev.git",
       "upstreamRef": "dev",
-      "localHeadAtReview": "3af2794b0607b2b240d57b476424dfa1b16f666e",
+      "localHeadAtReview": "b7002fbfd4cb7b8fff95b0265a109d9f0b2a560d",
       "mergeBaseWithUpstreamAtReview": "95281632a15f4af1fef189273cbb2a25743aa342",
-      "reviewedThrough": "e04fae62d961e2fda8dd71b1e792499828e8e0cd",
-      "reviewedThroughSubject": "chore(deps): update dependency tar to v8 (#8769)",
+      "reviewedThrough": "b52aaccc1ff36e9860532b4707854752e37853bb",
+      "reviewedThroughSubject": "chore(deps): update agentic workflows to v1.4.12 (#8918)",
       "ported": [
         {
           "sha": "4673360f693d0117c8f244159d2aae6d8a7896c5",
@@ -1023,6 +1120,34 @@
           "date": "2026-11-30",
           "how": "Adapted in src/components/proxy/use-render-list.ts to stop auto delay test on entering chain mode.",
           "status": "Applied in clash-verge-rev working tree"
+        },
+        {
+          "sha": "33aba37569d3239ffbc447e840e2a3790e2d8c35",
+          "subject": "fix(subscription): parse fractional usage values (#8851)",
+          "date": "2026-12-15",
+          "how": "Adapted onto src-tauri/src/config/prfitem.rs via parse_usage_u64 + parse_subscription_userinfo with unit tests.",
+          "status": "Committed as c348b431 on dev and verified on windows-latest + macos-latest CI (#49453561940)"
+        },
+        {
+          "sha": "a914a173d9a870fda7e9f696dc03ad5bdb89acfd",
+          "subject": "fix(singleton): bypass system proxy when notifying existing instance (#8786)",
+          "date": "2026-12-15",
+          "how": "Added .no_proxy() to probe_health and notify_existing reqwest clients in src-tauri/src/utils/server.rs.",
+          "status": "Committed as c348b431 on dev and verified on windows-latest + macos-latest CI (#49453561940)"
+        },
+        {
+          "sha": "cd5156fb8a1363b1d9b3bb09fa034e8068350fa3",
+          "subject": "feat(frontend): preserve page filters during navigation",
+          "date": "2026-12-15",
+          "how": "Adapted via src/hooks/use-page-search.ts for connections and logs pages; also fixed logs case-sensitive search.",
+          "status": "Committed as c348b431 on dev and verified on windows-latest + macos-latest CI (#49453561940)"
+        },
+        {
+          "sha": "2c60f55f45c51200fbfa0444779e46348fdd3365",
+          "subject": "feat(connections): add network protocol filter (#8611)",
+          "date": "2026-12-15",
+          "how": "Adapted onto filter-connections.ts and connections.tsx preserving zero-copy table fast path and hiding during LAN Devices view.",
+          "status": "Committed as c348b431 on dev and verified on windows-latest + macos-latest CI (#49453561940)"
         }
       ],
       "skipped": [
@@ -3502,6 +3627,426 @@
           "subject": "chore(deps): update dependency tar to v8 (#8769)",
           "reason": "Maintenance, CI, docs, style, or dependency/toolchain bump outside small source-fix scope.",
           "reviewDate": "2026-11-30"
+        },
+        {
+          "sha": "b484a8f24c12507477c3942eede7f1eaeb8f901a",
+          "subject": "fix(i18n): translate the connection rule dialog to pt-BR (#8771)",
+          "reason": "Dependency bump, CI workflow, i18n, or refactor outside targeted low-conflict port scope.",
+          "reviewDate": "2026-12-15"
+        },
+        {
+          "sha": "6d1069abd45fc836ed6969b003816fe9d66d18f1",
+          "subject": "chore(deps): update github/gh-aw-actions action to v1.4.2 (#8773)",
+          "reason": "Dependency bump, CI workflow, i18n, or refactor outside targeted low-conflict port scope.",
+          "reviewDate": "2026-12-15"
+        },
+        {
+          "sha": "074aaee18c50a4768fd1e4ea66df80ebdc76f6ad",
+          "subject": "chore(deps): update dependency tldts to v7.6.3 (#8785)",
+          "reason": "Dependency bump, CI workflow, i18n, or refactor outside targeted low-conflict port scope.",
+          "reviewDate": "2026-12-15"
+        },
+        {
+          "sha": "4d387243e8ea86074a2accde344b3dd081ec48de",
+          "subject": "chore(deps): update node.js to v26.14.0 (#8793)",
+          "reason": "Dependency bump, CI workflow, i18n, or refactor outside targeted low-conflict port scope.",
+          "reviewDate": "2026-12-15"
+        },
+        {
+          "sha": "623f5681167fa239d048315437efd8f6c5351837",
+          "subject": "chore(deps): update dependency react-router to v8.5.1 [security] (#8792)",
+          "reason": "Dependency bump, CI workflow, i18n, or refactor outside targeted low-conflict port scope.",
+          "reviewDate": "2026-12-15"
+        },
+        {
+          "sha": "251fb0e12e347fcad1b2e4706a4f65fff763291f",
+          "subject": "chore(deps): update dependency pnpm to v12.25.1 (#8798)",
+          "reason": "Dependency bump, CI workflow, i18n, or refactor outside targeted low-conflict port scope.",
+          "reviewDate": "2026-12-15"
+        },
+        {
+          "sha": "81e62504a6554b8f38243e27a814bf28a5714684",
+          "subject": "build(deps): bump cross-spawn (#8799)",
+          "reason": "Dependency bump, CI workflow, i18n, or refactor outside targeted low-conflict port scope.",
+          "reviewDate": "2026-12-15"
+        },
+        {
+          "sha": "b45f12a21e04ab99627214769535495d1f0e2a87",
+          "subject": "chore(deps): upgrade 4 npm dependencies in a batch (#8803)",
+          "reason": "Dependency bump, CI workflow, i18n, or refactor outside targeted low-conflict port scope.",
+          "reviewDate": "2026-12-15"
+        },
+        {
+          "sha": "37ff6694364ab9693d2b46bfb22cdeb929354c57",
+          "subject": "chore(deps): update dependency tldts to v7.6.4 (#8805)",
+          "reason": "Dependency bump, CI workflow, i18n, or refactor outside targeted low-conflict port scope.",
+          "reviewDate": "2026-12-15"
+        },
+        {
+          "sha": "87de9bd5bf2005b0ae893b0f14e7f0d3a19c7097",
+          "subject": "chore(deps): update github/gh-aw-actions action to v1.4.4 (#8804)",
+          "reason": "Dependency bump, CI workflow, i18n, or refactor outside targeted low-conflict port scope.",
+          "reviewDate": "2026-12-15"
+        },
+        {
+          "sha": "186ec116fa93ed3fb55f97ffab1e63bb6ff43cd4",
+          "subject": "refactor(frontend): outfox foxact, foxts, and eslint-plugin-sukka (#8808)",
+          "reason": "Dependency bump, CI workflow, i18n, or refactor outside targeted low-conflict port scope.",
+          "reviewDate": "2026-12-15"
+        },
+        {
+          "sha": "2943b58ef74c64e4fcc37d96acbaee7ceda9ea51",
+          "subject": "chore(deps): update dependency terser to v5.51.3 [security] (#8810)",
+          "reason": "Dependency bump, CI workflow, i18n, or refactor outside targeted low-conflict port scope.",
+          "reviewDate": "2026-12-15"
+        },
+        {
+          "sha": "9c3a43397929a3d5f7b634415c4a7345393120c8",
+          "subject": "chore(deps): update agentic workflows to v1.4.5 (#8809)",
+          "reason": "Dependency bump, CI workflow, i18n, or refactor outside targeted low-conflict port scope.",
+          "reviewDate": "2026-12-15"
+        },
+        {
+          "sha": "c9223b204b173e5001547fafbe213f77d33a655c",
+          "subject": "fix(limiter): handle stale clock samples and timestamp overflow",
+          "reason": "Targets crates/clash-verge-limiter crate not present in local workspace (local uses governor).",
+          "reviewDate": "2026-12-15"
+        },
+        {
+          "sha": "39fd5e968be29fa0bb1524660add4cd04676f3e4",
+          "subject": "chore(deps): update cargo dependencies (#8811)",
+          "reason": "Dependency bump, CI workflow, i18n, or refactor outside targeted low-conflict port scope.",
+          "reviewDate": "2026-12-15"
+        },
+        {
+          "sha": "9bdd2c062399750f5461fe11c37b56d53f0bd89a",
+          "subject": "build(deps): bump cookie (#8807)",
+          "reason": "Dependency bump, CI workflow, i18n, or refactor outside targeted low-conflict port scope.",
+          "reviewDate": "2026-12-15"
+        },
+        {
+          "sha": "16ef6fbc34fb5e51d2b974c58f6530b63404f45d",
+          "subject": "fix(i18n): resolve startup locales consistently",
+          "reason": "Dependency bump, CI workflow, i18n, or refactor outside targeted low-conflict port scope.",
+          "reviewDate": "2026-12-15"
+        },
+        {
+          "sha": "a76818326d7a1c0c049dc158709dc76990d0fb1f",
+          "subject": "chore(deps): update tauri (#8764)",
+          "reason": "Dependency bump, CI workflow, i18n, or refactor outside targeted low-conflict port scope.",
+          "reviewDate": "2026-12-15"
+        },
+        {
+          "sha": "447ce3ccfb1fd3c415d51de6ed38c43c71fc5a74",
+          "subject": "refactor(backend): extract profile and subscription capabilities (#8800)",
+          "reason": "Dependency bump, CI workflow, i18n, or refactor outside targeted low-conflict port scope.",
+          "reviewDate": "2026-12-15"
+        },
+        {
+          "sha": "06329c33373a54f857a2e803c32934d0e88ad3b9",
+          "subject": "refactor(backend): extract configuration and runtime capabilities (#8801)",
+          "reason": "Dependency bump, CI workflow, i18n, or refactor outside targeted low-conflict port scope.",
+          "reviewDate": "2026-12-15"
+        },
+        {
+          "sha": "327f1f103c16ce9a699c11c484c05563eba55bf8",
+          "subject": "fix(i18n): clarify the subscription website action in Portuguese (#8824)",
+          "reason": "Dependency bump, CI workflow, i18n, or refactor outside targeted low-conflict port scope.",
+          "reviewDate": "2026-12-15"
+        },
+        {
+          "sha": "b3669671a72e2eee92fb9c01a38492de0fd3b7f7",
+          "subject": "chore(deps): update github/gh-aw-actions action to v1.4.6 (#8831)",
+          "reason": "Dependency bump, CI workflow, i18n, or refactor outside targeted low-conflict port scope.",
+          "reviewDate": "2026-12-15"
+        },
+        {
+          "sha": "9c5be9c8a3980949b7271261d7aa6eaf859cdd94",
+          "subject": "chore(deps): update dependency knip to v6.51.0 (#8835)",
+          "reason": "Dependency bump, CI workflow, i18n, or refactor outside targeted low-conflict port scope.",
+          "reviewDate": "2026-12-15"
+        },
+        {
+          "sha": "1cf135d952790fbae9d9b5a5d03809b4c100bb2f",
+          "subject": "chore(deps): update tauri plugin",
+          "reason": "Dependency bump, CI workflow, i18n, or refactor outside targeted low-conflict port scope.",
+          "reviewDate": "2026-12-15"
+        },
+        {
+          "sha": "3a0c41c81dffa34a28e666f693598a9c3cf46459",
+          "subject": "chore(deps): update rust crate tauri-plugin-wdio-webdriver to v2.0.0-next.1 (#8839)",
+          "reason": "Dependency bump, CI workflow, i18n, or refactor outside targeted low-conflict port scope.",
+          "reviewDate": "2026-12-15"
+        },
+        {
+          "sha": "33aa7ebfab3a27654fa0310a2a9e6d24956ad29b",
+          "subject": "chore(deps): update agentic workflows to v1.4.8 (#8836)",
+          "reason": "Dependency bump, CI workflow, i18n, or refactor outside targeted low-conflict port scope.",
+          "reviewDate": "2026-12-15"
+        },
+        {
+          "sha": "61e2c29707ab4e914b6811aa10ee4f5c31d16f75",
+          "subject": "build(deps): bump minimatch (#8837)",
+          "reason": "Dependency bump, CI workflow, i18n, or refactor outside targeted low-conflict port scope.",
+          "reviewDate": "2026-12-15"
+        },
+        {
+          "sha": "96e8e7aa4dfec0059ebac119fdaf5d43470bc585",
+          "subject": "chore(deps): update dependency knip to v6.51.1 (#8843)",
+          "reason": "Dependency bump, CI workflow, i18n, or refactor outside targeted low-conflict port scope.",
+          "reviewDate": "2026-12-15"
+        },
+        {
+          "sha": "fc6503c88db449bf0e39338642310910bc95bc09",
+          "subject": "chore(deps): update dependency pnpm to v12.26.0 (#8844)",
+          "reason": "Dependency bump, CI workflow, i18n, or refactor outside targeted low-conflict port scope.",
+          "reviewDate": "2026-12-15"
+        },
+        {
+          "sha": "cc074d89677ae12edc3cc786d1d03a5362a379f6",
+          "subject": "perf: reduce work in connections, proxy views, and logs (#8770)",
+          "reason": "Upstream virtual-row refactor targeting diverged connection-row-view / app-data-provider architecture.",
+          "reviewDate": "2026-12-15"
+        },
+        {
+          "sha": "c6ef67718ee888551df8aa5176c3f4849883f35a",
+          "subject": "chore(deps): update cargo dependencies (#8834)",
+          "reason": "Dependency bump, CI workflow, i18n, or refactor outside targeted low-conflict port scope.",
+          "reviewDate": "2026-12-15"
+        },
+        {
+          "sha": "83c93ec96c149f41c71963f6ad99a36897dfd54d",
+          "subject": "docs: add Anyuse promotion",
+          "reason": "Dependency bump, CI workflow, i18n, or refactor outside targeted low-conflict port scope.",
+          "reviewDate": "2026-12-15"
+        },
+        {
+          "sha": "7c89c9adb39900e02ce0574efcd5ba20b6669991",
+          "subject": "chore(deps): update rust crate serde_json to 1.0.157 (#8855)",
+          "reason": "Dependency bump, CI workflow, i18n, or refactor outside targeted low-conflict port scope.",
+          "reviewDate": "2026-12-15"
+        },
+        {
+          "sha": "43671b901dd44e24054f15899871f8a535254633",
+          "subject": "chore(deps): update npm dependencies (#8854)",
+          "reason": "Dependency bump, CI workflow, i18n, or refactor outside targeted low-conflict port scope.",
+          "reviewDate": "2026-12-15"
+        },
+        {
+          "sha": "1326eb1ae1f5d3baf4c7e2ae21cc58d93d1bf3af",
+          "subject": "refactor(config): remove the unused IClash types (#8853)",
+          "reason": "Dependency bump, CI workflow, i18n, or refactor outside targeted low-conflict port scope.",
+          "reviewDate": "2026-12-15"
+        },
+        {
+          "sha": "079059c893dd4496f3d6b76b0882a3488e5f81e7",
+          "subject": "chore(deps): update rust crate getrandom to 0.4.4 (#8859)",
+          "reason": "Dependency bump, CI workflow, i18n, or refactor outside targeted low-conflict port scope.",
+          "reviewDate": "2026-12-15"
+        },
+        {
+          "sha": "d0b38f8f106c8728b6361640fe6a87d4b161ec5c",
+          "subject": "fix(build): restore service release version detection (#8858)",
+          "reason": "Dependency bump, CI workflow, i18n, or refactor outside targeted low-conflict port scope.",
+          "reviewDate": "2026-12-15"
+        },
+        {
+          "sha": "b6854b2fc4b565fdd11af3698afac4010b92ded5",
+          "subject": "fix(profiles): keep pending selections when leaving the page (#8776)",
+          "reason": "Broad profiles page state refactor (+157/-242) incompatible with local merged UDP/All dual-variant profile activation.",
+          "reviewDate": "2026-12-15"
+        },
+        {
+          "sha": "60db4fac80c6780caa0c0f4fc4a5612230375431",
+          "subject": "chore(deps): update npm dependencies (#8867)",
+          "reason": "Dependency bump, CI workflow, i18n, or refactor outside targeted low-conflict port scope.",
+          "reviewDate": "2026-12-15"
+        },
+        {
+          "sha": "99222af0f8f7ae541390759a05d371def058e8c6",
+          "subject": "fix(docs): align macOS version limitations (#8868)",
+          "reason": "Docs-only upstream README change; local tauri.macos.conf.json minimumSystemVersion was aligned directly to 11.0.",
+          "reviewDate": "2026-12-15"
+        },
+        {
+          "sha": "3517ae670f75385839e3165adbf3a39fdcd7865a",
+          "subject": "chore(lint): enable unreachable_pub for the crates (#8862)",
+          "reason": "Dependency bump, CI workflow, i18n, or refactor outside targeted low-conflict port scope.",
+          "reviewDate": "2026-12-15"
+        },
+        {
+          "sha": "3960c9048826acc035e5fffa973fdf01b22b2715",
+          "subject": "chore(deps): remove muda patch",
+          "reason": "Dependency bump, CI workflow, i18n, or refactor outside targeted low-conflict port scope.",
+          "reviewDate": "2026-12-15"
+        },
+        {
+          "sha": "3929f4aab510613d15a8b2143e7f4a81dcfabeb7",
+          "subject": "chore(deps): update dependency pnpm to v12.28.0 (#8875)",
+          "reason": "Dependency bump, CI workflow, i18n, or refactor outside targeted low-conflict port scope.",
+          "reviewDate": "2026-12-15"
+        },
+        {
+          "sha": "86d07f2eb425f7c5c5bc7b65a33044bcf1a076a6",
+          "subject": "chore(deps): update dependency react-error-boundary to v6.1.7 (#8877)",
+          "reason": "Dependency bump, CI workflow, i18n, or refactor outside targeted low-conflict port scope.",
+          "reviewDate": "2026-12-15"
+        },
+        {
+          "sha": "41f347eddc79ea70828b05427bbc0482585995a6",
+          "subject": "chore(deps): update node.js to v26.15.0 (#8876)",
+          "reason": "Dependency bump, CI workflow, i18n, or refactor outside targeted low-conflict port scope.",
+          "reviewDate": "2026-12-15"
+        },
+        {
+          "sha": "861b95b3264790ae8ce22ef6c47dc2a0c6eaab4f",
+          "subject": "chore(deps): update dependency knip to v6.54.0 (#8886)",
+          "reason": "Dependency bump, CI workflow, i18n, or refactor outside targeted low-conflict port scope.",
+          "reviewDate": "2026-12-15"
+        },
+        {
+          "sha": "5acd849601e475060770485dd6c4e6ddf7273a49",
+          "subject": "chore(deps): update dependency knip to v6.55.0 (#8888)",
+          "reason": "Dependency bump, CI workflow, i18n, or refactor outside targeted low-conflict port scope.",
+          "reviewDate": "2026-12-15"
+        },
+        {
+          "sha": "8e1889fc70d35b142eb3db3be2d2158789c061fa",
+          "subject": "chore(devcontainers): bump image version from `ubuntu-24.04` to `ubuntu26.04` (#8889)",
+          "reason": "Dependency bump, CI workflow, i18n, or refactor outside targeted low-conflict port scope.",
+          "reviewDate": "2026-12-15"
+        },
+        {
+          "sha": "5b63f17f68f31ef407aca52917edaf32ac5d7380",
+          "subject": "chore(deps): update rust crate flexi_logger to 0.32.1 (#8887)",
+          "reason": "Dependency bump, CI workflow, i18n, or refactor outside targeted low-conflict port scope.",
+          "reviewDate": "2026-12-15"
+        },
+        {
+          "sha": "ec3e6107aa0c55af2b6609e07ac83f4c873d5b02",
+          "subject": "chore(deps): update dependency pnpm to v12.29.0 (#8891)",
+          "reason": "Dependency bump, CI workflow, i18n, or refactor outside targeted low-conflict port scope.",
+          "reviewDate": "2026-12-15"
+        },
+        {
+          "sha": "0ab23e89596d5931b082b97c1d4331a2500e983e",
+          "subject": "chore(deps): update rust crate chrono to 0.4.46 (#8892)",
+          "reason": "Dependency bump, CI workflow, i18n, or refactor outside targeted low-conflict port scope.",
+          "reviewDate": "2026-12-15"
+        },
+        {
+          "sha": "ab78f952471ff7284d1889494ef85ef152b4ad7b",
+          "subject": "perf(ui): eliminate frontend listener, polling, and storage hotpath churn (#8869)",
+          "reason": "Broad upstream store/UI hotpath refactor targeting diverged upstream modules.",
+          "reviewDate": "2026-12-15"
+        },
+        {
+          "sha": "c7d4a480d962931f4fc3f636503804ad8ea59fc1",
+          "subject": "chore: sync Mihomo changelog to v1.19.35 (#8894)",
+          "reason": "Dependency bump, CI workflow, i18n, or refactor outside targeted low-conflict port scope.",
+          "reviewDate": "2026-12-15"
+        },
+        {
+          "sha": "00eaf26493d849c03d594003a5cab2feeb4ebd02",
+          "subject": "Pre-Release: v2.6.0-rc (#8895)",
+          "reason": "Dependency bump, CI workflow, i18n, or refactor outside targeted low-conflict port scope.",
+          "reviewDate": "2026-12-15"
+        },
+        {
+          "sha": "b653334dcb24b2ff1890e0fffea57a451af1d4ad",
+          "subject": "feat(i18n): add Vietnamese locale (#8890)",
+          "reason": "Dependency bump, CI workflow, i18n, or refactor outside targeted low-conflict port scope.",
+          "reviewDate": "2026-12-15"
+        },
+        {
+          "sha": "17fa926a5e0551a808f313df8226f30ef48a9cb2",
+          "subject": "fix(renovate): create dependency PRs immediately (#8897)",
+          "reason": "Dependency bump, CI workflow, i18n, or refactor outside targeted low-conflict port scope.",
+          "reviewDate": "2026-12-15"
+        },
+        {
+          "sha": "a0d829d98a0cfdc45ba27d7ed50ea298a351620b",
+          "subject": "chore(deps): update cargo dependencies (#8898)",
+          "reason": "Dependency bump, CI workflow, i18n, or refactor outside targeted low-conflict port scope.",
+          "reviewDate": "2026-12-15"
+        },
+        {
+          "sha": "bf004fb607ba66bb0aa5247044f43757444d3964",
+          "subject": "chore(deps): update dependency tldts to v7.6.7 (#8899)",
+          "reason": "Dependency bump, CI workflow, i18n, or refactor outside targeted low-conflict port scope.",
+          "reviewDate": "2026-12-15"
+        },
+        {
+          "sha": "d42e3d12e95531d13a6ecc7dab6b936ee8ff48e8",
+          "subject": "fix(sysproxy): skip redundant macOS proxy guard writes",
+          "reason": "Targets upstream proxy_control.rs + sysproxy 0.7.3 service RPC architecture not used by local sysopt.rs (sysproxy 0.4.3).",
+          "reviewDate": "2026-12-15"
+        },
+        {
+          "sha": "854510c699a89e9b4486b2ca10fa5d4430c4faa4",
+          "subject": "chore(deps): update tauri (#8900)",
+          "reason": "Dependency bump, CI workflow, i18n, or refactor outside targeted low-conflict port scope.",
+          "reviewDate": "2026-12-15"
+        },
+        {
+          "sha": "ee8f770c9fc2b027406ebf16caf817850d7434a3",
+          "subject": "fix(proxies): recover the selected mode after startup",
+          "reason": "Targets upstream clash-mode-card / use-clash-mode-controller refactor not shared by local proxies page.",
+          "reviewDate": "2026-12-15"
+        },
+        {
+          "sha": "0651ca2b41a94515c5834e085bd8b3cd83516794",
+          "subject": "fix(ui): map app locales to their Day.js bundles (#8902)",
+          "reason": "Dependency bump, CI workflow, i18n, or refactor outside targeted low-conflict port scope.",
+          "reviewDate": "2026-12-15"
+        },
+        {
+          "sha": "aa786edecad11b1dc1505f4112f0aef91be1a83f",
+          "subject": "fix(dns): preserve unedited DNS overrides across editor modes",
+          "reason": "Targets upstream dns-viewer.tsx visual editor removed in local streamlined settings UI.",
+          "reviewDate": "2026-12-15"
+        },
+        {
+          "sha": "7d74331400aac9948ec17c40aa76da9ce529a081",
+          "subject": "chore(deps): update github/gh-aw-actions action to v1.4.9 (#8903)",
+          "reason": "Dependency bump, CI workflow, i18n, or refactor outside targeted low-conflict port scope.",
+          "reviewDate": "2026-12-15"
+        },
+        {
+          "sha": "56cae8e98621e87ea6c37953521162d9b1414790",
+          "subject": "fix(deps): update dompurify from 3.4.17 to 3.5.1 (#8906)",
+          "reason": "Dependency bump, CI workflow, i18n, or refactor outside targeted low-conflict port scope.",
+          "reviewDate": "2026-12-15"
+        },
+        {
+          "sha": "835b5dcb017c735f2cfe10ca4300cf2410d68220",
+          "subject": "chore(deps): update dependency tldts to v7.6.8 (#8910)",
+          "reason": "Dependency bump, CI workflow, i18n, or refactor outside targeted low-conflict port scope.",
+          "reviewDate": "2026-12-15"
+        },
+        {
+          "sha": "8cdf0a373e347ba83758635593486a64dcd0d830",
+          "subject": "chore(deps): update dependency @tauri-apps/cli to v2.13.1 (#8912)",
+          "reason": "Dependency bump, CI workflow, i18n, or refactor outside targeted low-conflict port scope.",
+          "reviewDate": "2026-12-15"
+        },
+        {
+          "sha": "ed1ec332e16afa6fbae03cda5cd821afe263abaa",
+          "subject": "perf(mihomo): consume decoded WebSocket frames directly (#8909)",
+          "reason": "Coupled to upstream mihomo plugin 0.8.0 bump; local fork maintains vendored tauri-plugin-mihomo with custom cancellation.",
+          "reviewDate": "2026-12-15"
+        },
+        {
+          "sha": "bc185b9465bfa9d17ed76c15641df4eebdb2149f",
+          "subject": "fix(layout): keep colorful sidebar icons clear of long labels (#8919)",
+          "reason": "Targets upstream centered-label LayoutItem CSS; local fork already uses distinct left-aligned flex LayoutItem without negative margin overlap.",
+          "reviewDate": "2026-12-15"
+        },
+        {
+          "sha": "b52aaccc1ff36e9860532b4707854752e37853bb",
+          "subject": "chore(deps): update agentic workflows to v1.4.12 (#8918)",
+          "reason": "Dependency bump, CI workflow, i18n, or refactor outside targeted low-conflict port scope.",
+          "reviewDate": "2026-12-15"
         }
       ],
       "pending": [
@@ -3549,11 +4094,11 @@
         }
       ],
       "lastIncrementalReview": {
-        "date": "2026-11-30",
-        "from": "f076d4cd5de03eaf0c9d4fca72dce2843ca5760f",
-        "to": "e04fae62d961e2fda8dd71b1e792499828e8e0cd",
-        "commitCount": 125,
-        "scope": "Screened all 125 new dev commits. Ported 4 MiB response limit (#8344/#8359) and chain-mode delay check removal; queued REALITY short-id fix in pending."
+        "date": "2026-12-15",
+        "from": "e04fae62d961e2fda8dd71b1e792499828e8e0cd",
+        "to": "b52aaccc1ff36e9860532b4707854752e37853bb",
+        "commitCount": 72,
+        "scope": "Screened all 72 new dev commits. Ported #8851 fractional subscription usage and #8786 singleton no_proxy, plus targeted backports #7788 persistent page search and #8611 connection protocol filter alongside 6 macOS parity fixes."
       }
     }
   },
