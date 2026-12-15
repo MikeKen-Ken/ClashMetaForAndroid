@@ -58,6 +58,10 @@ rule-providers:
     url: "https://example.com/ext.yaml"
     path: "/sdcard/Download/ext.yaml"
     interval: 86400
+  local_file:
+    type: file
+    behavior: domain
+    path: "./ruleset/local.yaml"
 rules:
   - RULE-SET,ads,REJECT
   - MATCH,Proxy
@@ -125,6 +129,9 @@ rules:
 	}
 	if _, ok := reparsed.RuleProvider["ext_abs"]["path"]; ok {
 		t.Fatalf("expected external absolute HTTP provider path to be deleted, got %v", reparsed.RuleProvider["ext_abs"]["path"])
+	}
+	if localPath, _ := reparsed.RuleProvider["local_file"]["path"].(string); localPath != "./providers/ruleset/local.yaml" {
+		t.Fatalf("expected local file provider path sanitized to relative path, got %q", localPath)
 	}
 	for _, ns := range reparsed.DNS.NameServer {
 		if strings.EqualFold(strings.TrimSpace(ns), "system://") {

@@ -40,10 +40,19 @@ func SanitizeRawConfigForExport(cfg *config.RawConfig, profileDir string) {
 			hasURL = true
 		}
 
+		// Remote HTTP providers do not need a source-device cache path: omitting `path`
+		// lets the receiving mihomo client derive a sandbox-safe hash path under its own
+		// homeDir and avoids carrying over Android paths (including external paths
+		// rewritten under `<profileDir>/providers/...` by patchProviders).
+		if strings.EqualFold(strings.TrimSpace(providerType), "http") && hasURL {
+			delete(provider, "path")
+			return
+		}
+
 		if cleanProfileDir != "" && strings.HasPrefix(normalized, cleanProfileDir+"/") {
 			rel := strings.TrimPrefix(normalized, cleanProfileDir+"/")
 			safeRel := common.ResolveAsRoot(rel)
-			if safeRel == "" {
+			if safeRel == "" || hasDriveSegment(safeRel) {
 				delete(provider, "path")
 			} else {
 				provider["path"] = "./" + safeRel
@@ -57,7 +66,7 @@ func SanitizeRawConfigForExport(cfg *config.RawConfig, profileDir string) {
 				delete(provider, "path")
 			} else {
 				safeRel := common.ResolveAsRoot(path.Base(normalized))
-				if safeRel != "" {
+				if safeRel != "" && !hasDriveSegment(safeRel) {
 					provider["path"] = "./providers/" + prefix + "/" + safeRel
 				} else {
 					delete(provider, "path")
@@ -67,8 +76,10 @@ func SanitizeRawConfigForExport(cfg *config.RawConfig, profileDir string) {
 		}
 
 		safeRel := common.ResolveAsRoot(normalized)
-		if safeRel != "" {
+		if safeRel != "" && !hasDriveSegment(safeRel) {
 			provider["path"] = "./" + safeRel
+		} else {
+			delete(provider, "path")
 		}
 	})
 
@@ -95,12 +106,20 @@ func isUnsafeExportPath(p string) bool {
 	if strings.HasPrefix(p, "/") {
 		return true
 	}
-	// Windows drive letter path such as C:/...
-	if len(p) >= 2 && p[1] == ':' && ((p[0] >= 'a' && p[0] <= 'z') || (p[0] >= 'A' && p[0] <= 'Z')) {
+	if hasDriveSegment(p) {
 		return true
 	}
 	for _, seg := range strings.Split(p, "/") {
 		if seg == ".." {
+			return true
+		}
+	}
+	return false
+}
+
+func hasDriveSegment(p string) bool {
+	for _, seg := range strings.Split(p, "/") {
+		if len(seg) >= 2 && seg[1] == ':' && ((seg[0] >= 'a' && seg[0] <= 'z') || (seg[0] >= 'A' && seg[0] <= 'Z')) {
 			return true
 		}
 	}
