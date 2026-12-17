@@ -587,6 +587,34 @@
           "date": "2026-12-15",
           "how": "Bracket bare IPv6 literals for requestHost and downloadHost in adapter/outbound/vless.go.",
           "status": "Committed as d847b0ea on Alpha, pushed and published as alpha-d847b0e / Prerelease-Alpha (CI Build #49453024411 passed)"
+        },
+        {
+          "sha": "8e2f18a1a9162acfd632481f4251547c07cffd1d",
+          "subject": "chore: avoid redundant rank calculations in DomainSet",
+          "date": "2026-12-17",
+          "how": "Ported bmIdx - nodeId + 1 identity in DomainSet.HasWithMatch and keys() traversal in component/trie/domain_set.go.",
+          "status": "Committed as bb5cfe2f on Alpha, pushed and published as alpha-bb5cfe2 / Prerelease-Alpha (CI Build #49983474232 passed)"
+        },
+        {
+          "sha": "4aa9cc17fc91feb60d406bd273206ddb7d43f431",
+          "subject": "chore: avoid redundant select calculations in DomainSet",
+          "date": "2026-12-17",
+          "how": "Deferred selectIthOne in DomainSet.HasWithMatch main loop and wildcard restoration in component/trie/domain_set.go.",
+          "status": "Committed as bb5cfe2f on Alpha, pushed and published as alpha-bb5cfe2 / Prerelease-Alpha (CI Build #49983474232 passed)"
+        },
+        {
+          "sha": "ebf82e2962c592496061b035a9bcc3ef1d5b92fa",
+          "subject": "chore: reuse queues during DomainSet build",
+          "date": "2026-12-17",
+          "how": "Adapted level-by-level double-buffered queue reuse into DomainTrie.NewDomainSet in component/trie/domain_set.go.",
+          "status": "Committed as bb5cfe2f on Alpha, pushed and published as alpha-bb5cfe2 / Prerelease-Alpha (CI Build #49983474232 passed)"
+        },
+        {
+          "sha": "c210be21e0e6806e42946eaf579ec0246bc20764",
+          "subject": "chore: buffer geodata reads with a 16 KiB reader (#3185)",
+          "date": "2026-12-17",
+          "how": "Ported 16 KiB buffered reader + Discard/Seek in component/geodata/memconservative/decode.go with added length<prefixLength, 10-byte varint cap, header-EOF truncation guards, and decode_test.go fixture coverage.",
+          "status": "Committed as bb5cfe2f on Alpha, pushed and published as alpha-bb5cfe2 / Prerelease-Alpha (CI Build #49983474232 passed)"
         }
       ],
       "skipped": [
@@ -608,44 +636,26 @@
           "reviewDate": "2026-09-13"
         },
         {
-          "sha": "ebf82e2962c592496061b035a9bcc3ef1d5b92fa",
-          "subject": "chore: reuse queues during DomainSet build",
-          "reason": "Screened out of this targeted fix shortlist: maintenance, tooling, benchmarks or dependency/API work; not validated for porting.",
-          "reviewDate": "2026-09-13"
-        },
-        {
           "sha": "f6a038ce0fa9fa7b4b8b6c340b4e7d1e36d25e7a",
           "subject": "chore: add some benchmark code for new DomainMap",
-          "reason": "Screened out of this targeted fix shortlist: maintenance, tooling, benchmarks or dependency/API work; not validated for porting.",
-          "reviewDate": "2026-09-13"
+          "reason": "Paired with skipped DomainMap commit d37f58e7; not ported.",
+          "reviewDate": "2026-12-17"
         },
         {
           "sha": "d37f58e768b7c1f3d193d69241498f3140f325a3",
           "subject": "chore: add new DomainMap implement based on succinct DomainSet",
-          "reason": "Screened out of this targeted fix shortlist: maintenance, tooling, benchmarks or dependency/API work; not validated for porting.",
-          "reviewDate": "2026-09-13"
+          "reason": "Verified upstream/Alpha has zero non-test callers of DomainMap; skipped to avoid dead code.",
+          "reviewDate": "2026-12-17"
         },
         {
           "sha": "6087521e6004c4787dfc12c4e53ea05024695441",
           "subject": "chore: avoid a separate rule slice in DumpMrs",
-          "reason": "Screened out of this targeted fix shortlist: maintenance, tooling, benchmarks or dependency/API work; not validated for porting.",
-          "reviewDate": "2026-09-13"
+          "reason": "Depends on unported 77b9393c Foreach format; local DumpMrs already operates on a single keys slice without a second rules slice.",
+          "reviewDate": "2026-12-17"
         },
         {
           "sha": "518c7036dfc85248d304181993664e4fb2a65bcb",
           "subject": "chore: convert support REALITY ML-KEM option (#3199)",
-          "reason": "Screened out of this targeted fix shortlist: maintenance, tooling, benchmarks or dependency/API work; not validated for porting.",
-          "reviewDate": "2026-09-13"
-        },
-        {
-          "sha": "4aa9cc17fc91feb60d406bd273206ddb7d43f431",
-          "subject": "chore: avoid redundant select calculations in DomainSet",
-          "reason": "Screened out of this targeted fix shortlist: maintenance, tooling, benchmarks or dependency/API work; not validated for porting.",
-          "reviewDate": "2026-09-13"
-        },
-        {
-          "sha": "8e2f18a1a9162acfd632481f4251547c07cffd1d",
-          "subject": "chore: avoid redundant rank calculations in DomainSet",
           "reason": "Screened out of this targeted fix shortlist: maintenance, tooling, benchmarks or dependency/API work; not validated for porting.",
           "reviewDate": "2026-09-13"
         },
@@ -694,8 +704,8 @@
         {
           "sha": "65287f0e0f3f8e5aaa1e95ded15a80235ecb8c04",
           "subject": "chore: reduce memory usage in converter (#3159)",
-          "reason": "Screened out of this targeted fix shortlist: maintenance, tooling, benchmarks or dependency/API work; not validated for porting.",
-          "reviewDate": "2026-09-13"
+          "reason": "Benchmarked in 5 rounds on 200-line V2Ray payload: bytes.Split + per-line string(raw) regressed latency +12.4% (395.2->444.4us), bytes +2992B, and allocs +199/op; reverted.",
+          "reviewDate": "2026-12-17"
         },
         {
           "sha": "061966e79798ae1f953b6d96308738a082b394a5",
@@ -719,12 +729,6 @@
           "sha": "94ccba566194346a4e15ac0daf7f65cde1ba156c",
           "subject": "fix: mieru listener doesn't obey \"listen\" config (#3205)",
           "reason": "Needs ListenIPAddress from mieru v3.37. Local module is v3.33.0, so the one-line config change does not compile without a multi-version dependency jump.",
-          "reviewDate": "2026-10-13"
-        },
-        {
-          "sha": "c210be21e0e6806e42946eaf579ec0246bc20764",
-          "subject": "chore: buffer geodata reads with a 16 KiB reader (#3185)",
-          "reason": "Patch applies, but it rewrites memconservative geodata decoding. Left out until there are fixture tests for matched and truncated records.",
           "reviewDate": "2026-10-13"
         },
         {

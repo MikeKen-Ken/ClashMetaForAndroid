@@ -15,6 +15,7 @@ import (
 	"cfa/native/connectivity"
 	"cfa/native/delegate"
 	"cfa/native/diaglog"
+	"cfa/native/platform"
 	"cfa/native/tunnel"
 
 	"github.com/metacubex/mihomo/log"
@@ -33,6 +34,9 @@ func coreInit(home, versionName, gitVersion C.c_string, sdkVersion C.int) {
 	s := int(sdkVersion)
 
 	delegate.Init(h, v, g, s)
+	if limit, applied := platform.ApplyAndroidMemoryLimit(); applied {
+		log.Infoln("[APP] applied Go memory limit: %d MiB", limit>>20)
+	}
 	delegate.SetRecordProxyConnectivityTestFunc(connectivity.RecordDelayTestResult)
 	delegate.SetRecordProxyConnectivityTestAsyncFunc(connectivity.RecordDelayTestResultAsync)
 	statistic.SetThroughputObserver(connectivity.RecordPassiveThroughput)
