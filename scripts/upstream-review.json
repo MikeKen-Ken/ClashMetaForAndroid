@@ -615,6 +615,20 @@
           "date": "2026-12-17",
           "how": "Ported 16 KiB buffered reader + Discard/Seek in component/geodata/memconservative/decode.go with added length<prefixLength, 10-byte varint cap, header-EOF truncation guards, and decode_test.go fixture coverage.",
           "status": "Committed as bb5cfe2f on Alpha, pushed and published as alpha-bb5cfe2 / Prerelease-Alpha (CI Build #49983474232 passed)"
+        },
+        {
+          "sha": "92433dbafcfd48774ad04033692c82179403f3e4",
+          "subject": "chore: reduce gVisor memory usage",
+          "date": "2026-12-19",
+          "how": "Bumped sing-tun to v0.4.23 (gvisor 2026-08-07, zero mipstack) across mihomo and both Android wrapper go.mods; wired ProcessorsPerChannel=1 default through config, hub/route, listener/config, listener/inbound, listener/parse, listener/sing_tun (with negative clamp), and Android native/tun/tun.go.",
+          "status": "Committed as cfd055d6 on Alpha, pushed and published as alpha-cfd055d / Prerelease-Alpha (CI Build #50357677509 passed)"
+        },
+        {
+          "sha": "94a89fb70fa596c91a4572d8b498207f3398e178",
+          "subject": "chore: reject oversized sniff reads before filling the buffer",
+          "date": "2026-12-19",
+          "how": "Adapted oversized errNeedAtLeastData pre-check before SetReadDeadline/Peek in component/sniffer/dispatcher.go, preserving local skipList/FakeIP logic, plus dispatcher_oversized_test.go.",
+          "status": "Committed as cfd055d6 on Alpha, pushed and published as alpha-cfd055d / Prerelease-Alpha (CI Build #50357677509 passed)"
         }
       ],
       "skipped": [
@@ -1013,12 +1027,6 @@
           "sha": "5183232e7f6728e0523ba051b9a5c19615c65370",
           "subject": "fix: RandomPaddingAddition and DisableCookies for AmneziaWG v3",
           "reason": "Candidate: AmneziaWG v3 support exists locally but dependency remains 20260816073447-736a78668832.",
-          "reviewDate": "2026-09-13"
-        },
-        {
-          "sha": "92433dbafcfd48774ad04033692c82179403f3e4",
-          "subject": "chore: reduce gVisor memory usage",
-          "reason": "Benchmark first: gVisor processors-per-channel memory reduction requires coordinated sing-tun/config changes; local sing-tun is 0.4.20.",
           "reviewDate": "2026-09-13"
         },
         {

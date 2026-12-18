@@ -67,6 +67,7 @@ func Start(fd int, stack, gateway, portal, dns string) (io.Closer, error) {
 		MTU:                    9000, // private const val TUN_MTU = 9000 in TunService.kt
 		EndpointIndependentNat: true,
 		FileDescriptor:         fd,
+		ProcessorsPerChannel:   1,
 	}
 
 	tunOptions, _ := json.Marshal(options)
