@@ -516,11 +516,23 @@ function main(config) {
                 console.warn(`未匹配到支持 Google 的地区节点，${GOOGLE} 策略组回退为可用节点列表`);
             }
 
+            const proxyTypeByName = new Map();
+            for (const proxy of proxyList) {
+                if (!proxy || typeof proxy.name !== "string") {
+                    continue;
+                }
+                proxyTypeByName.set(
+                    proxy.name,
+                    typeof proxy.type === "string" ? proxy.type.toLowerCase() : ""
+                );
+            }
+
+            const DOWNLOAD_LOW_PRIORITY_TYPES = new Set(["http", "socks5"]);
             const renamedDownloadSourceProxies = hasPreconfiguredDownloadAuto
                 ? rawDownloadSourceProxies.map((proxy) => proxyRenameMap.get(proxy) ?? proxy)
                 : autoGroupProxies;
             const downloadSeen = new Set();
-            const downloadAutoProxies = downloadAutoIndexes
+            const downloadDeduped = downloadAutoIndexes
                 .map((index) => renamedDownloadSourceProxies[index])
                 .filter((name) => {
                     if (!name || downloadSeen.has(name)) {
@@ -529,6 +541,16 @@ function main(config) {
                     downloadSeen.add(name);
                     return true;
                 });
+            const downloadPreferred = [];
+            const downloadDeprioritized = [];
+            for (const name of downloadDeduped) {
+                if (DOWNLOAD_LOW_PRIORITY_TYPES.has(proxyTypeByName.get(name))) {
+                    downloadDeprioritized.push(name);
+                } else {
+                    downloadPreferred.push(name);
+                }
+            }
+            const downloadAutoProxies = [...downloadPreferred, ...downloadDeprioritized];
 
             // Google 收录支持 Google 的地区节点；整份继承 Auto 的 fallback / url / interval /
             // max-connect-times，才会自己测速、参与积分重排，
@@ -841,8 +863,53 @@ function main(config) {
 
         if (config.proxies) {
             config.proxies = config.proxies.map((proxy) => {
-                if (proxy && proxy.type === "snell" && Number(proxy.version ?? 1) < 3) {
+                if (!proxy || typeof proxy !== "object") {
+                    return proxy;
+                }
+                const proxyType = typeof proxy.type === "string" ? proxy.type.toLowerCase() : "";
+                if (proxyType === "snell" && Number(proxy.version ?? 1) < 3) {
                     delete proxy.udp;
+                } else if (proxyType === "hysteria2") {
+                    delete proxy.up;
+                    delete proxy.down;
+                    if (!proxy["bbr-profile"]) {
+                        proxy["bbr-profile"] = "aggressive";
+                    }
+                    if (!proxy.cwnd || Number(proxy.cwnd) <= 0) {
+                        proxy.cwnd = 64;
+                    }
+                    if (!proxy["initial-stream-receive-window"]) {
+                        proxy["initial-stream-receive-window"] = 4194304;
+                    }
+                    if (!proxy["max-stream-receive-window"]) {
+                        proxy["max-stream-receive-window"] = 16777216;
+                    }
+                    if (!proxy["initial-connection-receive-window"]) {
+                        proxy["initial-connection-receive-window"] = 8388608;
+                    }
+                    if (!proxy["max-connection-receive-window"]) {
+                        proxy["max-connection-receive-window"] = 33554432;
+                    }
+                } else if (proxyType === "anytls") {
+                    if (!proxy["idle-session-check-interval"]) {
+                        proxy["idle-session-check-interval"] = 30;
+                    }
+                    if (!proxy["idle-session-timeout"]) {
+                        proxy["idle-session-timeout"] = 60;
+                    }
+                    if (!proxy["min-idle-session"]) {
+                        proxy["min-idle-session"] = 2;
+                    }
+                } else if (proxyType === "tuic") {
+                    if (!proxy["congestion-controller"]) {
+                        proxy["congestion-controller"] = "bbr";
+                    }
+                    if (!proxy["bbr-profile"]) {
+                        proxy["bbr-profile"] = "aggressive";
+                    }
+                    if (proxy["reduce-rtt"] === undefined) {
+                        proxy["reduce-rtt"] = true;
+                    }
                 }
                 return proxy;
             });
