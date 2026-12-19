@@ -20,6 +20,18 @@ object AppUpdate {
         return ApkDownloader.download(context, remote, onProgress)
     }
 
+    fun findStagedApk(context: Context, remote: RemoteApk): File? {
+        return ApkDownloader.findValidStagedApk(context, remote)
+    }
+
+    fun findAnyNewerStagedApk(context: Context): Pair<StagedUpdateMeta, File>? {
+        return ApkDownloader.findAnyNewerStagedApk(context)
+    }
+
+    fun cleanupObsoleteStagedApks(context: Context) {
+        ApkDownloader.cleanupObsoleteStagedApks(context)
+    }
+
     fun canInstall(context: Context): Boolean {
         return ApkInstaller.canRequestPackageInstalls(context)
     }

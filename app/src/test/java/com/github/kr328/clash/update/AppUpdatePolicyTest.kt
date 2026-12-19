@@ -119,4 +119,97 @@ class AppUpdatePolicyTest {
         assertEquals("2.11.23.42.Alpha", fourPart.versionName)
         assertEquals(211065L, fourPart.versionCode)
     }
+
+    @Test
+    fun `auto prefetch requires unmetered network, enabled switches, and non-ignored version`() {
+        val ignored = AppUpdatePolicy.versionKey(211065L, "2.11.23.42.Alpha")
+        assertTrue(
+            AppUpdatePolicy.shouldAutoPrefetch(
+                autoCheckEnabled = true,
+                autoDownloadEnabled = true,
+                isMeteredNetwork = false,
+                ignoredKey = ignored,
+                remoteVersionCode = 211066L,
+                remoteVersionName = "2.11.23.43.Alpha",
+            ),
+        )
+        assertFalse(
+            AppUpdatePolicy.shouldAutoPrefetch(
+                autoCheckEnabled = true,
+                autoDownloadEnabled = true,
+                isMeteredNetwork = true,
+                ignoredKey = "",
+                remoteVersionCode = 211066L,
+                remoteVersionName = "2.11.23.43.Alpha",
+            ),
+        )
+        assertFalse(
+            AppUpdatePolicy.shouldAutoPrefetch(
+                autoCheckEnabled = true,
+                autoDownloadEnabled = false,
+                isMeteredNetwork = false,
+                ignoredKey = "",
+                remoteVersionCode = 211066L,
+                remoteVersionName = "2.11.23.43.Alpha",
+            ),
+        )
+        assertFalse(
+            AppUpdatePolicy.shouldAutoPrefetch(
+                autoCheckEnabled = true,
+                autoDownloadEnabled = true,
+                isMeteredNetwork = false,
+                ignoredKey = ignored,
+                remoteVersionCode = 211065L,
+                remoteVersionName = "2.11.23.42.Alpha",
+            ),
+        )
+    }
+
+    @Test
+    fun `staged apk freshness and remote matching handle versionCode and rebuild timestamps`() {
+        assertTrue(
+            AppUpdatePolicy.isStagedApkNewerThanInstalled(
+                stagedVersionCode = 211066L,
+                stagedUpdatedAtMs = 1_000L,
+                installedVersionCode = 211065L,
+                installedUpdatedAtMs = 999_999L,
+            ),
+        )
+        assertFalse(
+            AppUpdatePolicy.isStagedApkNewerThanInstalled(
+                stagedVersionCode = 211065L,
+                stagedUpdatedAtMs = 100_000L,
+                installedVersionCode = 211065L,
+                installedUpdatedAtMs = 90_000L,
+            ),
+        )
+        assertTrue(
+            AppUpdatePolicy.isStagedApkNewerThanInstalled(
+                stagedVersionCode = 211065L,
+                stagedUpdatedAtMs = 200_000L,
+                installedVersionCode = 211065L,
+                installedUpdatedAtMs = 90_000L,
+            ),
+        )
+        assertTrue(
+            AppUpdatePolicy.doesStagedApkMatchRemote(
+                stagedVersionCode = 211066L,
+                stagedVersionName = "2.11.23.43.Alpha",
+                stagedUpdatedAtMs = 200_000L,
+                remoteVersionCode = 211066L,
+                remoteVersionName = "2.11.23.43.Alpha",
+                remoteUpdatedAtMs = 150_000L,
+            ),
+        )
+        assertFalse(
+            AppUpdatePolicy.doesStagedApkMatchRemote(
+                stagedVersionCode = 211066L,
+                stagedVersionName = "2.11.23.43.Alpha",
+                stagedUpdatedAtMs = 100_000L,
+                remoteVersionCode = 211066L,
+                remoteVersionName = "2.11.23.43.Alpha",
+                remoteUpdatedAtMs = 150_000L,
+            ),
+        )
+    }
 }

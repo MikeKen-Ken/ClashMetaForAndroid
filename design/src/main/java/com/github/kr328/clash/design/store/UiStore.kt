@@ -194,6 +194,16 @@ class UiStore(context: Context) {
         defaultValue = true,
     )
 
+    var autoDownloadAppUpdate: Boolean by store.boolean(
+        key = "auto_download_app_update",
+        defaultValue = true,
+    )
+
+    var promptedReadyAppUpdateVersion: String by store.string(
+        key = "prompted_ready_app_update_version",
+        defaultValue = "",
+    )
+
     var lastAppUpdateCheckAt: Long by store.long(
         key = "last_app_update_check_at",
         defaultValue = 0L,

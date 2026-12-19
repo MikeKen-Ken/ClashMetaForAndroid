@@ -56,6 +56,13 @@ class AppSettingsDesign(
                 summary = R.string.auto_check_app_update_summary,
             )
 
+            switch(
+                value = uiStore::autoDownloadAppUpdate,
+                icon = R.drawable.ic_baseline_update,
+                title = R.string.auto_download_app_update,
+                summary = R.string.auto_download_app_update_summary,
+            )
+
             category(R.string.interface_)
 
             selectableList(

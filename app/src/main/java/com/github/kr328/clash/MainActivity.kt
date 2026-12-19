@@ -35,6 +35,10 @@ class MainActivity : BaseActivity<MainDesign>() {
     /** 主界面大开关触发关闭后，等待 [Event.ClashStop] 以弹出系统 Toast 反馈 */
     private var awaitingProxyStopFeedback: Boolean = false
 
+    /** 通知点击带入的安装预下载 APK 请求 */
+    @Volatile
+    private var pendingInstallStagedUpdate: Boolean = false
+
     override suspend fun main() {
         val createdAt = android.os.SystemClock.elapsedRealtime()
         val design = MainDesign(this)
@@ -43,6 +47,25 @@ class MainActivity : BaseActivity<MainDesign>() {
 
         design.fetch()
         design.setHasAppUpdate(AppUpdateFlow.hasCachedUpdate(uiStore))
+        launch {
+            design.setHasAppUpdate(AppUpdateFlow.refreshHasCachedUpdate(this@MainActivity, uiStore))
+        }
+
+        if (consumeStagedInstallExtra(intent) || pendingInstallStagedUpdate) {
+            pendingInstallStagedUpdate = false
+            launch {
+                AppUpdateFlow.installStagedIfReady(
+                    activity = this@MainActivity,
+                    uiStore = uiStore,
+                    onUpdateBadgeChanged = { hasUpdate ->
+                        launch { design.setHasAppUpdate(hasUpdate) }
+                    },
+                    showToast = { text, duration ->
+                        design.showToast(text, duration)
+                    },
+                )
+            }
+        }
 
         launch {
             delay(AppUpdatePolicy.AUTO_CHECK_STARTUP_DELAY_MS)
@@ -85,6 +108,24 @@ class MainActivity : BaseActivity<MainDesign>() {
                         Event.ActivityStart -> {
                             design.fetch()
                             design.setHasAppUpdate(AppUpdateFlow.hasCachedUpdate(uiStore))
+                            launch {
+                                design.setHasAppUpdate(AppUpdateFlow.refreshHasCachedUpdate(this@MainActivity, uiStore))
+                            }
+                            if (pendingInstallStagedUpdate) {
+                                pendingInstallStagedUpdate = false
+                                launch {
+                                    AppUpdateFlow.installStagedIfReady(
+                                        activity = this@MainActivity,
+                                        uiStore = uiStore,
+                                        onUpdateBadgeChanged = { hasUpdate ->
+                                            launch { design.setHasAppUpdate(hasUpdate) }
+                                        },
+                                        showToast = { text, duration ->
+                                            design.showToast(text, duration)
+                                        },
+                                    )
+                                }
+                            }
                             if (android.os.SystemClock.elapsedRealtime() - createdAt >= AppUpdatePolicy.AUTO_CHECK_STARTUP_DELAY_MS) {
                                 launch {
                                     AppUpdateFlow.runSilentIfDue(
@@ -243,6 +284,39 @@ class MainActivity : BaseActivity<MainDesign>() {
     private suspend fun queryCoreVersion(): String {
         return withContext(Dispatchers.IO) {
             getString(com.github.kr328.clash.design.R.string.mihomo_core_version, Bridge.nativeCoreVersion().replace("_", "-"))
+        }
+    }
+
+    private fun consumeStagedInstallExtra(targetIntent: android.content.Intent?): Boolean {
+        if (targetIntent == null) return false
+        val requested = targetIntent.getBooleanExtra(AppUpdateFlow.EXTRA_INSTALL_STAGED_UPDATE, false)
+        if (requested) {
+            targetIntent.removeExtra(AppUpdateFlow.EXTRA_INSTALL_STAGED_UPDATE)
+        }
+        return requested
+    }
+
+    override fun onNewIntent(intent: android.content.Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        if (consumeStagedInstallExtra(intent)) {
+            pendingInstallStagedUpdate = true
+            val currentDesign = design
+            if (currentDesign != null) {
+                pendingInstallStagedUpdate = false
+                launch {
+                    AppUpdateFlow.installStagedIfReady(
+                        activity = this@MainActivity,
+                        uiStore = uiStore,
+                        onUpdateBadgeChanged = { hasUpdate ->
+                            launch { currentDesign.setHasAppUpdate(hasUpdate) }
+                        },
+                        showToast = { text, duration ->
+                            currentDesign.showToast(text, duration)
+                        },
+                    )
+                }
+            }
         }
     }
 

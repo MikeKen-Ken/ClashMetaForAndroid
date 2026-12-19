@@ -5,20 +5,39 @@ import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
 import android.os.Build
 import android.util.Log
+import com.github.kr328.clash.common.compat.versionCodeCompat
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.File
 import java.util.concurrent.TimeUnit
 
+@Serializable
+data class StagedUpdateMeta(
+    val versionCode: Long,
+    val versionName: String,
+    val fileName: String,
+    val updatedAtMillis: Long,
+    val sizeBytes: Long,
+)
+
 /**
- * 将远端 APK 下载到应用缓存目录。
+ * 将远端 APK 下载到应用缓存目录，并支持原子落盘的预下载缓存与过期清理。
  * 直连失败时按镜像列表回退。
  */
 internal object ApkDownloader {
     private const val TAG = "ApkDownloader"
+    private const val CACHE_DIR_NAME = "app-update"
+    private const val STAGED_META_FILE = "staged-update.json"
+
+    private val json = Json {
+        ignoreUnknownKeys = true
+        isLenient = true
+    }
 
     private val http = OkHttpClient.Builder()
         .connectTimeout(20, TimeUnit.SECONDS)
@@ -34,22 +53,139 @@ internal object ApkDownloader {
         }
         .build()
 
+    private fun cacheDir(context: Context): File {
+        return File(context.cacheDir, CACHE_DIR_NAME)
+    }
+
+    private fun safeApkFileName(rawName: String): String {
+        return File(rawName).name.takeIf {
+            it.isNotBlank() && it != "." && it != ".." && it.endsWith(".apk", ignoreCase = true)
+        } ?: "app-update.apk"
+    }
+
+    private fun readStagedMeta(dir: File): StagedUpdateMeta? {
+        val metaFile = File(dir, STAGED_META_FILE)
+        if (!metaFile.exists()) return null
+        return runCatching {
+            json.decodeFromString(StagedUpdateMeta.serializer(), metaFile.readText())
+        }.getOrNull()
+    }
+
+    private fun writeStagedMeta(dir: File, meta: StagedUpdateMeta) {
+        val metaFile = File(dir, STAGED_META_FILE)
+        val tmpFile = File(dir, "$STAGED_META_FILE.tmp")
+        tmpFile.writeText(json.encodeToString(StagedUpdateMeta.serializer(), meta))
+        if (!tmpFile.renameTo(metaFile)) {
+            metaFile.writeText(tmpFile.readText())
+            tmpFile.delete()
+        }
+    }
+
+    private fun resolveSafeChild(dir: File, fileName: String): File? {
+        val safeName = safeApkFileName(fileName)
+        val candidate = File(dir, safeName)
+        return runCatching {
+            if (candidate.canonicalFile.parentFile == dir.canonicalFile) candidate else null
+        }.getOrNull()
+    }
+
+    fun findValidStagedApk(context: Context, remote: RemoteApk): File? {
+        val dir = cacheDir(context)
+        val meta = readStagedMeta(dir) ?: return null
+        if (!AppUpdatePolicy.doesStagedApkMatchRemote(
+                stagedVersionCode = meta.versionCode,
+                stagedVersionName = meta.versionName,
+                stagedUpdatedAtMs = meta.updatedAtMillis,
+                remoteVersionCode = remote.versionCode,
+                remoteVersionName = remote.versionName,
+                remoteUpdatedAtMs = remote.updatedAtMillis,
+            )
+        ) {
+            return null
+        }
+        val apk = resolveSafeChild(dir, meta.fileName) ?: return null
+        if (!apk.exists() || apk.length() != meta.sizeBytes || apk.length() <= 4L) {
+            return null
+        }
+        return runCatching {
+            verifyDownloadedApk(context, apk)
+            apk
+        }.getOrNull()
+    }
+
+    fun findAnyNewerStagedApk(context: Context): Pair<StagedUpdateMeta, File>? {
+        val dir = cacheDir(context)
+        val meta = readStagedMeta(dir) ?: return null
+        val packageInfo = runCatching {
+            context.packageManager.getPackageInfo(context.packageName, 0)
+        }.getOrNull() ?: return null
+        if (!AppUpdatePolicy.isStagedApkNewerThanInstalled(
+                stagedVersionCode = meta.versionCode,
+                stagedUpdatedAtMs = meta.updatedAtMillis,
+                installedVersionCode = packageInfo.versionCodeCompat,
+                installedUpdatedAtMs = packageInfo.lastUpdateTime,
+            )
+        ) {
+            return null
+        }
+        val apk = resolveSafeChild(dir, meta.fileName) ?: return null
+        if (!apk.exists() || apk.length() != meta.sizeBytes || apk.length() <= 4L) {
+            return null
+        }
+        return runCatching {
+            verifyDownloadedApk(context, apk)
+            meta to apk
+        }.getOrNull()
+    }
+
+    fun cleanupObsoleteStagedApks(context: Context) {
+        val dir = cacheDir(context)
+        if (!dir.exists()) return
+        val packageInfo = runCatching {
+            context.packageManager.getPackageInfo(context.packageName, 0)
+        }.getOrNull() ?: return
+        val meta = readStagedMeta(dir)
+        val keepFile = if (meta != null && AppUpdatePolicy.isStagedApkNewerThanInstalled(
+                stagedVersionCode = meta.versionCode,
+                stagedUpdatedAtMs = meta.updatedAtMillis,
+                installedVersionCode = packageInfo.versionCodeCompat,
+                installedUpdatedAtMs = packageInfo.lastUpdateTime,
+            )
+        ) {
+            resolveSafeChild(dir, meta.fileName)?.name
+        } else {
+            null
+        }
+        dir.listFiles()?.forEach { file ->
+            val shouldKeep = keepFile != null && (file.name == keepFile || file.name == STAGED_META_FILE)
+            if (!shouldKeep) {
+                file.delete()
+            }
+        }
+    }
+
     suspend fun download(
         context: Context,
         remote: RemoteApk,
         onProgress: ((downloaded: Long, total: Long) -> Unit)? = null,
     ): File = withContext(Dispatchers.IO) {
-        val dir = File(context.cacheDir, "app-update").apply {
+        findValidStagedApk(context, remote)?.let { cached ->
+            Log.i(TAG, "Reusing verified staged APK: ${cached.name} (${cached.length()} bytes)")
+            return@withContext cached
+        }
+
+        val dir = cacheDir(context).apply {
             if (!exists()) mkdirs()
         }
-        dir.listFiles()?.forEach { it.delete() }
 
-        val safeFileName = File(remote.fileName).name.takeIf {
-            it.isNotBlank() && it != "." && it != ".." && it.endsWith(".apk", ignoreCase = true)
-        } ?: "app-update.apk"
+        val safeFileName = safeApkFileName(remote.fileName)
         val target = File(dir, safeFileName)
+        val partFile = File(dir, "$safeFileName.${System.nanoTime()}.part")
         require(target.canonicalFile.parentFile == dir.canonicalFile) {
             "Invalid update filename: ${remote.fileName}"
+        }
+        require(partFile.canonicalFile.parentFile == dir.canonicalFile) {
+            "Invalid update temp filename: ${remote.fileName}"
         }
         val urls = buildList {
             add(remote.downloadUrl)
@@ -60,18 +196,41 @@ internal object ApkDownloader {
         for (url in urls) {
             try {
                 Log.i(TAG, "Starting APK download: $url")
-                downloadToFile(url, target, onProgress)
-                if (target.exists() && target.length() > 4L) {
-                    verifyDownloadedApk(context, target)
+                downloadToFile(url, partFile, onProgress)
+                if (partFile.exists() && partFile.length() > 4L) {
+                    verifyDownloadedApk(context, partFile)
+                    // Clear previous staged APKs/parts only after the new APK passes signature verification.
+                    dir.listFiles()?.forEach { file ->
+                        if (file.absolutePath != partFile.absolutePath) {
+                            file.delete()
+                        }
+                    }
+                    if (!partFile.renameTo(target)) {
+                        partFile.copyTo(target, overwrite = true)
+                        partFile.delete()
+                    }
+                    writeStagedMeta(
+                        dir,
+                        StagedUpdateMeta(
+                            versionCode = remote.versionCode,
+                            versionName = remote.versionName,
+                            fileName = safeFileName,
+                            updatedAtMillis = remote.updatedAtMillis,
+                            sizeBytes = target.length(),
+                        ),
+                    )
                     Log.i(TAG, "下载并校验完成：${target.length()} bytes")
                     return@withContext target
                 }
                 lastError = IllegalStateException("下载失败：文件无效（$url）")
             } catch (e: Exception) {
-                if (e is CancellationException) throw e
+                if (e is CancellationException) {
+                    partFile.delete()
+                    throw e
+                }
                 lastError = e
                 Log.i(TAG, "下载失败，尝试下一源：${e.message}")
-                if (target.exists()) target.delete()
+                if (partFile.exists()) partFile.delete()
             }
         }
 

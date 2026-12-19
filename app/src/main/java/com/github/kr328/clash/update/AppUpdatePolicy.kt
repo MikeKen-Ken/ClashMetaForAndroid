@@ -42,4 +42,46 @@ internal object AppUpdatePolicy {
         if (ignoredKey == key) return false
         return promptedInSessionKey != key
     }
+
+    fun shouldAutoPrefetch(
+        autoCheckEnabled: Boolean,
+        autoDownloadEnabled: Boolean,
+        isMeteredNetwork: Boolean,
+        ignoredKey: String,
+        remoteVersionCode: Long,
+        remoteVersionName: String,
+    ): Boolean {
+        if (!autoCheckEnabled || !autoDownloadEnabled || isMeteredNetwork) return false
+        return !isIgnored(ignoredKey, remoteVersionCode, remoteVersionName)
+    }
+
+    fun isStagedApkNewerThanInstalled(
+        stagedVersionCode: Long,
+        stagedUpdatedAtMs: Long,
+        installedVersionCode: Long,
+        installedUpdatedAtMs: Long,
+    ): Boolean {
+        if (stagedVersionCode > installedVersionCode) return true
+        return stagedVersionCode == installedVersionCode &&
+            installedUpdatedAtMs > 0L &&
+            stagedUpdatedAtMs > installedUpdatedAtMs + 60_000L
+    }
+
+    fun doesStagedApkMatchRemote(
+        stagedVersionCode: Long,
+        stagedVersionName: String,
+        stagedUpdatedAtMs: Long,
+        remoteVersionCode: Long,
+        remoteVersionName: String,
+        remoteUpdatedAtMs: Long,
+    ): Boolean {
+        if (stagedVersionCode != remoteVersionCode || stagedVersionName != remoteVersionName) {
+            return false
+        }
+        return if (remoteUpdatedAtMs > 0L && stagedUpdatedAtMs > 0L) {
+            stagedUpdatedAtMs >= remoteUpdatedAtMs
+        } else {
+            true
+        }
+    }
 }
