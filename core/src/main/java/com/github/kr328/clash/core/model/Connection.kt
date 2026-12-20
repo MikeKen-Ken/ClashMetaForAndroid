@@ -13,6 +13,7 @@ data class ConnectionsSnapshot(
     val connections: List<Connection> = emptyList(),
     /** 内核在 REJECT 连接关闭时缓冲的短时记录，避免轮询间隔漏采 */
     val recentClosed: List<RecentClosedConnection> = emptyList(),
+    val recentClosedSeq: Long = 0L,
 ) : Parcelable {
     override fun writeToParcel(parcel: Parcel, flags: Int) {
         Parcelizer.encodeToParcel(serializer(), parcel, this)

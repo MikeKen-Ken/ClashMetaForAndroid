@@ -117,12 +117,11 @@ var legacyHiddenOverrideKeys = map[string]struct{}{
 	// 旧页面已隐藏的 DNS 覆写项。
 	"dns": {},
 
-	// 旧页面已隐藏的 Meta Features 覆写项。
-	"geodata-mode":      {},
-	"tcp-concurrent":    {},
-	"find-process-mode": {},
-	"sniffer":           {},
-	"geox-url":          {},
+	// 旧页面已隐藏的 Meta Features 覆写项（find-process-mode 已开放为客户端按需开关）。
+	"geodata-mode":   {},
+	"tcp-concurrent": {},
+	"sniffer":        {},
+	"geox-url":       {},
 }
 
 func decodeFilteredOverride(content string, cfg *config.RawConfig) error {

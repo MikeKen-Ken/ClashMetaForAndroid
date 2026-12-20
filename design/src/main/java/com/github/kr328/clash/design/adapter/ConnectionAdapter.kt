@@ -1,17 +1,18 @@
 package com.github.kr328.clash.design.adapter
 
 import android.content.Context
-import android.graphics.drawable.Drawable
-import android.util.LruCache
 import android.view.View
 import android.view.ViewGroup
 import androidx.recyclerview.widget.RecyclerView
 import com.github.kr328.clash.core.model.Connection
 import com.github.kr328.clash.design.databinding.AdapterConnectionItemBinding
+import com.github.kr328.clash.design.util.AppIconCache
 import com.github.kr328.clash.design.util.layoutInflater
+import kotlinx.coroutines.CoroutineScope
 
 class ConnectionAdapter(
     private val context: Context,
+    private val scope: CoroutineScope? = null,
     private val onClose: (Connection) -> Unit,
     private val onCopy: ((String) -> Unit)? = null,
     private val onAddTemporaryRule: ((Connection) -> Unit)? = null,
@@ -19,9 +20,6 @@ class ConnectionAdapter(
     class Holder(val binding: AdapterConnectionItemBinding) : RecyclerView.ViewHolder(binding.root) {
         var item: ConnectionDisplayItem? = null
     }
-
-    private data class CachedIcon(val drawable: Drawable?)
-    private val icons = LruCache<String, CachedIcon>(128)
 
     var displayItems: List<ConnectionDisplayItem> = emptyList()
 
@@ -79,13 +77,26 @@ class ConnectionAdapter(
         processView.text = process
         processView.visibility = if (process != null) View.VISIBLE else View.GONE
         val iconView = holder.binding.appIconView
+        iconView.tag = process
         if (process != null) {
-            val cached = icons.get(process) ?: CachedIcon(
-                try { context.packageManager.getApplicationIcon(process) }
-                catch (_: Exception) { null }
-            ).also { icons.put(process, it) }
-            iconView.setImageDrawable(cached.drawable?.constantState?.newDrawable(context.resources) ?: cached.drawable)
-            iconView.visibility = if (cached.drawable != null) View.VISIBLE else View.GONE
+            val cached = AppIconCache.getCached(process)
+            if (cached != null) {
+                val drawable = cached.drawable
+                iconView.setImageDrawable(drawable?.constantState?.newDrawable(context.resources) ?: drawable)
+                iconView.visibility = if (drawable != null) View.VISIBLE else View.GONE
+            } else {
+                iconView.setImageDrawable(null)
+                iconView.visibility = View.GONE
+                val loadScope = scope
+                if (loadScope != null) {
+                    AppIconCache.loadAsync(context, process, loadScope) { drawable ->
+                        if (iconView.tag == process) {
+                            iconView.setImageDrawable(drawable?.constantState?.newDrawable(context.resources) ?: drawable)
+                            iconView.visibility = if (drawable != null) View.VISIBLE else View.GONE
+                        }
+                    }
+                }
+            }
         } else {
             iconView.visibility = View.GONE
         }

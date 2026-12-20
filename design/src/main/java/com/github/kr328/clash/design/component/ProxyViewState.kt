@@ -57,6 +57,8 @@ class ProxyViewState(
 
     /** Current selected node name of this group (for UI e.g. scroll-to-current). */
     val currentGroupNow: String get() = parent.now
+    internal val isParentManual: Boolean get() = parent.nowIsManual
+    internal val linkNowValue: String? get() = link?.now
     private var parentNow: String = ""
     private var parentNowIsManual: Boolean = false
     private var linkNow: String? = null

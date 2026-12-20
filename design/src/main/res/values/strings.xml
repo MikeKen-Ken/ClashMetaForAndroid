@@ -551,4 +551,8 @@
     <string name="proxy_badge_score">综合分</string>
     <string name="proxy_badge_delay">平均延迟</string>
     <string name="connectivity_stats_cost_suffix"> · 成本 %s</string>
+    <string name="process_lookup_title">进程识别</string>
+    <string name="process_lookup_summary">关闭可省去每条连接的进程查询开销，连接与日志页不显示来源进程，同时跳过进程分流规则</string>
+    <string name="connections_process_lookup_on">进程识别：开</string>
+    <string name="connections_process_lookup_off">进程识别：关</string>
 </resources>

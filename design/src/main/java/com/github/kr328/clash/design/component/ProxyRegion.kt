@@ -97,6 +97,9 @@ object ProxyRegion {
     private val ISO_PREFIX_REGEX = Regex("^([A-Z]{2})-[A-Za-z]")
     private val resolveCache = ConcurrentHashMap<String, String>()
     private val dynamicLabels = ConcurrentHashMap<String, String>()
+    private val regionCollator = object : ThreadLocal<Collator>() {
+        override fun initialValue(): Collator = Collator.getInstance(Locale.SIMPLIFIED_CHINESE)
+    }
 
     fun label(flag: String): String? {
         LABELS[flag]?.let { return it }
@@ -178,7 +181,7 @@ object ProxyRegion {
             val flag = resolve(name)
             if (flag.isNotEmpty()) flags.add(flag)
         }
-        val collator = Collator.getInstance(Locale.SIMPLIFIED_CHINESE)
+        val collator = regionCollator.get()!!
         return flags
             .map { flag -> Option(flag, label(flag) ?: flag) }
             .sortedWith { a, b -> collator.compare(a.label, b.label) }

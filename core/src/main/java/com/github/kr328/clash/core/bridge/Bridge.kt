@@ -35,6 +35,8 @@ object Bridge {
     external fun nativePatchSelector(selector: String, name: String): Boolean
     /** 仅更新运行时日志级别，不落整库 reload */
     external fun nativePatchRuntimeLogLevel(levelKeyLowercaseOrYamlName: String): Boolean
+    /** 仅更新运行时进程识别模式（off / strict / always），不落整库 reload */
+    external fun nativePatchRuntimeFindProcessMode(mode: String): Boolean
     /** 等价于 PATCH /configs 子集（allow-lan / bind-address） */
     external fun nativePatchConnectivityJson(jsonPayload: String): Boolean
     external fun nativeClearManualSelectionForGroup(group: String): Boolean
@@ -61,6 +63,7 @@ object Bridge {
     external fun nativeQueryRuntimeYamlByProfile(profilePath: String): String
     external fun nativeQueryActiveConnectionCount(): Int
     external fun nativeQueryConnections(): String
+    external fun nativeQueryConnectionsSince(sinceRecentSeq: Long, includeActive: Boolean): String
     external fun nativeCloseConnection(id: String): Boolean
     external fun nativeCloseAllConnections()
     external fun nativeCloseConnectionsExcludingDirect()

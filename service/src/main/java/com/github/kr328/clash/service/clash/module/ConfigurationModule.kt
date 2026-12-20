@@ -90,6 +90,7 @@ class ConfigurationModule(service: Service) : Module<ConfigurationModule.LoadExc
                 session.bindAddress = override.bindAddress?.trim()?.takeIf { it.isNotEmpty() }
                 session.tun.strictRoute = override.tun.strictRoute
                 session.proxyAdsBlock = override.proxyAdsBlock
+                session.findProcessMode = override.findProcessMode
                 Clash.patchOverride(Clash.OverrideSlot.Session, session)
 
                 Clash.setHealthCheckWorkerLimit(session.proxyDelayTestConcurrency ?: 30)

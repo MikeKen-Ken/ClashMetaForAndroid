@@ -7,6 +7,8 @@ import (
 	"context"
 	"io"
 	"sync"
+	"sync/atomic"
+	"time"
 	"unsafe"
 
 	"golang.org/x/sync/semaphore"
@@ -19,6 +21,7 @@ import (
 const (
 	markSocketConcurrency = 16
 	uidQueryConcurrency   = 8
+	uidQueryTimeout       = 150 * time.Millisecond
 )
 
 var rTunLock sync.Mutex
@@ -28,7 +31,7 @@ type remoteTun struct {
 	closer   io.Closer
 	callback unsafe.Pointer
 
-	closed    bool
+	closed    atomic.Bool
 	markLimit *semaphore.Weighted
 	uidLimit  *semaphore.Weighted
 }
@@ -37,30 +40,54 @@ func (t *remoteTun) markSocket(fd int) {
 	_ = t.markLimit.Acquire(context.Background(), 1)
 	defer t.markLimit.Release(1)
 
-	if t.closed || t.callback == nil {
+	if t.closed.Load() || t.callback == nil {
 		return
 	}
 
 	C.mark_socket(t.callback, C.int(fd))
 }
 
-func (t *remoteTun) querySocketUid(protocol int, source, target string) int {
-	_ = t.uidLimit.Acquire(context.Background(), 1)
+func (t *remoteTun) querySocketUid(
+	protocol int,
+	srcV6 bool, srcHi, srcLo uint64, srcPort int,
+	dstV6 bool, dstHi, dstLo uint64, dstPort int,
+) int {
+	if t.closed.Load() {
+		return -1
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), uidQueryTimeout)
+	defer cancel()
+	if err := t.uidLimit.Acquire(ctx, 1); err != nil {
+		return -1
+	}
 	defer t.uidLimit.Release(1)
 
-	if t.closed || t.callback == nil {
+	if t.closed.Load() || t.callback == nil {
 		return -1
 	}
 
-	return int(C.query_socket_uid(t.callback, C.int(protocol), C.CString(source), C.CString(target)))
+	var sv6, dv6 C.int
+	if srcV6 {
+		sv6 = 1
+	}
+	if dstV6 {
+		dv6 = 1
+	}
+
+	return int(C.query_socket_uid(
+		t.callback,
+		C.int(protocol),
+		sv6, C.uint64_t(srcHi), C.uint64_t(srcLo), C.int(srcPort),
+		dv6, C.uint64_t(dstHi), C.uint64_t(dstLo), C.int(dstPort),
+	))
 }
 
 func (t *remoteTun) close() {
+	t.closed.Store(true)
 	app.ApplyTunContext(nil, nil)
 
 	_ = t.markLimit.Acquire(context.TODO(), markSocketConcurrency)
 	_ = t.uidLimit.Acquire(context.TODO(), uidQueryConcurrency)
-	t.closed = true
 	cb := t.callback
 	t.callback = nil
 	closer := t.closer
@@ -95,7 +122,6 @@ func startTun(fd C.int, stack, gateway, portal, dns C.c_string, callback unsafe.
 
 	remote := &remoteTun{
 		callback:  callback,
-		closed:    false,
 		markLimit: semaphore.NewWeighted(markSocketConcurrency),
 		uidLimit:  semaphore.NewWeighted(uidQueryConcurrency),
 	}

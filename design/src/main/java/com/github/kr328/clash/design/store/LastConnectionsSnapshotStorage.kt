@@ -43,7 +43,12 @@ object LastConnectionsSnapshotStorage {
                 val f = file(context)
                 f.parentFile?.mkdirs()
                 tmp = File(f.parentFile, "${f.name}.${UUID.randomUUID()}.tmp")
-                tmp.writeText(json.encodeToString(ConnectionsSnapshot.serializer(), snapshot))
+                val stripped = if (snapshot.recentClosed.isEmpty()) {
+                    snapshot
+                } else {
+                    snapshot.copy(recentClosed = emptyList())
+                }
+                tmp.writeText(json.encodeToString(ConnectionsSnapshot.serializer(), stripped))
                 if (!tmp.renameTo(f)) {
                     tmp.copyTo(f, overwrite = true)
                 }

@@ -3,7 +3,9 @@
 
 void (*mark_socket_func)(void *tun_interface, int fd);
 
-int (*query_socket_uid_func)(void *tun_interface, int protocol, const char *source, const char *target);
+int (*query_socket_uid_func)(void *tun_interface, int protocol,
+                             int src_v6, uint64_t src_hi, uint64_t src_lo, int src_port,
+                             int dst_v6, uint64_t dst_hi, uint64_t dst_lo, int dst_port);
 
 void (*complete_func)(void *completable, const char *exception);
 
@@ -27,15 +29,14 @@ void mark_socket(void *interface, int fd) {
     mark_socket_func(interface, fd);
 }
 
-int query_socket_uid(void *interface, int protocol, char *source, char *target) {
+int query_socket_uid(void *interface, int protocol,
+                     int src_v6, uint64_t src_hi, uint64_t src_lo, int src_port,
+                     int dst_v6, uint64_t dst_hi, uint64_t dst_lo, int dst_port) {
     TRACE_METHOD();
 
-    int result = query_socket_uid_func(interface, protocol, source, target);
-
-    free(source);
-    free(target);
-
-    return result;
+    return query_socket_uid_func(interface, protocol,
+                                 src_v6, src_hi, src_lo, src_port,
+                                 dst_v6, dst_hi, dst_lo, dst_port);
 }
 
 void complete(void *obj, char *error) {

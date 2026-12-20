@@ -1,12 +1,12 @@
 package com.github.kr328.clash.service.runtimeyaml
 
 import com.github.kr328.clash.service.connectivitysync.PricingFetchResult
+import com.github.kr328.clash.service.util.SharedHttpClient
 import com.github.kr328.clash.service.util.awaitResponse
 import okhttp3.Credentials
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.ByteArrayOutputStream
-import java.util.concurrent.TimeUnit
 
 internal object RuntimeYamlRemote {
     private const val PRIMARY = "clash-runtime.yaml"
@@ -16,13 +16,8 @@ internal object RuntimeYamlRemote {
     private const val PRICING = "clash-proxy-pricing.json"
     private const val MAX_PRICING_BYTES = 1024 * 1024
 
-    private val http = OkHttpClient.Builder()
-        .connectTimeout(20, TimeUnit.SECONDS)
-        .readTimeout(60, TimeUnit.SECONDS)
-        .writeTimeout(60, TimeUnit.SECONDS)
-        .followRedirects(false)
-        .followSslRedirects(false)
-        .build()
+    private val http: OkHttpClient
+        get() = SharedHttpClient.base
 
     suspend fun fetch(
         settings: RuntimeYamlAutoDownloadSettings,
@@ -42,13 +37,24 @@ internal object RuntimeYamlRemote {
         return get(settings, LEGACY_ALL_NODES, state.pathAll, state.etagAll, state.lastModifiedAll)
     }
 
-    suspend fun fetchPricing(settings: RuntimeYamlAutoDownloadSettings): PricingFetchResult {
+    suspend fun fetchPricing(
+        settings: RuntimeYamlAutoDownloadSettings,
+        prevEtag: String = "",
+        prevLastModified: String = "",
+    ): PricingFetchResult {
         val request = Request.Builder()
             .url(objectUrl(settings.url, PRICING))
             .header("Authorization", Credentials.basic(settings.username.trim(), settings.password))
             .get()
-            .build()
-        return http.newCall(request).awaitResponse().use { response ->
+        if (prevEtag.isNotBlank()) request.header("If-None-Match", prevEtag)
+        if (prevLastModified.isNotBlank()) request.header("If-Modified-Since", prevLastModified)
+        return http.newCall(request.build()).awaitResponse().use { response ->
+            if (response.code == 304) {
+                return@use PricingFetchResult.NotModified(
+                    etag = response.header("ETag").orEmpty().ifBlank { prevEtag },
+                    lastModified = response.header("Last-Modified").orEmpty().ifBlank { prevLastModified },
+                )
+            }
             if (response.code == 404) return@use PricingFetchResult.NotFound
             check(response.isSuccessful) { "HTTP ${response.code}" }
             val body = response.body ?: return@use PricingFetchResult.Skipped
@@ -64,7 +70,15 @@ internal object RuntimeYamlRemote {
                     if (total > MAX_PRICING_BYTES) return@use PricingFetchResult.Skipped
                     output.write(buffer, 0, count)
                 }
-                if (total == 0) PricingFetchResult.Skipped else PricingFetchResult.Found(output.toByteArray())
+                if (total == 0) {
+                    PricingFetchResult.Skipped
+                } else {
+                    PricingFetchResult.Found(
+                        bytes = output.toByteArray(),
+                        etag = response.header("ETag").orEmpty(),
+                        lastModified = response.header("Last-Modified").orEmpty(),
+                    )
+                }
             }
         }
     }

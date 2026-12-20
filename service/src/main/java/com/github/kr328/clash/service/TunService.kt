@@ -1,10 +1,12 @@
 package com.github.kr328.clash.service
 
 import android.annotation.TargetApi
+import android.content.ComponentCallbacks2
 import android.content.Intent
 import android.net.ProxyInfo
 import android.net.VpnService
 import android.os.Build
+import android.os.SystemClock
 import com.github.kr328.clash.common.log.Log
 import com.github.kr328.clash.service.clash.clashRuntime
 import com.github.kr328.clash.service.clash.module.*
@@ -17,6 +19,7 @@ import com.github.kr328.clash.service.util.sendClashStarted
 import com.github.kr328.clash.service.util.sendClashStopped
 import kotlinx.coroutines.*
 import kotlinx.coroutines.selects.select
+import java.util.concurrent.atomic.AtomicLong
 
 class TunService : VpnService(), CoroutineScope by CoroutineScope(Dispatchers.Default) {
     private val self: TunService
@@ -24,6 +27,7 @@ class TunService : VpnService(), CoroutineScope by CoroutineScope(Dispatchers.De
 
     private var reason: String? = null
     private var selfStarted: Boolean = false
+    private val lastTrimGcAtMs = AtomicLong(0L)
 
     private val runtime = clashRuntime {
         val store = ServiceStore(self)
@@ -130,7 +134,17 @@ class TunService : VpnService(), CoroutineScope by CoroutineScope(Dispatchers.De
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
 
-        runtime.requestGc()
+        if (level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL &&
+            level != ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN
+        ) {
+            val now = SystemClock.elapsedRealtime()
+            val last = lastTrimGcAtMs.get()
+            if ((last == 0L || now - last >= TRIM_GC_COOLDOWN_MS) &&
+                lastTrimGcAtMs.compareAndSet(last, now)
+            ) {
+                runtime.requestGc()
+            }
+        }
     }
 
     private fun TunModule.open() {
@@ -237,6 +251,7 @@ class TunService : VpnService(), CoroutineScope by CoroutineScope(Dispatchers.De
     }
 
     companion object {
+        private const val TRIM_GC_COOLDOWN_MS = 60_000L
         private const val TUN_MTU = 9000
         private const val TUN_SUBNET_PREFIX = 30
         private const val TUN_GATEWAY = "172.19.0.1"

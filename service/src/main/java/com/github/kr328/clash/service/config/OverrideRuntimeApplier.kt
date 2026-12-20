@@ -30,6 +30,11 @@ internal object OverrideRuntimeApplier {
      */
     fun applyPersistRuntimeLightFieldsAfterFullLoad() {
         val persist = Clash.queryOverride(Clash.OverrideSlot.Persist)
+        persist.findProcessMode?.let { mode ->
+            if (!Clash.patchRuntimeFindProcessMode(mode.toClashYamlKey())) {
+                Log.w("$TAG: lightweight find-process-mode PATCH failed after reload")
+            }
+        }
         persist.logLevel?.let { level ->
             if (!Clash.patchRuntimeLogLevel(level.toClashYamlKey())) {
                 Log.w("$TAG: lightweight log-level PATCH failed after reload")
@@ -57,6 +62,9 @@ internal object OverrideRuntimeApplier {
         if (previous.logLevel != next.logLevel && next.logLevel != null) {
             applied = Clash.patchRuntimeLogLevel(next.logLevel!!.toClashYamlKey()) || applied
         }
+        if (previous.findProcessMode != next.findProcessMode && next.findProcessMode != null) {
+            applied = Clash.patchRuntimeFindProcessMode(next.findProcessMode!!.toClashYamlKey()) || applied
+        }
 
         val allowPush = previous.allowLan != next.allowLan && next.allowLan != null
         val bindNext = next.bindAddress?.trim().orEmpty()
@@ -81,6 +89,12 @@ internal object OverrideRuntimeApplier {
     }
 
     private fun normalizeBind(raw: String?) = raw?.trim().orEmpty()
+}
+
+internal fun ConfigurationOverride.FindProcessMode.toClashYamlKey(): String = when (this) {
+    ConfigurationOverride.FindProcessMode.Off -> "off"
+    ConfigurationOverride.FindProcessMode.Strict -> "strict"
+    ConfigurationOverride.FindProcessMode.Always -> "always"
 }
 
 internal fun LogMessage.Level.toClashYamlKey(): String = when (this) {

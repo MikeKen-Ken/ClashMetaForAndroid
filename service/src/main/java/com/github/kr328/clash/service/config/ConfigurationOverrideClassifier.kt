@@ -74,7 +74,7 @@ internal object ConfigurationOverrideClassifier {
     }
 
     private val LIGHT_RUNTIME_KINDS: Set<Kind> =
-        setOf(Kind.LOG_LEVEL, Kind.ALLOW_LAN, Kind.BIND_ADDRESS, Kind.AUTO_DELAY)
+        setOf(Kind.LOG_LEVEL, Kind.ALLOW_LAN, Kind.BIND_ADDRESS, Kind.AUTO_DELAY, Kind.FIND_PROCESS_MODE)
 
     private object Diff {
         fun collectKinds(
@@ -119,7 +119,7 @@ internal object ConfigurationOverrideClassifier {
             addIf(prev.unifiedDelay != next.unifiedDelay, Kind.UNIFIED_DELAY)
             addIf(prev.geodataMode != next.geodataMode, Kind.GEODATA_MODE)
             addIf(prev.tcpConcurrent != next.tcpConcurrent, Kind.TCP_CONCURRENT)
-            addIf(prev.findProcessMode != next.findProcessMode, Kind.FIND_PROCESS_MODE)
+            kinds.collectFindProcessModeDelta(prev.findProcessMode, next.findProcessMode)
 
             addIf(!encodedEq(ConfigurationOverride.Sniffer.serializer(), prev.sniffer, next.sniffer), Kind.SNIFFER)
 
@@ -141,6 +141,20 @@ internal object ConfigurationOverrideClassifier {
             )
 
             return kinds
+        }
+
+        private fun MutableSet<Kind>.collectFindProcessModeDelta(
+            prev: ConfigurationOverride.FindProcessMode?,
+            next: ConfigurationOverride.FindProcessMode?,
+        ) {
+            if (prev == next) return
+            if (next == null && prev != null) {
+                this += Kind.LEGACY_REQUIRES_LOAD
+                return
+            }
+            if (next != null) {
+                this += Kind.FIND_PROCESS_MODE
+            }
         }
 
         private fun MutableSet<Kind>.collectLogLevelDelta(

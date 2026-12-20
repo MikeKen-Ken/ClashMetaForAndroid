@@ -25,6 +25,7 @@ func setupBenchmarkConnectivity1000(b *testing.B) ([]string, func()) {
 	statsResets = make(map[string]resetGeneration)
 	statsClearAll = resetGeneration{}
 	statsDirty = false
+	statsPassiveDirty = false
 	statsLoaded = true
 	lastPrunedDay = todayKey(now)
 

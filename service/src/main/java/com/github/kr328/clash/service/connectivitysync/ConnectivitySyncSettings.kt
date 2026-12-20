@@ -11,12 +11,16 @@ internal data class ConnectivitySyncSettings(
     val intervalHours: Int,
 ) {
     companion object {
-        fun load(context: Context): ConnectivitySyncSettings {
-            val store = ServiceStore(context)
+        fun ensureMigrated(context: Context, store: ServiceStore) {
             if (!store.connectivitySyncSettingsReady) {
                 migrateFromUiPreferences(context, store)
                 store.connectivitySyncSettingsReady = true
             }
+        }
+
+        fun load(context: Context): ConnectivitySyncSettings {
+            val store = ServiceStore(context)
+            ensureMigrated(context, store)
             return from(store)
         }
 

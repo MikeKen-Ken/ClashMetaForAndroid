@@ -38,6 +38,7 @@ interface IClashManager {
 
     fun queryActiveConnectionCount(): Int
     fun queryConnections(): ConnectionsSnapshot
+    fun queryConnectionsSince(sinceRecentSeq: Long, includeActive: Boolean): ConnectionsSnapshot
     fun closeConnection(id: String): Boolean
     fun closeAllConnections()
     fun closeConnectionsExcludingDirect()

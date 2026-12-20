@@ -125,7 +125,7 @@ object ProfileProcessor {
                     context.processingDir.mkdirs()
 
                     context.pendingDir.resolve(pending.uuid.toString())
-                        .copyRecursively(context.processingDir, overwrite = true)
+                        .copyWithoutProvidersTo(context.processingDir)
 
                     pending
                 }
@@ -176,10 +176,10 @@ object ProfileProcessor {
                     }
 
                     if (!metadataOnlyFallback) {
-                        context.importedDir.resolve(snapshot.uuid.toString())
-                            .deleteRecursively()
-                        context.processingDir
-                            .copyRecursively(context.importedDir.resolve(snapshot.uuid.toString()))
+                        commitProfileDirPreservingProviders(
+                            srcDir = context.processingDir,
+                            destDir = context.importedDir.resolve(snapshot.uuid.toString()),
+                        )
                     }
 
                     val preserveOldStats = old != null &&
@@ -229,7 +229,7 @@ object ProfileProcessor {
                     context.processingDir.mkdirs()
 
                     context.importedDir.resolve(imported.uuid.toString())
-                        .copyRecursively(context.processingDir, overwrite = true)
+                        .copyWithoutProvidersTo(context.processingDir)
 
                     imported
                 }
@@ -257,9 +257,10 @@ object ProfileProcessor {
                 profileLock.withLock {
                     val latest = ImportedDao().queryByUUID(snapshot.uuid)
                     if (latest != null) {
-                        context.importedDir.resolve(snapshot.uuid.toString()).deleteRecursively()
-                        context.processingDir
-                            .copyRecursively(context.importedDir.resolve(snapshot.uuid.toString()))
+                        commitProfileDirPreservingProviders(
+                            srcDir = context.processingDir,
+                            destDir = context.importedDir.resolve(snapshot.uuid.toString()),
+                        )
                         if (userInfo != null) {
                             ImportedDao().update(
                                 latest.copy(
@@ -334,6 +335,60 @@ object ProfileProcessor {
 
             interval != 0L && TimeUnit.MILLISECONDS.toMinutes(interval) < 15 ->
                 throw IllegalArgumentException("Invalid interval")
+        }
+    }
+
+    /** 跳过 providers/ 规则缓存目录，避免订阅更新时无谓复制数 MB 的已缓存规则集。 */
+    private fun java.io.File.copyWithoutProvidersTo(destDir: java.io.File) {
+        destDir.mkdirs()
+        if (!exists()) return
+        listFiles().orEmpty().forEach { child ->
+            if (child.name == "providers" && child.isDirectory) return@forEach
+            val target = destDir.resolve(child.name)
+            if (child.isDirectory) {
+                child.copyRecursively(target, overwrite = true)
+            } else {
+                child.copyTo(target, overwrite = true)
+            }
+        }
+    }
+
+    /** 提交更新目录时用目录 rename 原地保留旧 providers/ 缓存（失败则回退全量复制）。 */
+    private fun commitProfileDirPreservingProviders(srcDir: java.io.File, destDir: java.io.File) {
+        val oldProviders = destDir.resolve("providers")
+        val parent = destDir.parentFile
+        val parkedProviders = if (parent != null && oldProviders.isDirectory) {
+            parent.resolve(".providers_keep_${destDir.name}")
+        } else {
+            null
+        }
+        val parked = if (parkedProviders != null) {
+            parkedProviders.deleteRecursively()
+            oldProviders.renameTo(parkedProviders)
+        } else {
+            false
+        }
+        try {
+            destDir.deleteRecursively()
+            srcDir.copyRecursively(destDir, overwrite = true)
+            if (parked && parkedProviders != null) {
+                val restored = destDir.resolve("providers")
+                restored.deleteRecursively()
+                if (!parkedProviders.renameTo(restored)) {
+                    parkedProviders.copyRecursively(restored, overwrite = true)
+                    parkedProviders.deleteRecursively()
+                }
+            }
+        } finally {
+            if (parkedProviders != null && parkedProviders.exists()) {
+                val restored = destDir.resolve("providers")
+                if (!restored.exists()) {
+                    if (!parkedProviders.renameTo(restored)) {
+                        runCatching { parkedProviders.copyRecursively(restored, overwrite = true) }
+                    }
+                }
+                parkedProviders.deleteRecursively()
+            }
         }
     }
 }

@@ -6,12 +6,15 @@ import android.view.ViewGroup
 import androidx.recyclerview.widget.RecyclerView
 import com.github.kr328.clash.core.model.LogMessage
 import com.github.kr328.clash.design.databinding.AdapterLogMessageBinding
+import com.github.kr328.clash.design.util.AppIconCache
 import com.github.kr328.clash.design.util.layoutInflater
+import kotlinx.coroutines.CoroutineScope
 
 private const val LOG_SEPARATOR = " --> "
 
 class LogMessageAdapter(
     private val context: Context,
+    private val scope: CoroutineScope? = null,
     private val copy: (LogMessage) -> Unit,
 ) :
     RecyclerView.Adapter<LogMessageAdapter.Holder>() {
@@ -37,16 +40,26 @@ class LogMessageAdapter(
 
         val packageName = parsePackageFromMessage(current.message)
         val iconView = holder.binding.appIconView
-        if (packageName != null) {
-            try {
-                val icon = context.packageManager.getApplicationIcon(packageName)
-                iconView.setImageDrawable(icon)
-                iconView.visibility = View.VISIBLE
-            } catch (_: Exception) {
-                iconView.visibility = View.GONE
-            }
-        } else {
+        iconView.tag = packageName
+        if (packageName == null) {
             iconView.visibility = View.GONE
+            return
+        }
+        val cached = AppIconCache.getCached(packageName)
+        if (cached != null) {
+            val drawable = cached.drawable
+            iconView.setImageDrawable(drawable?.constantState?.newDrawable(context.resources) ?: drawable)
+            iconView.visibility = if (drawable != null) View.VISIBLE else View.GONE
+            return
+        }
+        iconView.setImageDrawable(null)
+        iconView.visibility = View.GONE
+        val loadScope = scope ?: return
+        AppIconCache.loadAsync(context, packageName, loadScope) { drawable ->
+            if (iconView.tag == packageName) {
+                iconView.setImageDrawable(drawable?.constantState?.newDrawable(context.resources) ?: drawable)
+                iconView.visibility = if (drawable != null) View.VISIBLE else View.GONE
+            }
         }
     }
 
@@ -54,7 +67,7 @@ class LogMessageAdapter(
         val segments = message.split(LOG_SEPARATOR)
         if (segments.size >= 3) {
             val candidate = segments[1].trim()
-            if (candidate.isNotEmpty() && ':' !in candidate) {
+            if (candidate.isNotEmpty() && '.' in candidate && ':' !in candidate && candidate.none { it.isWhitespace() }) {
                 return candidate
             }
         }

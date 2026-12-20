@@ -2,7 +2,6 @@ package com.github.kr328.clash.core
 
 import com.github.kr328.clash.core.bridge.*
 import com.github.kr328.clash.core.model.*
-import com.github.kr328.clash.core.util.parseInetSocketAddress
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.channels.ReceiveChannel
@@ -11,6 +10,7 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.jsonPrimitive
 import java.io.File
+import java.net.InetAddress
 import java.net.InetSocketAddress
 
 object Clash {
@@ -115,6 +115,38 @@ object Clash {
         Bridge.nativeNotifyInstalledAppChanged(uidList)
     }
 
+    private val ipv4Buf = object : ThreadLocal<ByteArray>() {
+        override fun initialValue(): ByteArray = ByteArray(4)
+    }
+
+    private val ipv6Buf = object : ThreadLocal<ByteArray>() {
+        override fun initialValue(): ByteArray = ByteArray(16)
+    }
+
+    private fun toInetSocketAddress(
+        isV6: Boolean,
+        hi: Long,
+        lo: Long,
+        port: Int,
+    ): InetSocketAddress {
+        val bytes = if (isV6) {
+            ipv6Buf.get()!!.also { buf ->
+                for (i in 0..7) {
+                    buf[i] = (hi ushr ((7 - i) * 8)).toByte()
+                    buf[i + 8] = (lo ushr ((7 - i) * 8)).toByte()
+                }
+            }
+        } else {
+            ipv4Buf.get()!!.also { buf ->
+                buf[0] = (lo ushr 24).toByte()
+                buf[1] = (lo ushr 16).toByte()
+                buf[2] = (lo ushr 8).toByte()
+                buf[3] = lo.toByte()
+            }
+        }
+        return InetSocketAddress(InetAddress.getByAddress(bytes), port)
+    }
+
     fun startTun(
         fd: Int,
         stack: String,
@@ -129,12 +161,22 @@ object Clash {
                 markSocket(fd)
             }
 
-            override fun querySocketUid(protocol: Int, source: String, target: String): Int {
+            override fun querySocketUid(
+                protocol: Int,
+                srcV6: Boolean,
+                srcHi: Long,
+                srcLo: Long,
+                srcPort: Int,
+                dstV6: Boolean,
+                dstHi: Long,
+                dstLo: Long,
+                dstPort: Int,
+            ): Int {
                 return runCatching {
                     querySocketUid(
                         protocol,
-                        parseInetSocketAddress(source),
-                        parseInetSocketAddress(target)
+                        toInetSocketAddress(srcV6, srcHi, srcLo, srcPort),
+                        toInetSocketAddress(dstV6, dstHi, dstLo, dstPort)
                     )
                 }.getOrDefault(-1)
             }
@@ -205,6 +247,11 @@ object Clash {
     /** 对齐 Hub PATCH log-level：仅更新运行时日志级别，不落整库 reload */
     fun patchRuntimeLogLevel(levelKeyLowercaseOrYamlName: String): Boolean {
         return Bridge.nativePatchRuntimeLogLevel(levelKeyLowercaseOrYamlName)
+    }
+
+    /** 对齐 Hub PATCH find-process-mode：仅更新运行时进程识别模式，不落整库 reload */
+    fun patchRuntimeFindProcessMode(modeKey: String): Boolean {
+        return Bridge.nativePatchRuntimeFindProcessMode(modeKey)
     }
 
     fun patchConnectivityJsonSubset(jsonPayload: String): Boolean {
@@ -322,10 +369,12 @@ object Clash {
         return Bridge.nativeQueryActiveConnectionCount()
     }
 
-    fun queryConnections(): ConnectionsSnapshot {
+    fun queryConnections(): ConnectionsSnapshot = queryConnectionsSince(0L, true)
+
+    fun queryConnectionsSince(sinceRecentSeq: Long, includeActive: Boolean): ConnectionsSnapshot {
         return BridgeJson.decodeFromString(
             ConnectionsSnapshot.serializer(),
-            Bridge.nativeQueryConnections()
+            Bridge.nativeQueryConnectionsSince(sinceRecentSeq, includeActive)
         )
     }
 

@@ -3,7 +3,9 @@ package com.github.kr328.clash.service.runtimeyaml
 import android.content.Context
 import android.util.AtomicFile
 import com.github.kr328.clash.common.log.Log
+import com.github.kr328.clash.common.secret.SecretString
 import com.github.kr328.clash.service.ProfileManager
+import com.github.kr328.clash.service.connectivitysync.ConnectivitySyncSettings
 import com.github.kr328.clash.service.connectivitysync.ProxyPricingStorage
 import com.github.kr328.clash.service.store.ServiceStore
 import com.github.kr328.clash.service.util.importedDir
@@ -36,22 +38,53 @@ internal data class RuntimeYamlAutoDownloadState(
 )
 
 internal object RuntimeYamlAutoDownload {
+    /**
+     * Runs one download cycle if enabled and due.
+     * Returns milliseconds until the next check, or `null` when disabled or unconfigured.
+     */
     suspend fun runOnce(
         context: Context,
         profiles: ProfileManager,
         now: Long = System.currentTimeMillis(),
-    ) {
-        val settings = RuntimeYamlAutoDownloadSettings.load(context)
-        RuntimeYamlAutoDownloadBackoff.remember(settings)
-        if (!settings.isEnabled()) return
-        val state = loadState(context)
-        if (!RuntimeYamlAutoDownloadPolicy.isDue(settings.intervalHours, state.lastCheckedAt, now)) return
-        if (!RuntimeYamlAutoDownloadBackoff.isOpen(now)) return
+    ): Long? {
+        val store = ServiceStore(context)
+        val intervalHours = RuntimeYamlAutoDownloadPolicy.acceptedInterval(
+            store.runtimeYamlAutoDownloadIntervalHours,
+        )
+        if (intervalHours == 0) return null
+        ConnectivitySyncSettings.ensureMigrated(context, store)
+        val url = store.connectivityWebdavUrl
+        val username = store.connectivityWebdavUsername
+        val passwordStored = store.connectivityWebdavPasswordStored
+        RuntimeYamlAutoDownloadBackoff.rememberRaw(url, username, passwordStored, intervalHours)
+        if (url.isBlank() ||
+            username.isBlank() ||
+            !SecretString.hasContent(passwordStored) ||
+            !url.trim().startsWith("https://", ignoreCase = true)
+        ) {
+            return null
+        }
 
+        val state = loadState(context)
+        val dueDelayMs = RuntimeYamlAutoDownloadPolicy.remainingDelayMs(intervalHours, state.lastCheckedAt, now)
+            ?: return null
+        if (dueDelayMs > 0L) return dueDelayMs
+        val backoffDelayMs = RuntimeYamlAutoDownloadBackoff.remainingDelayMs(now)
+        if (backoffDelayMs > 0L) return backoffDelayMs
+
+        val settings = RuntimeYamlAutoDownloadSettings.load(context)
+        if (!settings.isEnabled()) return null
+
+        val intervalMs = intervalHours.toLong() * 60L * 60L * 1000L
         try {
             runCatching {
-                val pricingOutcome = withContext(Dispatchers.IO) { RuntimeYamlRemote.fetchPricing(settings) }
-                ProxyPricingStorage.applyFetchResult(context, pricingOutcome)
+                val pricingOutcome = withContext(Dispatchers.IO) {
+                    val validators = ProxyPricingStorage.readValidators(context, settings.url)
+                    RuntimeYamlRemote.fetchPricing(settings, validators.etag, validators.lastModified)
+                }
+                withContext(Dispatchers.IO) {
+                    ProxyPricingStorage.applyFetchResult(context, pricingOutcome, settings.url)
+                }
             }
             var nextState = state.copy(lastCheckedAt = now)
             when (val fetched = withContext(Dispatchers.IO) { RuntimeYamlRemote.fetch(settings, state) }) {
@@ -97,11 +130,13 @@ internal object RuntimeYamlAutoDownload {
 
             saveState(context, nextState)
             RuntimeYamlAutoDownloadBackoff.clear()
+            return intervalMs
         } catch (error: CancellationException) {
             throw error
         } catch (error: Throwable) {
             Log.w("Runtime YAML auto download failed: ${error.message}", error)
             RuntimeYamlAutoDownloadBackoff.noteFailure(now)
+            return RuntimeYamlAutoDownloadBackoff.remainingDelayMs(now).coerceAtLeast(1_000L)
         }
     }
 
@@ -182,11 +217,15 @@ internal object RuntimeYamlAutoDownloadBackoff {
     private val settingsKey = AtomicReference("")
 
     fun remember(settings: RuntimeYamlAutoDownloadSettings) {
+        rememberRaw(settings.url, settings.username, settings.password, settings.intervalHours)
+    }
+
+    fun rememberRaw(url: String, username: String, passwordStored: String, intervalHours: Int) {
         val key = listOf(
-            settings.url,
-            settings.username,
-            settings.password,
-            settings.intervalHours.toString(),
+            url,
+            username,
+            passwordStored,
+            intervalHours.toString(),
         ).joinToString("\n")
         if (settingsKey.getAndSet(key) != key) clear()
     }
@@ -201,25 +240,56 @@ internal object RuntimeYamlAutoDownloadBackoff {
         return nowMs >= target || target - nowMs > 10L * 60L * 1000L
     }
 
+    fun remainingDelayMs(nowMs: Long): Long {
+        val target = retryNotBeforeMs.get()
+        val delta = target - nowMs
+        if (delta <= 0L || delta > 10L * 60L * 1000L) return 0L
+        return delta
+    }
+
     fun noteFailure(nowMs: Long) {
         val index = (failureCount.incrementAndGet() - 1).coerceAtMost(delayMs.lastIndex)
         retryNotBeforeMs.set(nowMs + delayMs[index])
     }
 }
 
+private val stateCacheLock = Any()
+private var cachedStatePath: String? = null
+private var cachedStateMtime: Long = -1L
+private var cachedStateLength: Long = -1L
+private var cachedStateValue: RuntimeYamlAutoDownloadState = RuntimeYamlAutoDownloadState()
+
 private fun loadState(context: Context): RuntimeYamlAutoDownloadState {
     val file = context.filesDir.resolve(STATE_FILE)
-    if (!file.isFile) return RuntimeYamlAutoDownloadState()
-    return runCatching {
-        stateJson.decodeFromString(RuntimeYamlAutoDownloadState.serializer(), file.readText())
-    }.getOrElse {
-        Log.w("Runtime YAML auto download state reset: ${it.message}")
-        RuntimeYamlAutoDownloadState()
+    val absPath = file.absolutePath
+    synchronized(stateCacheLock) {
+        val exists = file.isFile
+        val mtime = if (exists) file.lastModified() else 0L
+        val length = if (exists) file.length() else 0L
+        if (cachedStatePath == absPath && cachedStateMtime == mtime && cachedStateLength == length) {
+            return cachedStateValue
+        }
+        val state = if (!exists) {
+            RuntimeYamlAutoDownloadState()
+        } else {
+            runCatching {
+                stateJson.decodeFromString(RuntimeYamlAutoDownloadState.serializer(), file.readText())
+            }.getOrElse {
+                Log.w("Runtime YAML auto download state reset: ${it.message}")
+                RuntimeYamlAutoDownloadState()
+            }
+        }
+        cachedStatePath = absPath
+        cachedStateMtime = mtime
+        cachedStateLength = length
+        cachedStateValue = state
+        return state
     }
 }
 
 private fun saveState(context: Context, state: RuntimeYamlAutoDownloadState) {
-    val atomic = AtomicFile(context.filesDir.resolve(STATE_FILE))
+    val file = context.filesDir.resolve(STATE_FILE)
+    val atomic = AtomicFile(file)
     val output = atomic.startWrite()
     try {
         output.write(
@@ -227,6 +297,12 @@ private fun saveState(context: Context, state: RuntimeYamlAutoDownloadState) {
                 .encodeToByteArray(),
         )
         atomic.finishWrite(output)
+        synchronized(stateCacheLock) {
+            cachedStatePath = file.absolutePath
+            cachedStateMtime = if (file.isFile) file.lastModified() else 0L
+            cachedStateLength = if (file.isFile) file.length() else 0L
+            cachedStateValue = state
+        }
     } catch (error: Throwable) {
         atomic.failWrite(output)
         throw error

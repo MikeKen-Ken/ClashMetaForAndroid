@@ -20,6 +20,8 @@ class AppSettingsDesign(
     behavior: Behavior,
     running: Boolean,
     onHideIconChange: (hide: Boolean) -> Unit,
+    processLookupEnabled: Boolean = true,
+    onProcessLookupChange: (enabled: Boolean) -> Unit = {},
 ) : Design<AppSettingsDesign.Request>(context) {
     enum class Request {
         ReCreateAllActivities,
@@ -28,6 +30,8 @@ class AppSettingsDesign(
 
     private val binding = DesignSettingsCommonBinding
         .inflate(context.layoutInflater, context.root, false)
+
+    private var processLookupState: Boolean = processLookupEnabled
 
     override val root: View
         get() = binding.root
@@ -136,6 +140,17 @@ class AppSettingsDesign(
                 summary = R.string.show_traffic_summary
             ) {
                 enabled = !running
+            }
+
+            switch(
+                value = this@AppSettingsDesign::processLookupState,
+                icon = R.drawable.ic_baseline_view_list,
+                title = R.string.process_lookup_title,
+                summary = R.string.process_lookup_summary,
+            ) {
+                listener = OnChangedListener {
+                    onProcessLookupChange(processLookupState)
+                }
             }
         }
 

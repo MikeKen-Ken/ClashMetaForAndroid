@@ -129,6 +129,7 @@ class ProxyActivity : BaseActivity<ProxyDesign>() {
         }
 
         design.requests.send(ProxyDesign.Request.ReloadAll)
+        var skipInitialActivityStart = true
         registerReceiverCompat(
             refreshReceiver,
             IntentFilter().apply {
@@ -156,9 +157,16 @@ class ProxyActivity : BaseActivity<ProxyDesign>() {
                     events.onReceive {
                         when (it) {
                             Event.ActivityStart -> {
-                                // 每次 activity 恢复到前台时刷新数据
-                                design.requests.send(ProxyDesign.Request.ReloadAll)
-                                launch { design.syncModeToggle(uiStore.proxyUiMode) }
+                                // 首次进入页面时已主动触发 ReloadAll，跳过紧随其后的初始 ActivityStart 重复刷新
+                                if (skipInitialActivityStart) {
+                                    skipInitialActivityStart = false
+                                } else {
+                                    design.requests.send(ProxyDesign.Request.ReloadAll)
+                                    launch { design.syncModeToggle(uiStore.proxyUiMode) }
+                                }
+                            }
+                            Event.ActivityStop -> {
+                                skipInitialActivityStart = false
                             }
                             Event.ProfileLoaded, Event.ClashStart, Event.ServiceRecreated -> {
                                 val newNames = withClash {

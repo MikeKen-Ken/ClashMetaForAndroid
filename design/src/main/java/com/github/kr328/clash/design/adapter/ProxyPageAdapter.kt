@@ -71,8 +71,6 @@ class ProxyPageAdapter(
                 bindDelayTimeout(delayTimeoutMs)
                 updateStates(states)
             }
-
-            requestRedrawVisible(position)
         }
     }
 

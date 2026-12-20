@@ -11,7 +11,9 @@ typedef const char *c_string;
 
 extern void (*mark_socket_func)(void *tun_interface, int fd);
 
-extern int (*query_socket_uid_func)(void *tun_interface, int protocol, const char *source, const char *target);
+extern int (*query_socket_uid_func)(void *tun_interface, int protocol,
+                                    int src_v6, uint64_t src_hi, uint64_t src_lo, int src_port,
+                                    int dst_v6, uint64_t dst_hi, uint64_t dst_lo, int dst_port);
 
 extern void (*complete_func)(void *completable, const char *exception);
 
@@ -32,7 +34,9 @@ extern int (*open_content_func)(const char *url, char *error, int error_length);
 // cgo
 extern void mark_socket(void *interface, int fd);
 
-extern int query_socket_uid(void *interface, int protocol, char *source, char *target);
+extern int query_socket_uid(void *interface, int protocol,
+                            int src_v6, uint64_t src_hi, uint64_t src_lo, int src_port,
+                            int dst_v6, uint64_t dst_hi, uint64_t dst_lo, int dst_port);
 
 extern void complete(void *obj, char *error);
 

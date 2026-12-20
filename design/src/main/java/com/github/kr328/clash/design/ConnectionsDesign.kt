@@ -17,7 +17,6 @@ import com.github.kr328.clash.design.adapter.ConnectionDisplayItem
 import com.github.kr328.clash.design.connections.ActiveConnectionRows
 import com.github.kr328.clash.design.connections.compactRejectClosedEntries
 import com.github.kr328.clash.design.connections.rebuildClosedIndexes
-import com.github.kr328.clash.design.connections.rejectDedupeKey
 import com.github.kr328.clash.design.connections.upsertClosedEntry
 import com.github.kr328.clash.design.databinding.DesignConnectionsBinding
 import com.github.kr328.clash.design.store.ClosedConnectionsStorage
@@ -65,6 +64,7 @@ class ConnectionsDesign(
         object ClearClosedConnections : Request()
         object CloseAllConnections : Request()
         object CloseConnectionsExcludingDirect : Request()
+        data class ToggleProcessLookup(val enabled: Boolean) : Request()
     }
 
     private enum class TabMode {
@@ -83,6 +83,7 @@ class ConnectionsDesign(
         .inflate(context.layoutInflater, context.root, false)
     private val adapter = ConnectionAdapter(
         context,
+        scope = this,
         onClose = { conn ->
             val sourceIp = conn.metadata?.sourceIP.orEmpty()
             if (conn.id.startsWith("blocked-device:") && sourceIp.isNotEmpty()) {
@@ -115,6 +116,10 @@ class ConnectionsDesign(
     /** When true, newest connections first (descending by start time). */
     private var sortNewestFirst = true
     private var lastSnapshot: ConnectionsSnapshot? = null
+    private var snapshotVersion: Long = 0L
+    private var persistedSnapshotVersion: Long = 0L
+    private var closedVersion: Long = 0L
+    private var persistedClosedVersion: Long = 0L
     private val activeRows = ActiveConnectionRows()
 
     /** 已关闭连接（带时间戳）；内存与 [ClosedConnectionsStorage] 同步，持久化保留 24 小时 */
@@ -147,7 +152,10 @@ class ConnectionsDesign(
             uiStore.connectionsClosedLimit = value
             val before = closedEntries.size
             trimClosedEntriesToLimit()
-            if (closedEntries.size != before) schedulePersistClosedEntries()
+            if (closedEntries.size != before) {
+                closedVersion++
+                schedulePersistClosedEntries()
+            }
             if (tabMode == TabMode.Closed) requestRefreshDisplayItems()
             updateTabLabels()
         }
@@ -158,6 +166,8 @@ class ConnectionsDesign(
     override val root: View
         get() = binding.root
 
+    fun needsActiveConnections(): Boolean = tabMode != TabMode.Closed
+
     /** 进入连接页时从磁盘恢复已关闭列表（与桌面端 IndexedDB 恢复一致） */
     suspend fun loadPersistedClosedEntries() {
         val loaded = ClosedConnectionsStorage.load(context, closedLimit).compactRejectClosedEntries()
@@ -166,11 +176,25 @@ class ConnectionsDesign(
             closedEntries.clear()
             closedEntries.addAll(trimmed)
             closedEntries.rebuildClosedIndexes(closedRejectIndexByKey, closedIds)
+            persistedClosedVersion = closedVersion
             updateTabLabels()
         }
     }
 
-    suspend fun patchConnections(snapshot: ConnectionsSnapshot) {
+    suspend fun patchConnections(snapshot: ConnectionsSnapshot, activeIncluded: Boolean = true) {
+        if (!activeIncluded) {
+            withContext(Dispatchers.Main) {
+                var closedPersistChanged = mergeRecentClosedFromSnapshot(snapshot, emptySet())
+                if (closedPersistChanged) {
+                    trimClosedEntriesToLimit()
+                    closedVersion++
+                    schedulePersistClosedEntries()
+                    updateTabLabels()
+                    requestRefreshDisplayItems()
+                }
+            }
+            return
+        }
         val previous = lastSnapshot ?: LastConnectionsSnapshotStorage.load(context)
         val currentIds = withContext(Dispatchers.Default) {
             snapshot.connections.mapTo(HashSet(snapshot.connections.size)) { it.id }
@@ -195,8 +219,14 @@ class ConnectionsDesign(
             val beforePrune = closedEntries.size
             trimClosedEntriesToLimit()
             if (closedEntries.size != beforePrune) closedPersistChanged = true
-            if (closedPersistChanged) schedulePersistClosedEntries()
+            if (closedPersistChanged) {
+                closedVersion++
+                schedulePersistClosedEntries()
+            }
 
+            if (lastSnapshot == null || lastSnapshot?.connections != snapshot.connections) {
+                snapshotVersion++
+            }
             lastSnapshot = snapshot
             activeRows.update(snapshot.connections, nowMs)
             updateTabLabels()
@@ -404,9 +434,8 @@ class ConnectionsDesign(
         if (snapshot.recentClosed.isEmpty()) return false
         var changed = false
         for (recent in snapshot.recentClosed) {
-            if (recent.id in currentIds) continue
+            if (recent.id in currentIds || recent.id in closedIds) continue
             val conn = recent.toConnection()
-            if (recent.id in closedIds && conn.rejectDedupeKey() == null) continue
             if (closedEntries.upsertClosedEntry(ClosedEntry(conn, recent.closedAt), closedRejectIndexByKey, closedIds)) {
                 changed = true
             }
@@ -423,7 +452,12 @@ class ConnectionsDesign(
         synchronized(closedStartLabels) { closedStartLabels.clear() }
         val appContext = context.applicationContext
         val limit = closedLimit
-        launch(Dispatchers.IO) { ClosedConnectionsStorage.save(appContext, emptyList(), limit) }
+        closedVersion++
+        val version = closedVersion
+        launch(Dispatchers.Main) {
+            ClosedConnectionsStorage.save(appContext, emptyList(), limit)
+            if (closedVersion == version) persistedClosedVersion = version
+        }
         if (tabMode == TabMode.Closed) requestRefreshDisplayItems()
         updateTabLabels()
     }
@@ -455,7 +489,9 @@ class ConnectionsDesign(
             delay(CLOSED_PERSIST_THROTTLE_MS)
             val entriesSnapshot = closedEntries.toList()
             val limit = closedLimit
+            val version = closedVersion
             ClosedConnectionsStorage.save(appContext, entriesSnapshot, limit)
+            if (closedVersion == version) persistedClosedVersion = version
         }
     }
 
@@ -605,25 +641,37 @@ class ConnectionsDesign(
         val closedEntries: List<ClosedEntry>,
         val closedLimit: Int,
         val appContext: Context,
+        val saveLastSnapshot: Boolean,
+        val saveClosedEntries: Boolean,
     )
 
     /** 在主线程同步捕获不可变持久化快照并取消节流任务，供后台 IO 落盘使用。 */
     fun capturePersistSnapshot(): PersistSnapshot {
         closedPersistJob?.cancel()
         closedPersistJob = null
+        val saveLast = lastSnapshot != null && snapshotVersion != persistedSnapshotVersion
+        val saveClosed = closedVersion != persistedClosedVersion
+        if (saveLast) persistedSnapshotVersion = snapshotVersion
+        if (saveClosed) persistedClosedVersion = closedVersion
         return PersistSnapshot(
-            lastSnapshot = lastSnapshot,
-            closedEntries = closedEntries.toList(),
+            lastSnapshot = if (saveLast) lastSnapshot else null,
+            closedEntries = if (saveClosed) closedEntries.toList() else emptyList(),
             closedLimit = closedLimit,
             appContext = context.applicationContext,
+            saveLastSnapshot = saveLast,
+            saveClosedEntries = saveClosed,
         )
     }
 
     /** 离开连接页时持久化活跃快照与已关闭列表（与桌面端 setConnectionSnapshot 一致） */
     suspend fun persistState() {
         val snap = capturePersistSnapshot()
-        snap.lastSnapshot?.let { LastConnectionsSnapshotStorage.save(snap.appContext, it) }
-        ClosedConnectionsStorage.save(snap.appContext, snap.closedEntries, snap.closedLimit)
+        if (snap.saveLastSnapshot) {
+            snap.lastSnapshot?.let { LastConnectionsSnapshotStorage.save(snap.appContext, it) }
+        }
+        if (snap.saveClosedEntries) {
+            ClosedConnectionsStorage.save(snap.appContext, snap.closedEntries, snap.closedLimit)
+        }
     }
 
     private fun updateTabAndToolbarVisibility() {
@@ -679,8 +727,28 @@ class ConnectionsDesign(
         }
         updateTabAndToolbarVisibility()
         updateRetentionButtonText()
+        updateProcessLookupButtonText()
         binding.mergeByDomainButton?.text = context.getString(
             if (mergeByDomain) R.string.connections_cancel_merge else R.string.connections_merge_by_domain
+        )
+    }
+
+    var processLookupEnabled: Boolean = true
+        set(value) {
+            field = value
+            updateProcessLookupButtonText()
+        }
+
+    fun onToggleProcessLookupClick() {
+        val next = !processLookupEnabled
+        processLookupEnabled = next
+        requests.trySend(Request.ToggleProcessLookup(next))
+    }
+
+    private fun updateProcessLookupButtonText() {
+        binding.processLookupToggleButton?.text = context.getString(
+            if (processLookupEnabled) R.string.connections_process_lookup_on
+            else R.string.connections_process_lookup_off
         )
     }
 

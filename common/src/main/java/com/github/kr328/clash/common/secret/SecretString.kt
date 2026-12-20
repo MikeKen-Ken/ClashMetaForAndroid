@@ -19,15 +19,33 @@ object SecretString {
     private const val GCM_TAG_BITS = 128
     private const val IV_SIZE = 12
 
+    private class CacheEntry(val cipher: String, val plain: String)
+
+    @Volatile
+    private var cache: CacheEntry? = null
+
     fun canWrap(): Boolean = Build.VERSION.SDK_INT >= Build.VERSION_CODES.M
 
     fun isWrapped(stored: String): Boolean = stored.startsWith(PREFIX)
+
+    fun hasContent(stored: String): Boolean {
+        if (stored.isEmpty()) return false
+        return if (isWrapped(stored)) {
+            stored.substring(PREFIX.length).isNotBlank()
+        } else {
+            stored.isNotBlank()
+        }
+    }
 
     fun wrap(plain: String): String {
         if (plain.isEmpty() || Build.VERSION.SDK_INT < Build.VERSION_CODES.M) {
             return plain
         }
-        return runCatching { PREFIX + encrypt(plain) }.getOrDefault(plain)
+        return runCatching {
+            val wrapped = PREFIX + encrypt(plain)
+            cache = CacheEntry(wrapped, plain)
+            wrapped
+        }.getOrDefault(plain)
     }
 
     fun unwrap(stored: String): String {
@@ -40,7 +58,14 @@ object SecretString {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) {
             return stored
         }
-        return runCatching { decrypt(stored.substring(PREFIX.length)) }.getOrDefault(stored)
+        cache?.let { hit ->
+            if (hit.cipher == stored) return hit.plain
+        }
+        return runCatching {
+            decrypt(stored.substring(PREFIX.length)).also { plain ->
+                cache = CacheEntry(stored, plain)
+            }
+        }.getOrDefault(stored)
     }
 
     @RequiresApi(Build.VERSION_CODES.M)

@@ -4,6 +4,7 @@ import android.content.Context
 import android.os.Build
 import android.util.Log
 import com.github.kr328.clash.common.compat.versionCodeCompat
+import com.github.kr328.clash.service.util.SharedHttpClient
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
@@ -15,7 +16,6 @@ import java.io.IOException
 import java.text.SimpleDateFormat
 import java.util.Locale
 import java.util.TimeZone
-import java.util.concurrent.TimeUnit
 
 /**
  * 从自有 GitHub Release（固定 tag [RELEASE_TAG]）检查是否有新 APK。
@@ -57,11 +57,12 @@ internal object AppUpdateChecker {
         isLenient = true
     }
 
-    private val http = OkHttpClient.Builder()
-        .connectTimeout(20, TimeUnit.SECONDS)
-        .readTimeout(60, TimeUnit.SECONDS)
-        .followRedirects(true)
-        .build()
+    private val http: OkHttpClient by lazy {
+        SharedHttpClient.base.newBuilder()
+            .followRedirects(true)
+            .followSslRedirects(true)
+            .build()
+    }
 
     suspend fun check(context: Context): AppUpdateCheckResult = withContext(Dispatchers.IO) {
         val packageInfo = context.packageManager.getPackageInfo(context.packageName, 0)

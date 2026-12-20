@@ -203,6 +203,10 @@ class ClashManager(private val context: Context) : IClashManager,
                 nextSession = nextSession.copy(proxyAdsBlock = persist.proxyAdsBlock)
                 dirty = true
             }
+            if (nextSession.findProcessMode != persist.findProcessMode) {
+                nextSession = nextSession.copy(findProcessMode = persist.findProcessMode)
+                dirty = true
+            }
             if (!dirty) return
             Clash.patchOverride(Clash.OverrideSlot.Session, nextSession)
         }
@@ -262,7 +266,11 @@ class ClashManager(private val context: Context) : IClashManager,
     }
 
     override fun queryConnections(): ConnectionsSnapshot {
-        return Clash.queryConnections()
+        return queryConnectionsSince(0L, true)
+    }
+
+    override fun queryConnectionsSince(sinceRecentSeq: Long, includeActive: Boolean): ConnectionsSnapshot {
+        return Clash.queryConnectionsSince(sinceRecentSeq, includeActive)
     }
 
     override fun closeConnection(id: String): Boolean {
@@ -374,8 +382,6 @@ class ClashManager(private val context: Context) : IClashManager,
         synchronized(this) {
             logReceiver?.apply {
                 cancel()
-
-                Clash.forceGc()
             }
             logReceiver = null
 

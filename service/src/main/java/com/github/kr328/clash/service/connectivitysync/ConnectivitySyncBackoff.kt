@@ -26,11 +26,15 @@ internal object ConnectivitySyncBackoff {
     }
 
     fun rememberSettings(settings: ConnectivitySyncSettings) {
+        rememberRaw(settings.url, settings.username, settings.password, settings.intervalHours)
+    }
+
+    fun rememberRaw(url: String, username: String, passwordStored: String, intervalHours: Int) {
         val key = listOf(
-            settings.url,
-            settings.username,
-            settings.password,
-            settings.intervalHours.toString(),
+            url,
+            username,
+            passwordStored,
+            intervalHours.toString(),
         ).joinToString("\n")
         val previous = settingsKey.get()
         if (previous != key) {
@@ -47,6 +51,13 @@ internal object ConnectivitySyncBackoff {
     fun isOpen(nowMs: Long = System.currentTimeMillis()): Boolean {
         val target = retryNotBeforeMs.get()
         return nowMs >= target || target - nowMs > 10L * 60L * 1000L
+    }
+
+    fun remainingDelayMs(nowMs: Long = System.currentTimeMillis()): Long {
+        val target = retryNotBeforeMs.get()
+        val delta = target - nowMs
+        if (delta <= 0L || delta > 10L * 60L * 1000L) return 0L
+        return delta
     }
 
     fun noteFailure(nowMs: Long = System.currentTimeMillis()) {

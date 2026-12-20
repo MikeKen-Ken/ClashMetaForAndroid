@@ -4,6 +4,7 @@ import android.content.Context
 import android.os.Build
 import android.util.AtomicFile
 import com.github.kr328.clash.common.log.Log
+import com.github.kr328.clash.common.secret.SecretString
 import com.github.kr328.clash.core.Clash
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -37,6 +38,12 @@ object ConnectivityStatsSync {
     internal fun isConfigured(settings: ConnectivitySyncSettings): Boolean =
         hasCredentials(settings) && settings.url.trim().startsWith("https://", ignoreCase = true)
 
+    internal fun isConfiguredRaw(url: String, username: String, passwordStored: String): Boolean =
+        url.isNotBlank() &&
+            username.isNotBlank() &&
+            SecretString.hasContent(passwordStored) &&
+            url.trim().startsWith("https://", ignoreCase = true)
+
     internal fun hasCredentials(settings: ConnectivitySyncSettings): Boolean =
         settings.url.isNotBlank() && settings.username.isNotBlank() && settings.password.isNotBlank()
 
@@ -61,12 +68,16 @@ object ConnectivityStatsSync {
     }
 
     fun isDue(context: Context, intervalHours: Int): Boolean {
-        val lastSync = lastSyncAt(context)
+        return remainingDelayMs(lastSyncAt(context), intervalHours, System.currentTimeMillis()) == 0L
+    }
+
+    internal fun remainingDelayMs(lastSync: Long, intervalHours: Int, now: Long): Long {
         val intervalMillis = intervalHours.coerceAtLeast(1) * 60L * 60L * 1000L
-        val now = System.currentTimeMillis()
-        if (lastSync > now + 5 * 60_000L) return true
+        if (lastSync <= 0L || lastSync > now + 5 * 60_000L) return 0L
+        val elapsed = now - lastSync
         // lastSyncAt is persisted on disk so stopping the VPN does not reset the clock.
-        return now - lastSync >= intervalMillis
+        if (elapsed >= intervalMillis) return 0L
+        return (intervalMillis - elapsed).coerceIn(1_000L, intervalMillis)
     }
 
     internal suspend fun merge(
@@ -202,7 +213,9 @@ object ConnectivityStatsSync {
             ResetWatermarksPayload(resets = activeResets, clearAll = activeClearAll),
         )
         runCatching {
-            ProxyPricingStorage.applyFetchResult(context, webDav.downloadPricing())
+            val validators = ProxyPricingStorage.readValidators(context, settings.url)
+            val pricing = webDav.downloadPricing(validators.etag, validators.lastModified)
+            ProxyPricingStorage.applyFetchResult(context, pricing, settings.url)
         }
         val localResult = json.decodeFromString(
             CoreConnectivityMergeResult.serializer(),

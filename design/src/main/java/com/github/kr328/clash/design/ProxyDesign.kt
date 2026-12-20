@@ -28,6 +28,9 @@ import com.github.kr328.clash.design.util.resolveThemedColor
 import com.github.kr328.clash.design.util.root
 import com.google.android.material.tabs.TabLayoutMediator
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 class ProxyDesign(
@@ -99,6 +102,7 @@ class ProxyDesign(
     override val root: View = binding.root
 
     private val lastRegionGroupNames = mutableMapOf<Int, Set<String>>()
+    private var regionBarRefreshJob: Job? = null
 
     suspend fun updateGroup(
         position: Int,
@@ -118,7 +122,7 @@ class ProxyDesign(
             updateUrlTestButtonStatus()
             if (lastRegionGroupNames[position] != newNames) {
                 lastRegionGroupNames[position] = newNames
-                refreshRegionBar()
+                scheduleRefreshRegionBar()
             }
         }
     }
@@ -349,6 +353,14 @@ class ProxyDesign(
         }
     }
 
+    private fun scheduleRefreshRegionBar() {
+        regionBarRefreshJob?.cancel()
+        regionBarRefreshJob = launch(Dispatchers.Main) {
+            delay(REGION_BAR_REFRESH_DEBOUNCE_MS)
+            refreshRegionBar()
+        }
+    }
+
     private fun refreshRegionBar() {
         val regions = adapter.availableRegions()
         val selected = uiStore.proxyRegionFilter
@@ -371,5 +383,9 @@ class ProxyDesign(
         } else {
             name
         }
+    }
+
+    private companion object {
+        const val REGION_BAR_REFRESH_DEBOUNCE_MS = 150L
     }
 }

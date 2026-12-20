@@ -9,16 +9,16 @@ import (
 
 // connectionDTO is JSON-serializable (atomic types copied to int64, etc.)
 type connectionDTO struct {
-	Id            string       `json:"id"`
-	Metadata      *metadataDTO `json:"metadata"`
-	Upload        int64        `json:"upload"`
-	Download      int64        `json:"download"`
-	Start         string       `json:"start"`
-	Chains        string       `json:"chains"`
-	ProviderChains string      `json:"providerChains,omitempty"`
-	Rule          string       `json:"rule"`
-	RulePayload   string       `json:"rulePayload"`
-	RuleDetail    string       `json:"ruleDetail,omitempty"`
+	Id             string       `json:"id"`
+	Metadata       *metadataDTO `json:"metadata"`
+	Upload         int64        `json:"upload"`
+	Download       int64        `json:"download"`
+	Start          string       `json:"start"`
+	Chains         string       `json:"chains"`
+	ProviderChains string       `json:"providerChains,omitempty"`
+	Rule           string       `json:"rule"`
+	RulePayload    string       `json:"rulePayload"`
+	RuleDetail     string       `json:"ruleDetail,omitempty"`
 }
 
 type metadataDTO struct {
@@ -35,83 +35,47 @@ type recentClosedDTO struct {
 }
 
 type connectionsSnapshotDTO struct {
-	DownloadTotal int64             `json:"downloadTotal"`
-	UploadTotal   int64             `json:"uploadTotal"`
-	Connections   []connectionDTO   `json:"connections"`
-	RecentClosed  []recentClosedDTO `json:"recentClosed,omitempty"`
+	DownloadTotal   int64             `json:"downloadTotal"`
+	UploadTotal     int64             `json:"uploadTotal"`
+	Connections     []connectionDTO   `json:"connections"`
+	RecentClosed    []recentClosedDTO `json:"recentClosed,omitempty"`
+	RecentClosedSeq uint64            `json:"recentClosedSeq,omitempty"`
 }
 
 func queryConnectionsSnapshot() *connectionsSnapshotDTO {
-	snap := statistic.DefaultManager.Snapshot()
+	return queryConnectionsSnapshotSince(0, true)
+}
+
+func queryConnectionsSnapshotSince(sinceRecentSeq uint64, includeActive bool) *connectionsSnapshotDTO {
+	snap := statistic.DefaultManager.SnapshotSince(sinceRecentSeq, includeActive)
 	if snap == nil {
 		return &connectionsSnapshotDTO{Connections: []connectionDTO{}}
 	}
 	out := &connectionsSnapshotDTO{
-		DownloadTotal: snap.DownloadTotal,
-		UploadTotal:   snap.UploadTotal,
-		Connections:   make([]connectionDTO, 0, len(snap.Connections)),
+		DownloadTotal:   snap.DownloadTotal,
+		UploadTotal:     snap.UploadTotal,
+		Connections:     make([]connectionDTO, 0, len(snap.Connections)),
+		RecentClosedSeq: snap.RecentClosedSeq,
 	}
-	for _, info := range snap.Connections {
-		if info == nil {
-			continue
-		}
-		dto := connectionDTO{
-			Id:          info.UUID.String(),
-			Upload:      info.UploadTotal.Load(),
-			Download:    info.DownloadTotal.Load(),
-			Start:       info.Start.Format(time.RFC3339),
-			Chains:      info.Chain.String(),
-			Rule:        info.Rule,
-			RulePayload: info.RulePayload,
-			RuleDetail:  info.RuleDetail,
-		}
-		if len(info.ProviderChain) > 0 {
-			dto.ProviderChains = info.ProviderChain.String()
-		}
-		if info.Metadata != nil {
-			m := info.Metadata
-			dto.Metadata = &metadataDTO{
-				Network:  m.NetWork.String(),
-				Host:     m.Host,
-				Process:  m.Process,
-				SourceIP: m.SrcIP.String(),
-				DstPort:  m.DstPort,
+	if includeActive {
+		for _, info := range snap.Connections {
+			if info == nil {
+				continue
 			}
+			out.Connections = append(out.Connections, trackerInfoToConnectionDTO(info))
 		}
-		out.Connections = append(out.Connections, dto)
 	}
-	for _, item := range snap.RecentClosed {
-		if item == nil || item.TrackerInfo == nil {
-			continue
-		}
-		info := item.TrackerInfo
-		dto := connectionDTO{
-			Id:          info.UUID.String(),
-			Upload:      info.UploadTotal.Load(),
-			Download:    info.DownloadTotal.Load(),
-			Start:       info.Start.Format(time.RFC3339),
-			Chains:      info.Chain.String(),
-			Rule:        info.Rule,
-			RulePayload: info.RulePayload,
-			RuleDetail:  info.RuleDetail,
-		}
-		if len(info.ProviderChain) > 0 {
-			dto.ProviderChains = info.ProviderChain.String()
-		}
-		if info.Metadata != nil {
-			m := info.Metadata
-			dto.Metadata = &metadataDTO{
-				Network:  m.NetWork.String(),
-				Host:     m.Host,
-				Process:  m.Process,
-				SourceIP: m.SrcIP.String(),
-				DstPort:  m.DstPort,
+	if len(snap.RecentClosed) > 0 {
+		out.RecentClosed = make([]recentClosedDTO, 0, len(snap.RecentClosed))
+		for _, item := range snap.RecentClosed {
+			if item == nil || item.TrackerInfo == nil {
+				continue
 			}
+			out.RecentClosed = append(out.RecentClosed, recentClosedDTO{
+				connectionDTO: trackerInfoToConnectionDTO(item.TrackerInfo),
+				ClosedAt:      item.ClosedAt,
+			})
 		}
-		out.RecentClosed = append(out.RecentClosed, recentClosedDTO{
-			connectionDTO: dto,
-			ClosedAt:      item.ClosedAt,
-		})
 	}
 	return out
 }

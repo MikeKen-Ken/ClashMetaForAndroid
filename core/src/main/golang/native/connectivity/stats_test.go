@@ -962,9 +962,10 @@ func TestAsyncBatchBufferingAndExplicitFlush(t *testing.T) {
 	statsMu.Lock()
 	entry := statsCache["async-pipe"]
 	dirty := statsDirty
+	passiveDirty := statsPassiveDirty
 	statsMu.Unlock()
-	if entry.ThroughputKbps != 12_000 || !dirty {
-		t.Fatalf("expected buffered dirty throughput sample in memory, got entry=%+v dirty=%v", entry, dirty)
+	if entry.ThroughputKbps != 12_000 || dirty || !passiveDirty {
+		t.Fatalf("expected passive-only dirty throughput sample in memory, got entry=%+v dirty=%v passiveDirty=%v", entry, dirty, passiveDirty)
 	}
 	if _, err := os.Stat(statsFilePath()); !os.IsNotExist(err) {
 		t.Fatalf("async-only batch must not flush to disk immediately, stat err=%v", err)
@@ -974,11 +975,12 @@ func TestAsyncBatchBufferingAndExplicitFlush(t *testing.T) {
 
 	statsMu.Lock()
 	dirtyAfterFlush := statsDirty
+	passiveDirtyAfterFlush := statsPassiveDirty
 	statsLoaded = false
 	statsCache = nil
 	statsMu.Unlock()
-	if dirtyAfterFlush {
-		t.Fatal("expected statsDirty=false after Flush")
+	if dirtyAfterFlush || passiveDirtyAfterFlush {
+		t.Fatalf("expected dirty flags false after Flush, got dirty=%v passiveDirty=%v", dirtyAfterFlush, passiveDirtyAfterFlush)
 	}
 
 	raw, err := os.ReadFile(statsFilePath())
@@ -1051,6 +1053,87 @@ func TestRunStatsRecordBatchesWithFlushDebouncesAsyncAndCancelsOnSync(t *testing
 
 	if asyncPersistCount != 1 || syncPersistCount != 1 || flushDirtyCount != 1 {
 		t.Fatalf("unexpected counts async=%d sync=%d flushDirty=%d", asyncPersistCount, syncPersistCount, flushDirtyCount)
+	}
+}
+
+func TestRunStatsRecordBatchesSeparatesPassiveFlushDelayAndPreservesScoreCache(t *testing.T) {
+	requests := make(chan statsRecordRequest, 4)
+	flushed := make(chan time.Time, 2)
+
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		runStatsRecordBatchesWithFlushDelays(
+			requests,
+			func([]statsRecordSample, bool) {},
+			func() { flushed <- time.Now() },
+			20*time.Millisecond,
+			120*time.Millisecond,
+		)
+	}()
+
+	start := time.Now()
+	requests <- statsRecordRequest{
+		sample: statsRecordSample{name: "tp", throughputKbps: 2048, at: start},
+	}
+	select {
+	case <-flushed:
+		t.Fatal("passive throughput sample flushed at active delay instead of passive delay")
+	case <-time.After(60 * time.Millisecond):
+	}
+	select {
+	case <-flushed:
+	case <-time.After(time.Second):
+		t.Fatal("expected passive flush timer to fire")
+	}
+
+	requests <- statsRecordRequest{
+		sample: statsRecordSample{name: "probe", delay: 40, timeout: 5000, at: time.Now()},
+	}
+	select {
+	case <-flushed:
+	case <-time.After(80 * time.Millisecond):
+		t.Fatal("expected active async probe flush timer to fire promptly")
+	}
+	close(requests)
+	<-done
+
+	tmpHome := t.TempDir()
+	oldHome := C.Path.HomeDir()
+	C.SetHomeDir(tmpHome)
+	defer C.SetHomeDir(oldHome)
+	ClearAll()
+	t.Cleanup(ClearAll)
+
+	persistStatsRecordBatchWithMode([]statsRecordSample{
+		{name: "cached-node", delay: 50, timeout: 5000, at: time.Now()},
+	}, false)
+	_ = BuildScoreContext()
+
+	statsMu.Lock()
+	seqBefore := statsMutationSeq
+	cachedBefore := cachedByProxy
+	statsMu.Unlock()
+	if cachedBefore == nil {
+		t.Fatal("expected cachedByProxy to be populated")
+	}
+
+	flushDirtyConnectivityStats()
+
+	statsMu.Lock()
+	seqAfter := statsMutationSeq
+	cachedAfter := cachedByProxy
+	dirtyAfter := statsDirty
+	passiveDirtyAfter := statsPassiveDirty
+	statsMu.Unlock()
+	if seqAfter != seqBefore {
+		t.Fatalf("flushDirtyConnectivityStats bumped statsMutationSeq from %d to %d", seqBefore, seqAfter)
+	}
+	if cachedAfter == nil {
+		t.Fatal("flushDirtyConnectivityStats wiped cachedByProxy")
+	}
+	if dirtyAfter || passiveDirtyAfter {
+		t.Fatalf("expected dirty flags cleared after flush, got dirty=%v passiveDirty=%v", dirtyAfter, passiveDirtyAfter)
 	}
 }
 

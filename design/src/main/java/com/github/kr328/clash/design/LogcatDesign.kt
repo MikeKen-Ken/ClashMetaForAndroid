@@ -32,7 +32,7 @@ class LogcatDesign(
     /** When true, display order is reversed (oldest-first when streaming; newest-first when file). */
     private var reversedOrder = false
 
-    private val adapter = LogMessageAdapter(context) {
+    private val adapter = LogMessageAdapter(context, this) {
         launch {
             val data = ClipData.newPlainText("log_message", it.message)
 

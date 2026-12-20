@@ -19,6 +19,7 @@ import java.util.concurrent.TimeUnit
 class ConnectionsActivity : BaseActivity<ConnectionsDesign>() {
     private val blockedIps = linkedSetOf<String>()
     private val pendingCloseAfterRule = linkedSetOf<String>()
+    private var lastRecentClosedSeq: Long = 0L
 
     companion object {
         private val persistScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -26,11 +27,17 @@ class ConnectionsActivity : BaseActivity<ConnectionsDesign>() {
 
     override fun onStop() {
         (design as? ConnectionsDesign)?.capturePersistSnapshot()?.let { snap ->
-            persistScope.launch {
-                snap.lastSnapshot?.let {
-                    LastConnectionsSnapshotStorage.save(snap.appContext, it)
+            if (snap.saveLastSnapshot || snap.saveClosedEntries) {
+                persistScope.launch {
+                    if (snap.saveLastSnapshot) {
+                        snap.lastSnapshot?.let {
+                            LastConnectionsSnapshotStorage.save(snap.appContext, it)
+                        }
+                    }
+                    if (snap.saveClosedEntries) {
+                        ClosedConnectionsStorage.save(snap.appContext, snap.closedEntries, snap.closedLimit)
+                    }
                 }
-                ClosedConnectionsStorage.save(snap.appContext, snap.closedEntries, snap.closedLimit)
             }
         }
         super.onStop()
@@ -43,6 +50,13 @@ class ConnectionsActivity : BaseActivity<ConnectionsDesign>() {
         design.setTemporaryRuleTargets(
             withClash { queryProxyGroupNames(excludeNotSelectable = false) }
         )
+        val initialFindProcessMode = withClash {
+            queryOverride(com.github.kr328.clash.core.Clash.OverrideSlot.Session).findProcessMode
+                ?: queryOverride(com.github.kr328.clash.core.Clash.OverrideSlot.Persist).findProcessMode
+        }
+        design.processLookupEnabled =
+            initialFindProcessMode != com.github.kr328.clash.core.model.ConfigurationOverride.FindProcessMode.Off
+
         blockedIps.clear()
         blockedIps.addAll(
             withClash {
@@ -93,6 +107,9 @@ class ConnectionsActivity : BaseActivity<ConnectionsDesign>() {
                             pollingJob = null
                             refreshPending = false
                             refreshJob?.cancel()
+                        }
+                        Event.ClashStop, Event.ServiceRecreated -> {
+                            lastRecentClosedSeq = 0L
                         }
                         Event.ProfileLoaded -> {
                             val ids = pendingCloseAfterRule.toList()
@@ -177,6 +194,19 @@ class ConnectionsActivity : BaseActivity<ConnectionsDesign>() {
                             withClash { closeConnectionsExcludingDirect() }
                             requestRefresh()
                         }
+                        is ConnectionsDesign.Request.ToggleProcessLookup -> {
+                            val mode = if (it.enabled) {
+                                com.github.kr328.clash.core.model.ConfigurationOverride.FindProcessMode.Strict
+                            } else {
+                                com.github.kr328.clash.core.model.ConfigurationOverride.FindProcessMode.Off
+                            }
+                            scheduleClashMutation("连接管理") {
+                                val persist = queryOverride(com.github.kr328.clash.core.Clash.OverrideSlot.Persist)
+                                persist.findProcessMode = mode
+                                patchOverride(com.github.kr328.clash.core.Clash.OverrideSlot.Persist, persist)
+                            }
+                            requestRefresh()
+                        }
                     }
                 }
             }
@@ -185,7 +215,15 @@ class ConnectionsActivity : BaseActivity<ConnectionsDesign>() {
 
     private suspend fun refreshConnections(design: ConnectionsDesign) {
         try {
-            val snapshot = withClash { queryConnections() }
+            val includeActive = design.needsActiveConnections()
+            val snapshot = withClash { queryConnectionsSince(lastRecentClosedSeq, includeActive) }
+            if (snapshot.recentClosedSeq > lastRecentClosedSeq) {
+                lastRecentClosedSeq = snapshot.recentClosedSeq
+            }
+            if (!includeActive) {
+                design.patchConnections(snapshot, activeIncluded = false)
+                return
+            }
             val blockedToClose = if (blockedIps.isEmpty()) {
                 emptyList()
             } else {
@@ -205,13 +243,15 @@ class ConnectionsActivity : BaseActivity<ConnectionsDesign>() {
                     }
                 )
             }
-            design.patchConnections(filtered)
+            design.patchConnections(filtered, activeIncluded = true)
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {
             if (!clashRunning) {
+                lastRecentClosedSeq = 0L
                 design.patchConnections(
-                    com.github.kr328.clash.core.model.ConnectionsSnapshot(connections = emptyList())
+                    com.github.kr328.clash.core.model.ConnectionsSnapshot(connections = emptyList()),
+                    activeIncluded = true,
                 )
             }
         }

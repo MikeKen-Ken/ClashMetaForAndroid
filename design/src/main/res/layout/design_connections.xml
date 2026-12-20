@@ -180,28 +180,42 @@
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>
 
-            <LinearLayout
+            <HorizontalScrollView
                 android:id="@+id/active_toolbar"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:orientation="horizontal"
-                android:paddingHorizontal="12dp"
-                android:paddingBottom="8dp"
-                android:gravity="center_vertical">
+                android:fillViewport="false"
+                android:scrollbars="none">
 
-                <com.google.android.material.button.MaterialButton
-                    android:id="@+id/close_all_button"
-                    style="@style/ProxyToolChip"
-                    android:text="@string/connections_close_all"
-                    android:onClick="@{() -> self.onCloseAllConnectionsClick()}" />
+                <LinearLayout
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal"
+                    android:paddingHorizontal="12dp"
+                    android:paddingBottom="8dp">
 
-                <com.google.android.material.button.MaterialButton
-                    android:id="@+id/close_non_direct_button"
-                    style="@style/ProxyToolChip"
-                    android:layout_marginStart="8dp"
-                    android:text="@string/connections_close_non_direct"
-                    android:onClick="@{() -> self.onCloseConnectionsExcludingDirectClick()}" />
-            </LinearLayout>
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/close_all_button"
+                        style="@style/ProxyToolChip"
+                        android:text="@string/connections_close_all"
+                        android:onClick="@{() -> self.onCloseAllConnectionsClick()}" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/close_non_direct_button"
+                        style="@style/ProxyToolChip"
+                        android:layout_marginStart="8dp"
+                        android:text="@string/connections_close_non_direct"
+                        android:onClick="@{() -> self.onCloseConnectionsExcludingDirectClick()}" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/process_lookup_toggle_button"
+                        style="@style/ProxyToolChip"
+                        android:layout_marginStart="8dp"
+                        android:text="@string/connections_process_lookup_on"
+                        android:onClick="@{() -> self.onToggleProcessLookupClick()}" />
+                </LinearLayout>
+            </HorizontalScrollView>
 
             <LinearLayout
                 android:id="@+id/closed_toolbar"

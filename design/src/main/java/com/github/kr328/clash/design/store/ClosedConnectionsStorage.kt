@@ -6,8 +6,13 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.decodeFromStream
+import kotlinx.serialization.json.encodeToStream
+import java.io.BufferedInputStream
+import java.io.BufferedOutputStream
 import java.io.File
 import java.util.UUID
 
@@ -16,6 +21,7 @@ import java.util.UUID
  * 仅按条数上限保留 closedAt 最新的记录，无时间限制。
  * 调用方应对写盘做节流，避免连接快照高频刷新时整表反复写入。
  */
+@OptIn(ExperimentalSerializationApi::class)
 object ClosedConnectionsStorage {
     private const val FILE_NAME = "closed_connections.json"
 
@@ -45,10 +51,10 @@ object ClosedConnectionsStorage {
             mutex.withLock {
                 try {
                     val f = file(context)
-                    if (!f.exists()) return@withLock emptyList()
-                    val text = f.readText()
-                    if (text.isBlank()) return@withLock emptyList()
-                    val loaded = json.decodeFromString(listSerializer, text)
+                    if (!f.exists() || f.length() == 0L) return@withLock emptyList()
+                    val loaded = BufferedInputStream(f.inputStream()).use { input ->
+                        json.decodeFromStream(listSerializer, input)
+                    }
                     trimToMaxCount(loaded, maxCount)
                 } catch (_: Throwable) {
                     emptyList()
@@ -72,7 +78,10 @@ object ClosedConnectionsStorage {
                 }
                 f.parentFile?.mkdirs()
                 tmp = File(f.parentFile, "${f.name}.${UUID.randomUUID()}.tmp")
-                tmp.writeText(json.encodeToString(listSerializer, trimmed))
+                BufferedOutputStream(tmp.outputStream()).use { output ->
+                    json.encodeToStream(listSerializer, trimmed, output)
+                    output.flush()
+                }
                 if (!tmp.renameTo(f)) {
                     tmp.copyTo(f, overwrite = true)
                 }

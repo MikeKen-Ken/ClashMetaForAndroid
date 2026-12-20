@@ -12,6 +12,7 @@ const (
 	statsRecordQueueCap    = 512
 	statsRecordBatchWindow = 5 * time.Millisecond
 	statsAsyncFlushDelay   = 15 * time.Second
+	statsPassiveFlushDelay = 3 * time.Minute
 )
 
 type statsRecordSample struct {
@@ -42,11 +43,12 @@ func (w *statsRecordBatchWriter) ensureStarted() {
 		// returns, its sample is already durable.
 		w.requests = make(chan statsRecordRequest, statsRecordQueueCap)
 		w.started.Store(true)
-		go runStatsRecordBatchesWithFlush(
+		go runStatsRecordBatchesWithFlushDelays(
 			w.requests,
 			persistStatsRecordBatchWithMode,
 			flushDirtyConnectivityStats,
 			statsAsyncFlushDelay,
+			statsPassiveFlushDelay,
 		)
 	})
 }
@@ -108,8 +110,35 @@ func runStatsRecordBatchesWithFlush(
 	flushDirty func(),
 	asyncFlushDelay time.Duration,
 ) {
-	var debounceTimer *time.Timer
-	var debounceC <-chan time.Time
+	runStatsRecordBatchesWithFlushDelays(
+		requests,
+		persist,
+		flushDirty,
+		asyncFlushDelay,
+		asyncFlushDelay,
+	)
+}
+
+func runStatsRecordBatchesWithFlushDelays(
+	requests <-chan statsRecordRequest,
+	persist func([]statsRecordSample, bool),
+	flushDirty func(),
+	asyncFlushDelay time.Duration,
+	passiveFlushDelay time.Duration,
+) {
+	var activeTimer *time.Timer
+	var activeC <-chan time.Time
+	var passiveTimer *time.Timer
+	var passiveC <-chan time.Time
+
+	stopAllTimers := func() {
+		stopTimer(activeTimer)
+		activeTimer = nil
+		activeC = nil
+		stopTimer(passiveTimer)
+		passiveTimer = nil
+		passiveC = nil
+	}
 
 	for {
 		var first statsRecordRequest
@@ -117,17 +146,22 @@ func runStatsRecordBatchesWithFlush(
 		select {
 		case first, ok = <-requests:
 			if !ok {
-				if debounceTimer != nil {
-					stopTimer(debounceTimer)
-					if flushDirty != nil {
-						flushDirty()
-					}
+				hadPending := activeTimer != nil || passiveTimer != nil
+				stopAllTimers()
+				if hadPending && flushDirty != nil {
+					flushDirty()
 				}
 				return
 			}
-		case <-debounceC:
-			debounceTimer = nil
-			debounceC = nil
+		case <-activeC:
+			stopAllTimers()
+			if flushDirty != nil {
+				flushDirty()
+			}
+			continue
+		case <-passiveC:
+			passiveTimer = nil
+			passiveC = nil
 			if flushDirty != nil {
 				flushDirty()
 			}
@@ -151,6 +185,8 @@ func runStatsRecordBatchesWithFlush(
 		stopTimer(timer)
 
 		hasSync := false
+		hasActive := false
+		hasPassive := false
 		samples := make([]statsRecordSample, 0, len(batch))
 		for _, request := range batch {
 			if request.done != nil {
@@ -158,6 +194,11 @@ func runStatsRecordBatchesWithFlush(
 			}
 			if !request.flushOnly {
 				samples = append(samples, request.sample)
+				if request.sample.throughputKbps > 0 {
+					hasPassive = true
+				} else {
+					hasActive = true
+				}
 			}
 		}
 		persist(samples, hasSync)
@@ -168,12 +209,20 @@ func runStatsRecordBatchesWithFlush(
 		}
 
 		if hasSync {
-			stopTimer(debounceTimer)
-			debounceTimer = nil
-			debounceC = nil
-		} else if debounceTimer == nil && flushDirty != nil && asyncFlushDelay > 0 {
-			debounceTimer = time.NewTimer(asyncFlushDelay)
-			debounceC = debounceTimer.C
+			stopAllTimers()
+		} else if hasActive && flushDirty != nil && asyncFlushDelay > 0 {
+			if activeTimer == nil {
+				stopTimer(passiveTimer)
+				passiveTimer = nil
+				passiveC = nil
+				activeTimer = time.NewTimer(asyncFlushDelay)
+				activeC = activeTimer.C
+			}
+		} else if hasPassive && flushDirty != nil && passiveFlushDelay > 0 {
+			if activeTimer == nil && passiveTimer == nil {
+				passiveTimer = time.NewTimer(passiveFlushDelay)
+				passiveC = passiveTimer.C
+			}
 		}
 	}
 }
@@ -204,6 +253,8 @@ func persistStatsRecordBatchWithMode(samples []statsRecordSample, syncPersist bo
 		}
 	}
 
+	hasActiveSample := false
+	hasPassiveSample := false
 	for _, sample := range samples {
 		entry := statsCache[sample.name]
 		nowUnix := sample.at.Unix()
@@ -211,6 +262,7 @@ func persistStatsRecordBatchWithMode(samples []statsRecordSample, syncPersist bo
 		entry.LastFailureAt = lastFailureAtOfWithNow(entry, nowUnix)
 		entry.ConsecutiveFailures = consecutiveFailuresOf(entry, entry.LastSuccessAt, entry.LastFailureAt)
 		if sample.throughputKbps > 0 {
+			hasPassiveSample = true
 			sampleKbps := sample.throughputKbps
 			if sampleKbps > throughputMaxKbps {
 				sampleKbps = throughputMaxKbps
@@ -241,6 +293,7 @@ func persistStatsRecordBatchWithMode(samples []statsRecordSample, syncPersist bo
 			statsCache[sample.name] = entry
 			continue
 		}
+		hasActiveSample = true
 		if entry.Days == nil {
 			entry.Days = make(map[string]dayCounts)
 		}
@@ -278,12 +331,17 @@ func persistStatsRecordBatchWithMode(samples []statsRecordSample, syncPersist bo
 
 	var seq uint64
 	if len(samples) > 0 {
-		statsDirty = true
+		if hasActiveSample {
+			statsDirty = true
+		}
+		if hasPassiveSample {
+			statsPassiveDirty = true
+		}
 		seq = bumpStatsMutationLocked()
 	} else {
 		seq = statsMutationSeq
 	}
-	if !syncPersist || !statsDirty || statsCache == nil {
+	if !syncPersist || (!statsDirty && !statsPassiveDirty) || statsCache == nil {
 		statsMu.Unlock()
 		return
 	}
@@ -303,6 +361,7 @@ func persistStatsRecordBatchWithMode(samples []statsRecordSample, syncPersist bo
 		statsMu.Lock()
 		if statsMutationSeq <= seq {
 			statsDirty = false
+			statsPassiveDirty = false
 		}
 		statsMu.Unlock()
 	}

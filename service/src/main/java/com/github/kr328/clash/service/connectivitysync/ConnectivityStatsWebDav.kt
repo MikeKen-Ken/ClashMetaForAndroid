@@ -2,6 +2,7 @@ package com.github.kr328.clash.service.connectivitysync
 
 import android.net.Uri
 import android.util.Xml
+import com.github.kr328.clash.service.util.SharedHttpClient
 import com.github.kr328.clash.service.util.awaitResponse
 import okhttp3.Credentials
 import okhttp3.MediaType.Companion.toMediaType
@@ -11,11 +12,10 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import org.xmlpull.v1.XmlPullParser
 import java.io.ByteArrayOutputStream
 import java.io.StringReader
-import java.util.concurrent.TimeUnit
 
 internal class ConnectivityStatsWebDav(private val settings: ConnectivitySyncSettings) {
     private val http: OkHttpClient
-        get() = sharedHttp
+        get() = SharedHttpClient.base
 
     fun isConfigured(): Boolean = settings.url.isNotBlank() &&
         settings.username.isNotBlank() && settings.password.isNotBlank()
@@ -39,7 +39,7 @@ internal class ConnectivityStatsWebDav(private val settings: ConnectivitySyncSet
     suspend fun listSnapshotRefs(): List<RemoteSnapshotRef> {
         val body = """
             <?xml version="1.0" encoding="utf-8" ?>
-            <d:propfind xmlns:d="DAV:"><d:prop><d:resourcetype /></d:prop></d:propfind>
+            <d:propfind xmlns:d="DAV:"><d:prop><d:resourcetype /><d:getetag /></d:prop></d:propfind>
         """.trimIndent()
             .toRequestBody(XML_MEDIA_TYPE)
         val request = requestBuilder(DEVICES_PATH, trailingSlash = true)
@@ -110,9 +110,20 @@ internal class ConnectivityStatsWebDav(private val settings: ConnectivitySyncSet
         }
     }
 
-    suspend fun downloadPricing(): PricingFetchResult {
-        val request = requestBuilder(PRICING_PATH).get().build()
-        return http.newCall(request).awaitResponse().use { response ->
+    suspend fun downloadPricing(
+        prevEtag: String = "",
+        prevLastModified: String = "",
+    ): PricingFetchResult {
+        val request = requestBuilder(PRICING_PATH).get()
+        if (prevEtag.isNotBlank()) request.header("If-None-Match", prevEtag)
+        if (prevLastModified.isNotBlank()) request.header("If-Modified-Since", prevLastModified)
+        return http.newCall(request.build()).awaitResponse().use { response ->
+            if (response.code == 304) {
+                return@use PricingFetchResult.NotModified(
+                    etag = response.header("ETag").orEmpty().ifBlank { prevEtag },
+                    lastModified = response.header("Last-Modified").orEmpty().ifBlank { prevLastModified },
+                )
+            }
             if (response.code == 404) return@use PricingFetchResult.NotFound
             check(response.isSuccessful) { "HTTP ${response.code}" }
             val body = response.body ?: return@use PricingFetchResult.Skipped
@@ -132,7 +143,15 @@ internal class ConnectivityStatsWebDav(private val settings: ConnectivitySyncSet
                     }
                     output.write(buffer, 0, count)
                 }
-                if (total == 0) PricingFetchResult.Skipped else PricingFetchResult.Found(output.toByteArray())
+                if (total == 0) {
+                    PricingFetchResult.Skipped
+                } else {
+                    PricingFetchResult.Found(
+                        bytes = output.toByteArray(),
+                        etag = response.header("ETag").orEmpty(),
+                        lastModified = response.header("Last-Modified").orEmpty(),
+                    )
+                }
             }
         }
     }
@@ -168,15 +187,6 @@ internal class ConnectivityStatsWebDav(private val settings: ConnectivitySyncSet
         private const val MAX_SNAPSHOT_BYTES = 2 * 1024 * 1024
         private val JSON_MEDIA_TYPE = "application/json".toMediaType()
         private val XML_MEDIA_TYPE = "application/xml".toMediaType()
-        private val sharedHttp: OkHttpClient by lazy {
-            OkHttpClient.Builder()
-                .connectTimeout(20, TimeUnit.SECONDS)
-                .readTimeout(60, TimeUnit.SECONDS)
-                .writeTimeout(60, TimeUnit.SECONDS)
-                .followRedirects(false)
-                .followSslRedirects(false)
-                .build()
-        }
 
         fun isValidDeviceId(value: String): Boolean = value.length in 1..64 &&
             value.all { it in 'a'..'z' || it in 'A'..'Z' || it in '0'..'9' || it == '-' || it == '_' }

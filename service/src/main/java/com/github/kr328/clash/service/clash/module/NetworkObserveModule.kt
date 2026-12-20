@@ -17,6 +17,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.withTimeoutOrNull
 import java.net.InetAddress
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicInteger
 
 data class NetworkSnapshot(
     val network: Network?,
@@ -60,9 +61,40 @@ class NetworkObserveModule(service: Service) : Module<NetworkSnapshot>(service) 
         @Volatile var dnsList: List<InetAddress> = emptyList(),
         @Volatile var route: NetworkRouteFingerprint? = null,
         @Volatile var capabilities: NetworkCapabilities? = null,
+        val capabilitiesKey: AtomicInteger = AtomicInteger(CAPABILITIES_UNSET),
         @Volatile var blocked: Boolean = false,
     ) {
         fun isAvailable(): Boolean = losingMs < System.currentTimeMillis() && !blocked
+    }
+
+    private fun capabilitiesRelevanceKey(capabilities: NetworkCapabilities): Int {
+        var mask = 0
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M ||
+            capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+        ) {
+            mask = mask or (1 shl 0)
+        }
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P ||
+            capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_SUSPENDED)
+        ) {
+            mask = mask or (1 shl 1)
+        }
+        if (capabilities.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) mask = mask or (1 shl 2)
+        if (capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) mask = mask or (1 shl 3)
+        if (capabilities.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)) mask = mask or (1 shl 4)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+            capabilities.hasTransport(NetworkCapabilities.TRANSPORT_USB)
+        ) {
+            mask = mask or (1 shl 5)
+        }
+        if (capabilities.hasTransport(NetworkCapabilities.TRANSPORT_BLUETOOTH)) mask = mask or (1 shl 6)
+        if (capabilities.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR)) mask = mask or (1 shl 7)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM &&
+            capabilities.hasTransport(NetworkCapabilities.TRANSPORT_SATELLITE)
+        ) {
+            mask = mask or (1 shl 8)
+        }
+        return mask
     }
 
     private val networkInfos = ConcurrentHashMap<Network, NetworkInfo>()
@@ -84,8 +116,12 @@ class NetworkObserveModule(service: Service) : Module<NetworkSnapshot>(service) 
         }
 
         override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) {
-            infoFor(network).capabilities = capabilities
-            signalChange()
+            val info = infoFor(network)
+            info.capabilities = capabilities
+            val nextKey = capabilitiesRelevanceKey(capabilities)
+            if (info.capabilitiesKey.getAndSet(nextKey) != nextKey) {
+                signalChange()
+            }
         }
 
         override fun onBlockedStatusChanged(network: Network, blocked: Boolean) {
@@ -233,6 +269,7 @@ class NetworkObserveModule(service: Service) : Module<NetworkSnapshot>(service) 
     }
 
     companion object {
+        private const val CAPABILITIES_UNSET = -1
         private const val NETWORK_CHANGE_DEBOUNCE_MS = 250L
         private const val PRIORITY_UNVALIDATED_PENALTY = 1_000
         private const val PRIORITY_SUSPENDED_PENALTY = 2_000

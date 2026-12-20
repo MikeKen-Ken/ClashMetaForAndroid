@@ -288,6 +288,16 @@ Java_com_github_kr328_clash_core_bridge_Bridge_nativePatchRuntimeLogLevel(JNIEnv
 }
 
 JNIEXPORT jboolean JNICALL
+Java_com_github_kr328_clash_core_bridge_Bridge_nativePatchRuntimeFindProcessMode(JNIEnv *env, jobject thiz,
+                                                                                 jstring mode) {
+    TRACE_METHOD();
+
+    scoped_string _mode = get_string(mode);
+
+    return (jboolean) patchRuntimeFindProcessMode(_mode);
+}
+
+JNIEXPORT jboolean JNICALL
 Java_com_github_kr328_clash_core_bridge_Bridge_nativePatchConnectivityJson(JNIEnv *env, jobject thiz,
                                                                             jstring jsonPayload) {
     TRACE_METHOD();
@@ -428,6 +438,17 @@ Java_com_github_kr328_clash_core_bridge_Bridge_nativeQueryConnections(JNIEnv *en
     TRACE_METHOD();
 
     scoped_string response = queryConnections();
+
+    return new_string(response);
+}
+
+JNIEXPORT jstring JNICALL
+Java_com_github_kr328_clash_core_bridge_Bridge_nativeQueryConnectionsSince(JNIEnv *env, jobject thiz,
+                                                                           jlong since_recent_seq,
+                                                                           jboolean include_active) {
+    TRACE_METHOD();
+
+    scoped_string response = queryConnectionsSince((uint64_t) since_recent_seq, (int) include_active);
 
     return new_string(response);
 }
@@ -605,33 +626,23 @@ static void call_tun_interface_mark_socket_impl(void *tun_interface, int fd) {
 }
 
 static int call_tun_interface_query_socket_uid_impl(void *tun_interface, int protocol,
-                                                    const char *source, const char *target) {
+                                                    int src_v6, uint64_t src_hi, uint64_t src_lo, int src_port,
+                                                    int dst_v6, uint64_t dst_hi, uint64_t dst_lo, int dst_port) {
     TRACE_METHOD();
 
     ATTACH_JNI();
 
-    if (source == NULL || target == NULL) {
-        return -1;
-    }
-
-    jstring jsource = (*env)->NewStringUTF(env, source);
-    if (jni_catch_exception(env) || jsource == NULL) {
-        if (jsource != NULL) (*env)->DeleteLocalRef(env, jsource);
-        return -1;
-    }
-    jstring jtarget = (*env)->NewStringUTF(env, target);
-    if (jni_catch_exception(env) || jtarget == NULL) {
-        (*env)->DeleteLocalRef(env, jsource);
-        if (jtarget != NULL) (*env)->DeleteLocalRef(env, jtarget);
-        return -1;
-    }
     int uid = (*env)->CallIntMethod(env, (jobject) tun_interface,
                                     (jmethodID) m_tun_interface_query_socket_uid,
                                     (jint) protocol,
-                                    jsource,
-                                    jtarget);
-    (*env)->DeleteLocalRef(env, jsource);
-    (*env)->DeleteLocalRef(env, jtarget);
+                                    (jboolean) (src_v6 != 0 ? JNI_TRUE : JNI_FALSE),
+                                    (jlong) src_hi,
+                                    (jlong) src_lo,
+                                    (jint) src_port,
+                                    (jboolean) (dst_v6 != 0 ? JNI_TRUE : JNI_FALSE),
+                                    (jlong) dst_hi,
+                                    (jlong) dst_lo,
+                                    (jint) dst_port);
     if (jni_catch_exception(env)) {
         return -1;
     }
@@ -883,7 +894,7 @@ JNI_OnLoad(JavaVM *vm, void *reserved) {
     m_tun_interface_mark_socket = find_method(c_tun_interface, "markSocket",
                                               "(I)V");
     m_tun_interface_query_socket_uid = find_method(c_tun_interface, "querySocketUid",
-                                                   "(ILjava/lang/String;Ljava/lang/String;)I");
+                                                   "(IZJJIZJJI)I");
     m_completable_complete = find_method(c_completable, "complete",
                                          "(Ljava/lang/Object;)Z");
     m_fetch_callback_report = find_method(c_fetch_callback, "report",

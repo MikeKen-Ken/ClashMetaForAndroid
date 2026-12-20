@@ -179,9 +179,10 @@ var (
 	statsHasBaseline bool
 	statsResets      map[string]resetGeneration
 	statsClearAll    resetGeneration
-	statsLoaded      bool
-	statsDirty       bool
-	lastPrunedDay    string
+	statsLoaded       bool
+	statsDirty        bool
+	statsPassiveDirty bool
+	lastPrunedDay     string
 
 	statsMutationSeq     uint64
 	cachedWeightedMapPtr uintptr
@@ -813,6 +814,7 @@ func ensureStatsLoadedAt(now time.Time) {
 	statsResets = make(map[string]resetGeneration)
 	statsClearAll = resetGeneration{}
 	statsDirty = false
+	statsPassiveDirty = false
 	lastPrunedDay = ""
 
 	raw, err := os.ReadFile(statsFilePath())
@@ -964,17 +966,20 @@ func persistConnectivityStats() error {
 	err := persistConnectivityStatsDataWithSeq(statsCache, statsLastOthers, statsResets, statsClearAll, statsHasBaseline, seq)
 	if err == nil {
 		statsDirty = false
+		statsPassiveDirty = false
 	}
 	return err
 }
 
 func flushDirtyConnectivityStats() {
 	statsMu.Lock()
-	if !statsDirty || statsCache == nil {
+	if (!statsDirty && !statsPassiveDirty) || statsCache == nil {
 		statsMu.Unlock()
 		return
 	}
-	seq := bumpStatsMutationLocked()
+	// Read statsMutationSeq directly so flushing dirty state to disk does not
+	// wipe the cachedByProxy score cache.
+	seq := statsMutationSeq
 	encoded, encErr := encodeConnectivityStatsData(
 		statsCache,
 		statsLastOthers,
@@ -990,6 +995,7 @@ func flushDirtyConnectivityStats() {
 		statsMu.Lock()
 		if statsMutationSeq <= seq {
 			statsDirty = false
+			statsPassiveDirty = false
 		}
 		statsMu.Unlock()
 	}
@@ -1006,7 +1012,7 @@ func ExportRaw() string {
 	statsMu.Lock()
 	defer statsMu.Unlock()
 	ensureStatsLoaded()
-	if pruneExpiredEntries(time.Now()) || statsDirty {
+	if pruneExpiredEntries(time.Now()) || statsDirty || statsPassiveDirty {
 		_ = persistConnectivityStats()
 	}
 	payload := statsFileV2{V: 2, Data: statsCache}
@@ -1048,6 +1054,7 @@ func ReplaceRaw(raw string) bool {
 	}
 	statsCache = candidate
 	statsDirty = false
+	statsPassiveDirty = false
 	lastPrunedDay = todayKey(now)
 	statsLoaded = true
 	return true
@@ -1439,6 +1446,7 @@ func MergeRaw(previousOthersRaw, remoteOthersRaw, resetWatermarksRaw string) str
 	statsClearAll = activeClearAll
 	statsHasBaseline = true
 	statsDirty = false
+	statsPassiveDirty = false
 	lastPrunedDay = todayKey(now)
 	statsLoaded = true
 	return encodeMergeResult(statsSyncMergeResult{
@@ -1460,6 +1468,7 @@ func ClearAll() {
 	statsResets = make(map[string]resetGeneration)
 	statsClearAll = resetGeneration{}
 	statsDirty = false
+	statsPassiveDirty = false
 	lastPrunedDay = ""
 	seq := bumpStatsMutationLocked()
 	statsLoaded = true
@@ -1516,6 +1525,7 @@ func ClearAllWithResets(resetWatermarksRaw string) bool {
 	statsResets = activeResets
 	statsClearAll = activeClearAll
 	statsDirty = false
+	statsPassiveDirty = false
 	lastPrunedDay = ""
 	statsLoaded = true
 	return true
@@ -1531,7 +1541,7 @@ func ClearProxy(proxyName string) {
 	defer statsMu.Unlock()
 	ensureStatsLoaded()
 	if _, ok := statsCache[proxyName]; !ok {
-		if statsDirty {
+		if statsDirty || statsPassiveDirty {
 			_ = persistConnectivityStats()
 		}
 		return
@@ -1592,6 +1602,7 @@ func ClearProxyWithResets(proxyName, resetWatermarksRaw string) bool {
 		statsHasBaseline = true
 	}
 	statsDirty = false
+	statsPassiveDirty = false
 	lastPrunedDay = todayKey(now)
 	statsLoaded = true
 	return true

@@ -721,13 +721,28 @@ function main(config) {
         const resolveRulesetBase = (name) =>
             isCustomeRuleset(name) ? RULESET_RAW_BASE.custome : RULESET_RAW_BASE.dustinwin;
 
-        // 每个 provider 间隔错开 2 分钟，避免大量 provider 同时到期、集中刷新时持有写锁阻塞连接
-        // 元组第 5 项可指定 interval（秒）；Google 系为 86400（每日，与上游每日构建同步）
+        const DAILY_UPSTREAM_RULESETS = new Set([
+            "fakeip-filter",
+            "private",
+            "privateip",
+            "ads",
+            "trackerslist",
+            "microsoft-cn",
+            "apple-cn",
+            "applications",
+            "ai",
+            "cn",
+            "cnip",
+        ]);
+
+        // 每个 provider 间隔错开 2 分钟，平滑并发 TLS 请求与解析期内存/GC 峰值（rule-providers 刷新仅持单 provider loadBufMutex，不持 tunnel.configMux）
+        // 元组第 5 项可指定 interval（秒）；上游日更规则集设为 86400s（24h），自建 c-* / games-cn 保留 28800s（8h）
         config["rule-providers"] = Object.fromEntries(
             ruleProvidersList.map(
                 ([name, filename, behavior, format, intervalOverride, urlOverride], index) => {
                     const base = resolveRulesetBase(name);
-                    const interval = intervalOverride ?? 28800 + index * 120;
+                    const defaultInterval = DAILY_UPSTREAM_RULESETS.has(name) ? 86400 : 28800;
+                    const interval = intervalOverride ?? defaultInterval + index * 120;
                     return [
                         name,
                         {

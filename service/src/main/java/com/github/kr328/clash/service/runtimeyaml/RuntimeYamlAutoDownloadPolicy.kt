@@ -18,6 +18,15 @@ internal object RuntimeYamlAutoDownloadPolicy {
         return elapsed >= interval.toLong() * 60L * 60L * 1000L
     }
 
+    fun remainingDelayMs(intervalHours: Int, lastCheckedAt: Long, now: Long): Long? {
+        val interval = acceptedInterval(intervalHours)
+        if (interval == 0) return null
+        if (isDue(interval, lastCheckedAt, now)) return 0L
+        val intervalMs = interval.toLong() * 60L * 60L * 1000L
+        val elapsed = now - lastCheckedAt
+        return (intervalMs - elapsed).coerceIn(1_000L, intervalMs)
+    }
+
     fun sameContent(local: String?, remote: String): Boolean {
         if (local == null) return false
         return normalize(local) == normalize(remote)

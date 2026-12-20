@@ -5,7 +5,7 @@ import android.graphics.drawable.Drawable
 data class AppInfo(
     val packageName: String,
     val label: String,
-    val icon: Drawable,
+    val icon: Drawable? = null,
     val installTime: Long,
     val updateDate: Long,
 )

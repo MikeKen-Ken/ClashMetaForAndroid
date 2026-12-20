@@ -12,7 +12,9 @@ import (
 
 	ncfg "cfa/native/config"
 
+	"github.com/metacubex/mihomo/component/process"
 	"github.com/metacubex/mihomo/hub/executor"
+	mtunnel "github.com/metacubex/mihomo/tunnel"
 )
 
 //export queryTunnelState
@@ -124,6 +126,17 @@ func patchRuntimeLogLevel(level C.c_string) C.int {
 	return 0
 }
 
+//export patchRuntimeFindProcessMode
+func patchRuntimeFindProcessMode(mode C.c_string) C.int {
+	key := strings.ToLower(strings.TrimSpace(C.GoString(mode)))
+	m, ok := process.FindProcessModeMapping[key]
+	if !ok {
+		return 0
+	}
+	mtunnel.SetFindProcessMode(m)
+	return 1
+}
+
 //export patchConnectivityJson
 func patchConnectivityJson(p *C.char) C.int {
 	if ncfg.ApplyConnectivityPatchFromJSON(C.GoString(p)) {
@@ -166,6 +179,11 @@ func queryActiveConnectionCount() C.int {
 //export queryConnections
 func queryConnections() *C.char {
 	return marshalJson(queryConnectionsSnapshot())
+}
+
+//export queryConnectionsSince
+func queryConnectionsSince(sinceRecentSeq C.uint64_t, includeActive C.int) *C.char {
+	return marshalJson(queryConnectionsSnapshotSince(uint64(sinceRecentSeq), includeActive != 0))
 }
 
 //export closeConnection

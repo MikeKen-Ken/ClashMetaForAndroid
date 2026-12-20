@@ -6,6 +6,7 @@ import android.content.pm.PackageManager
 import android.os.Build
 import android.util.Log
 import com.github.kr328.clash.common.compat.versionCodeCompat
+import com.github.kr328.clash.service.util.SharedHttpClient
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -33,25 +34,40 @@ internal object ApkDownloader {
     private const val TAG = "ApkDownloader"
     private const val CACHE_DIR_NAME = "app-update"
     private const val STAGED_META_FILE = "staged-update.json"
+    private const val MAX_VERIFIED_CACHE_ENTRIES = 4
+
+    private data class VerifiedApkCacheKey(
+        val path: String,
+        val size: Long,
+        val mtime: Long,
+        val installedVersionCode: Long,
+    )
+
+    private val verifiedCacheLock = Any()
+    private val verifiedApkCache = object : LinkedHashMap<VerifiedApkCacheKey, Boolean>(8, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<VerifiedApkCacheKey, Boolean>?): Boolean =
+            size > MAX_VERIFIED_CACHE_ENTRIES
+    }
 
     private val json = Json {
         ignoreUnknownKeys = true
         isLenient = true
     }
 
-    private val http = OkHttpClient.Builder()
-        .connectTimeout(20, TimeUnit.SECONDS)
-        .readTimeout(5, TimeUnit.MINUTES)
-        .followRedirects(true)
-        .followSslRedirects(false)
-        .addNetworkInterceptor { chain ->
-            val req = chain.request()
-            if (!req.url.isHttps) {
-                throw IllegalStateException("拒绝非 HTTPS 下载连接：${req.url}")
+    private val http: OkHttpClient by lazy {
+        SharedHttpClient.base.newBuilder()
+            .readTimeout(5, TimeUnit.MINUTES)
+            .followRedirects(true)
+            .followSslRedirects(false)
+            .addNetworkInterceptor { chain ->
+                val req = chain.request()
+                if (!req.url.isHttps) {
+                    throw IllegalStateException("拒绝非 HTTPS 下载连接：${req.url}")
+                }
+                chain.proceed(req)
             }
-            chain.proceed(req)
-        }
-        .build()
+            .build()
+    }
 
     private fun cacheDir(context: Context): File {
         return File(context.cacheDir, CACHE_DIR_NAME)
@@ -133,7 +149,7 @@ internal object ApkDownloader {
             return null
         }
         return runCatching {
-            verifyDownloadedApk(context, apk)
+            verifyDownloadedApk(context, apk, packageInfo.versionCodeCompat)
             meta to apk
         }.getOrNull()
     }
@@ -159,6 +175,7 @@ internal object ApkDownloader {
         dir.listFiles()?.forEach { file ->
             val shouldKeep = keepFile != null && (file.name == keepFile || file.name == STAGED_META_FILE)
             if (!shouldKeep) {
+                evictVerifiedApkCache(file)
                 file.delete()
             }
         }
@@ -198,17 +215,21 @@ internal object ApkDownloader {
                 Log.i(TAG, "Starting APK download: $url")
                 downloadToFile(url, partFile, onProgress)
                 if (partFile.exists() && partFile.length() > 4L) {
-                    verifyDownloadedApk(context, partFile)
+                    val installedVersionCode = installedVersionCode(context)
+                    verifyDownloadedApk(context, partFile, installedVersionCode)
                     // Clear previous staged APKs/parts only after the new APK passes signature verification.
                     dir.listFiles()?.forEach { file ->
                         if (file.absolutePath != partFile.absolutePath) {
+                            evictVerifiedApkCache(file)
                             file.delete()
                         }
                     }
+                    evictVerifiedApkCache(partFile)
                     if (!partFile.renameTo(target)) {
                         partFile.copyTo(target, overwrite = true)
                         partFile.delete()
                     }
+                    recordVerifiedApkCache(target, installedVersionCode)
                     writeStagedMeta(
                         dir,
                         StagedUpdateMeta(
@@ -294,7 +315,62 @@ internal object ApkDownloader {
         return info.signatures?.map { it.toByteArray().toList() }?.toSet().orEmpty()
     }
 
-    private fun verifyDownloadedApk(context: Context, apkFile: File) {
+    private fun installedVersionCode(context: Context): Long = runCatching {
+        context.packageManager.getPackageInfo(context.packageName, 0).versionCodeCompat
+    }.getOrDefault(-1L)
+
+    private fun verifiedCacheKeyOf(apkFile: File, installedVersionCode: Long): VerifiedApkCacheKey? {
+        if (installedVersionCode < 0L) return null
+        val size = apkFile.length()
+        val mtime = apkFile.lastModified()
+        if (size <= 4L || mtime <= 0L) return null
+        val path = runCatching { apkFile.canonicalPath }.getOrElse { apkFile.absolutePath }
+        return VerifiedApkCacheKey(
+            path = path,
+            size = size,
+            mtime = mtime,
+            installedVersionCode = installedVersionCode,
+        )
+    }
+
+    private fun recordVerifiedApkCache(apkFile: File, installedVersionCode: Long) {
+        val key = verifiedCacheKeyOf(apkFile, installedVersionCode) ?: return
+        synchronized(verifiedCacheLock) {
+            verifiedApkCache[key] = true
+        }
+    }
+
+    private fun evictVerifiedApkCache(file: File) {
+        val path = runCatching { file.canonicalPath }.getOrElse { file.absolutePath }
+        synchronized(verifiedCacheLock) {
+            verifiedApkCache.keys.removeAll { it.path == path }
+        }
+    }
+
+    private fun verifyDownloadedApk(
+        context: Context,
+        apkFile: File,
+        installedVersionCode: Long = installedVersionCode(context),
+    ) {
+        val cacheKey = verifiedCacheKeyOf(apkFile, installedVersionCode)
+        if (cacheKey != null) {
+            val hit = synchronized(verifiedCacheLock) { verifiedApkCache.containsKey(cacheKey) }
+            if (hit) return
+        }
+        try {
+            verifyDownloadedApkUncached(context, apkFile)
+        } catch (error: Throwable) {
+            if (cacheKey != null) {
+                synchronized(verifiedCacheLock) { verifiedApkCache.remove(cacheKey) }
+            }
+            throw error
+        }
+        if (cacheKey != null) {
+            synchronized(verifiedCacheLock) { verifiedApkCache[cacheKey] = true }
+        }
+    }
+
+    private fun verifyDownloadedApkUncached(context: Context, apkFile: File) {
         val header = ByteArray(4)
         val readHeader = apkFile.inputStream().use { it.read(header) }
         if (readHeader < 4 ||
