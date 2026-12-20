@@ -129,8 +129,8 @@ func patchRuntimeLogLevel(level C.c_string) C.int {
 //export patchRuntimeFindProcessMode
 func patchRuntimeFindProcessMode(mode C.c_string) C.int {
 	key := strings.ToLower(strings.TrimSpace(C.GoString(mode)))
-	m, ok := process.FindProcessModeMapping[key]
-	if !ok {
+	var m process.FindProcessMode
+	if err := m.Set(key); err != nil {
 		return 0
 	}
 	mtunnel.SetFindProcessMode(m)
