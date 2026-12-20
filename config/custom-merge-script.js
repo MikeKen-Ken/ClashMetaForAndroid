@@ -48,7 +48,7 @@ const ENGLISH_REGION_FALLBACKS = [
   [/\b(?:Vietnam|Hanoi|Ho\s*Chi\s*Minh)\b/i, "🇻🇳"],
   [/\b(?:Philippines|Manila)\b/i, "🇵🇭"],
   [/\b(?:Indonesia|Jakarta)\b/i, "🇮🇩"],
-  [/\b(?:Brazil|Sao\s*Paulo)\b/i, "🇧🇷"],
+  [/\b(?:Brazil|S[aã]o\s*Paulo)\b/i, "🇧🇷"],
   [/\b(?:Dubai|UAE|Emirates)\b/i, "🇦🇪"],
   [/\b(?:Spain|Madrid|Barcelona)\b/i, "🇪🇸"],
   [/\b(?:Italy|Milan|Rome)\b/i, "🇮🇹"],
@@ -84,7 +84,7 @@ function main(sources, helpers) {
         continue;
       }
 
-      // 地区识别优先级：最后一个国旗 emoji（中转落地地区，防止「🇯🇵 深圳-东京」误判为 🇨🇳）
+      // 地区识别优先级：最后一个国旗 emoji（中转落地地区，防止「🇨🇳➡️🇯🇵 深圳-东京」误判为 🇨🇳）
       // → helpers.resolveFlag（中文关键字 / 行首国旗 / ISO 前缀） → 常见英文国家/城市名兜底
       const flag =
         extractExitFlagEmoji(rawProxy.name) ||

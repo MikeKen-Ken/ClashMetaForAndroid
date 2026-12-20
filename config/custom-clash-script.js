@@ -310,22 +310,9 @@ function main(config) {
                 return hit;
             };
 
-            const JAPAN_NAME_RE = /日本|东京|大阪|名古屋|京都|福冈|札幌|横滨|\b(?:Japan|Tokyo|Osaka)\b/i;
-            const JAPAN_CODE_RE = /(?:^|[^A-Za-z])(?:JP|JPN|NRT|HND|KIX)(?:$|[^A-Za-z])/i;
             const CHINA_MAINLAND_NAME_RE =
                 /中国(?!台湾|台北|高雄|台中|台南|新北|桃园|新竹|基隆|嘉义)|大陆|回国|\b(?:China|Mainland)\b/i;
             const CHINA_MAINLAND_CODE_RE = /(?:^|[^A-Za-z])CN(?!2)(?:$|[^A-Za-z])/i;
-
-            const isJapanNode = (proxy) => {
-                if (!isCleanProxyName(proxy)) {
-                    return false;
-                }
-                const exitFlag = extractExitRegionFlag(proxy);
-                if (exitFlag) {
-                    return exitFlag === "🇯🇵";
-                }
-                return JAPAN_NAME_RE.test(proxy) || JAPAN_CODE_RE.test(proxy);
-            };
 
             const isChinaMainlandNode = (proxy) => {
                 if (typeof proxy !== "string") {
@@ -660,34 +647,37 @@ function main(config) {
             config["proxy-groups"] = reorderProxyGroupsByTemplate(config["proxy-groups"], PROXY_GROUP_ORDER);
         }
 
-        /** raw 规则集分支：DustinWin mihomo-ruleset；custome-rule release（c-* 及带补丁的 games-cn） */
-        const RULESET_RAW_BASE = {
-            dustinwin: "https://raw.githubusercontent.com/DustinWin/ruleset_geodata/mihomo-ruleset",
-            custome: "https://raw.githubusercontent.com/MikeKen-Ken/custome-rule/release",
-        };
-        /** MetaCubeX/meta-rules-dat（v2fly geosite / geoip 每日生成）：geosite 与 geoip 分目录，URL 单独拼接 */
+        /** 自建规则集发布分支（MikeKen-Ken/custome-rule release：c-* 及一手源聚合编译的 games-cn / cn / trackerslist / ads） */
+        const CUSTOME_RAW_BASE = "https://raw.githubusercontent.com/MikeKen-Ken/custome-rule/release";
+        /** MetaCubeX/meta-rules-dat（v2fly geosite / Loyalsoldier geoip 每日生成）：geosite 与 geoip 分目录，URL 单独拼接 */
         const METACUBEX_GEO_BASE = "https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/meta/geo";
+        /** Loyalsoldier/geoip 原生 .mrs 发布分支 */
+        const LOYALSOLDIER_GEOIP_BASE = "https://raw.githubusercontent.com/Loyalsoldier/geoip/release/mrs";
 
-        /** 与 custome-rule release 文件名一致：c-* 自建 + 带补丁的 games-cn */
-        const CUSTOME_EXTRA_RULESETS = new Set(["games-cn"]);
+        /** 与 custome-rule release 文件名一致：c-* 自建 + 一手源聚合编译规则集 */
+        const CUSTOME_EXTRA_RULESETS = new Set(["games-cn", "cn", "trackerslist", "ads"]);
         const isCustomeRuleset = (name) => name.startsWith("c-") || CUSTOME_EXTRA_RULESETS.has(name);
 
         const ruleProvidersList = [
-            // https://github.com/DustinWin/ruleset_geodata/tree/mihomo-ruleset
-            ["fakeip-filter", "fakeip-filter.mrs", "domain", "mrs"],
-            ["private", "private.mrs", "domain", "mrs"],
-            ["privateip", "privateip.mrs", "ipcidr", "mrs"],
-            ["ads", "ads.mrs", "domain", "mrs"],
-            ["trackerslist", "trackerslist.mrs", "domain", "mrs"],
-            ["games-cn", "games-cn.mrs", "domain", "mrs"],
-            ["microsoft-cn", "microsoft-cn.mrs", "domain", "mrs"],
-            ["apple-cn", "apple-cn.mrs", "domain", "mrs"],
-            ["applications", "applications.list", "classical", "text"],
-            ["ai", "ai.mrs", "domain", "mrs"],
-            ["cn", "cn.mrs", "domain", "mrs"],
-            ["cnip", "cnip.mrs", "ipcidr", "mrs"],
+            // MetaCubeX/meta-rules-dat（v2fly / Loyalsoldier 一手活跃源，12 条）
+            ["private", "private.mrs", "domain", "mrs", 86400, `${METACUBEX_GEO_BASE}/geosite/private.mrs`],
+            ["privateip", "privateip.mrs", "ipcidr", "mrs", 86400, `${METACUBEX_GEO_BASE}/geoip/private.mrs`],
+            ["ntp", "category-ntp.mrs", "domain", "mrs", 86400, `${METACUBEX_GEO_BASE}/geosite/category-ntp.mrs`],
+            ["stun", "category-stun.mrs", "domain", "mrs", 86400, `${METACUBEX_GEO_BASE}/geosite/category-stun.mrs`],
+            ["microsoft-cn", "microsoft-cn.mrs", "domain", "mrs", 86400, `${METACUBEX_GEO_BASE}/geosite/microsoft@cn.mrs`],
+            ["apple-cn", "apple-cn.mrs", "domain", "mrs", 86400, `${METACUBEX_GEO_BASE}/geosite/apple@cn.mrs`],
+            ["ai", "ai.mrs", "domain", "mrs", 86400, `${METACUBEX_GEO_BASE}/geosite/category-ai-!cn.mrs`],
 
-            // fake-ip-filter 专用（dns.fake-ip-filter 引用；c-real-ip 由 CI 从 games 过滤并合并 plain 域名生成）
+            // Loyalsoldier/geoip 原生 .mrs（1 条）
+            ["cnip", "cnip.mrs", "ipcidr", "mrs", 86400, `${LOYALSOLDIER_GEOIP_BASE}/cn.mrs`],
+
+            // MikeKen-Ken/custome-rule 一手源聚合编译（4 条）
+            ["ads", "ads.mrs", "domain", "mrs", 86400],
+            ["trackerslist", "trackerslist.mrs", "domain", "mrs", 86400],
+            ["games-cn", "games-cn.mrs", "domain", "mrs", 28800],
+            ["cn", "cn.mrs", "domain", "mrs", 86400],
+
+            // fake-ip-filter 专用（dns.fake-ip-filter 引用；c-real-ip 由 CI 从 MetaCubeX 游戏列表过滤 Steam 域并合并国内补丁生成）
             ["c-real-ip", "c-real-ip.mrs", "domain", "mrs"],
 
             ["c-reject", "c-reject.mrs", "domain", "mrs"],
@@ -705,44 +695,57 @@ function main(config) {
             ["c-dir", "c-dir.mrs", "domain", "mrs"],
             ["c-dl", "c-dl.mrs", "domain", "mrs"],
 
-            // Telegram（MetaCubeX geosite + DustinWin telegramip）→ Download 组
+            // Telegram（MetaCubeX geosite + geoip）→ Download 组
             ["telegram", "telegram.mrs", "domain", "mrs", 86400, `${METACUBEX_GEO_BASE}/geosite/telegram.mrs`],
-            ["telegramip", "telegramip.mrs", "ipcidr", "mrs", 86400],
+            ["telegramip", "telegramip.mrs", "ipcidr", "mrs", 86400, `${METACUBEX_GEO_BASE}/geoip/telegram.mrs`],
 
             // 容器镜像仓库（Docker / GHCR / GCR / Quay 等，仅 9 条纯镜像域名）→ Download 组
             ["container", "category-container.mrs", "domain", "mrs", 86400, `${METACUBEX_GEO_BASE}/geosite/category-container.mrs`],
 
             // Google 系（MetaCubeX meta-rules-dat）：geosite:google 已含 YouTube / Gemini / Drive / googleapis.cn
-            // 第 6 项为完整 URL，覆盖默认 `${base}/${filename}` 拼接
+            // 第 6 项为完整 URL，覆盖默认 `${CUSTOME_RAW_BASE}/${filename}` 拼接
             ["google", "google.mrs", "domain", "mrs", 86400, `${METACUBEX_GEO_BASE}/geosite/google.mrs`],
             ["googleip", "googleip.mrs", "ipcidr", "mrs", 86400, `${METACUBEX_GEO_BASE}/geoip/google.mrs`],
         ];
 
-        const resolveRulesetBase = (name) =>
-            isCustomeRuleset(name) ? RULESET_RAW_BASE.custome : RULESET_RAW_BASE.dustinwin;
+        const resolveRulesetBase = (name) => {
+            if (isCustomeRuleset(name)) {
+                return CUSTOME_RAW_BASE;
+            }
+            return "";
+        };
 
         const DAILY_UPSTREAM_RULESETS = new Set([
-            "fakeip-filter",
             "private",
             "privateip",
+            "ntp",
+            "stun",
             "ads",
             "trackerslist",
             "microsoft-cn",
             "apple-cn",
-            "applications",
             "ai",
             "cn",
             "cnip",
+            "telegram",
+            "telegramip",
+            "container",
+            "google",
+            "googleip",
         ]);
 
         // 每个 provider 间隔错开 2 分钟，平滑并发 TLS 请求与解析期内存/GC 峰值（rule-providers 刷新仅持单 provider loadBufMutex，不持 tunnel.configMux）
-        // 元组第 5 项可指定 interval（秒）；上游日更规则集设为 86400s（24h），自建 c-* / games-cn 保留 28800s（8h）
+        // 元组第 5 项可指定基础 interval（秒）；上游日更规则集基础 86400s（24h），自建 c-* / games-cn 基础 28800s（8h），再叠加 index * 120s 错峰
         config["rule-providers"] = Object.fromEntries(
             ruleProvidersList.map(
                 ([name, filename, behavior, format, intervalOverride, urlOverride], index) => {
                     const base = resolveRulesetBase(name);
                     const defaultInterval = DAILY_UPSTREAM_RULESETS.has(name) ? 86400 : 28800;
-                    const interval = intervalOverride ?? defaultInterval + index * 120;
+                    const interval = (intervalOverride ?? defaultInterval) + index * 120;
+                    const url = urlOverride ?? (base ? `${base}/${filename}` : "");
+                    if (!url) {
+                        throw new Error(`Rule provider "${name}" is missing a download URL`);
+                    }
                     return [
                         name,
                         {
@@ -750,7 +753,7 @@ function main(config) {
                             behavior,
                             format,
                             path: `./ruleset/${filename}`,
-                            url: urlOverride ?? `${base}/${filename}`,
+                            url,
                             interval,
                         },
                     ];
@@ -782,18 +785,20 @@ function main(config) {
          */
         const RULE_PIPELINE = [
             { kind: "reject", name: "c-reject" },
-            { kind: "reject", name: "c-proc-rej" },
 
-            {
-                kind: "direct",
-                names: ["private", "privateip", "c-proc-wl-dir", "c-wl-dir"],
-            },
+            // 私网优先于进程规则，避免 LAN 流量及 Android 端触发无谓的进程/UID 查询
+            { kind: "direct", names: ["private", "privateip"] },
+            { kind: "reject", name: "c-proc-rej" },
+            { kind: "direct", names: ["c-proc-wl-dir", "c-wl-dir"] },
 
             // c-wl-pxy.yaml 当前为空，与上方 ruleProvidersList 保持同步注释
             // { kind: "proxy", name: "c-wl-pxy", target: AUTO },
 
             // 广告拦截优先于 Google 组：doubleclick 等 Google 广告域名仍走 REJECT
             { kind: "reject", name: "ads" },
+
+            // 容器镜像仓库（含 +.gcr.io）前移至 google 之前，避免 GCR 大流量被 Google 高价值节点截胡
+            { kind: "proxy", name: "container", target: DOWNLOAD },
 
             // Google 系：域名 + Google IP 段 + Google 进程 → Google 组（支持 Google 的地区节点）
             // 位于 c-dir 之前：想让某个 Google 域名直连，须写进 c-wl-dir（c-dir 不会生效）
@@ -813,7 +818,6 @@ function main(config) {
             {
                 kind: "direct",
                 names: [
-                    "applications",
                     "games-cn",
                     "microsoft-cn",
                     "apple-cn",
@@ -822,8 +826,6 @@ function main(config) {
                     "cnip",
                 ],
             },
-
-            { kind: "proxy", name: "container", target: DOWNLOAD },
 
             { kind: "footer" },
         ];
@@ -857,23 +859,70 @@ function main(config) {
         config.rules = [...localRules, ...pipelineRules];
 
         if (Array.isArray(config?.dns?.["fake-ip-filter"])) {
-            const legacyRuleRe = /^RULE-SET\s*,\s*c-real-ip-kw\s*,\s*real-ip$/i;
+            const legacyKwRuleRe = /^RULE-SET\s*,\s*c-real-ip-kw\s*,\s*real-ip$/i;
+            const legacyFakeipRuleRe = /^RULE-SET\s*,\s*fakeip-filter\s*,\s*real-ip$/i;
             const steamcloudRule = "DOMAIN-KEYWORD,steamcloud,real-ip";
+            const expandedFakeipRules = [
+                "RULE-SET,private,real-ip",
+                "RULE-SET,ntp,real-ip",
+                "RULE-SET,stun,real-ip",
+                "DOMAIN-WILDCARD,time.*.com,real-ip",
+                "DOMAIN-WILDCARD,ntp.*.com,real-ip",
+                "DOMAIN-WILDCARD,stun.*.*,real-ip",
+                "DOMAIN-WILDCARD,stun.*.*.*,real-ip",
+            ];
             const seen = new Set();
             const migrated = [];
-            for (const entry of config.dns["fake-ip-filter"]) {
-                const next =
-                    typeof entry === "string" && legacyRuleRe.test(entry.trim())
-                        ? steamcloudRule
-                        : entry;
-                if (typeof next === "string") {
-                    const key = next.trim();
-                    if (seen.has(key)) continue;
+            const pushUnique = (item) => {
+                if (typeof item === "string") {
+                    const key = item.trim();
+                    if (seen.has(key)) return;
                     seen.add(key);
                 }
-                migrated.push(next);
+                migrated.push(item);
+            };
+            for (const entry of config.dns["fake-ip-filter"]) {
+                if (typeof entry === "string") {
+                    const trimmed = entry.trim();
+                    if (legacyKwRuleRe.test(trimmed)) {
+                        pushUnique(steamcloudRule);
+                        continue;
+                    }
+                    if (legacyFakeipRuleRe.test(trimmed)) {
+                        expandedFakeipRules.forEach(pushUnique);
+                        continue;
+                    }
+                }
+                pushUnique(entry);
             }
             config.dns["fake-ip-filter"] = migrated;
+        }
+
+        // 兼容旧版 Merge 文件中仍残留于 dns.nameserver-policy 的 rule-set:...,fakeip-filter,... 引用，保持键顺序不变
+        if (
+            config?.dns?.["nameserver-policy"] &&
+            typeof config.dns["nameserver-policy"] === "object" &&
+            !Array.isArray(config.dns["nameserver-policy"])
+        ) {
+            const migratedPolicy = {};
+            for (const [key, value] of Object.entries(config.dns["nameserver-policy"])) {
+                if (/^rule-set\s*:/i.test(key)) {
+                    const colonIdx = key.indexOf(":");
+                    const prefix = key.slice(0, colonIdx + 1);
+                    const sets = key
+                        .slice(colonIdx + 1)
+                        .split(",")
+                        .map((s) => s.trim())
+                        .filter((s) => s && s.toLowerCase() !== "fakeip-filter");
+                    if (sets.length === 0) {
+                        continue;
+                    }
+                    migratedPolicy[`${prefix}${sets.join(",")}`] = value;
+                } else {
+                    migratedPolicy[key] = value;
+                }
+            }
+            config.dns["nameserver-policy"] = migratedPolicy;
         }
 
         if (config.proxies) {

@@ -43,13 +43,11 @@ internal object AppUpdateChecker {
     private val METADATA_URLS = listOf(
         "$RELEASE_DOWNLOAD_BASE/output-metadata.json",
         "https://gh-proxy.com/$RELEASE_DOWNLOAD_BASE/output-metadata.json",
-        "https://mirror.ghproxy.com/$RELEASE_DOWNLOAD_BASE/output-metadata.json",
     )
 
     private val API_URLS = listOf(
         RELEASE_API,
         "https://gh-proxy.com/$RELEASE_API",
-        "https://mirror.ghproxy.com/$RELEASE_API",
     )
 
     private val json = Json {
@@ -283,7 +281,6 @@ internal object AppUpdateChecker {
         return listOf(
             direct,
             "https://gh-proxy.com/$direct",
-            "https://mirror.ghproxy.com/$direct",
         ).distinct()
     }
 
@@ -327,7 +324,6 @@ internal object AppUpdateChecker {
             add(primaryUrl)
             if (primaryUrl.startsWith("https://github.com/")) {
                 add("https://gh-proxy.com/$primaryUrl")
-                add("https://mirror.ghproxy.com/$primaryUrl")
             }
         }.distinct()
         for (url in candidates) {

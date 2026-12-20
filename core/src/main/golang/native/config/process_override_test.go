@@ -110,3 +110,75 @@ func TestModeOverridesClearBothPoliciesAndAdsRule(t *testing.T) {
 		})
 	}
 }
+
+func TestDirectModeSwitchesNameserverToDirectAndGlobalKeepsOriginal(t *testing.T) {
+	directCfg := newModeOverrideTestConfig(T.Direct)
+	directCfg.DNS.NameServer = []string{"https://1.1.1.1/dns-query"}
+	directCfg.DNS.DirectNameServer = []string{"https://223.5.5.5/dns-query"}
+	directCfg.DNS.Fallback = []string{"https://8.8.8.8/dns-query"}
+	if err := patchDirectGlobalMode(directCfg, ""); err != nil {
+		t.Fatal(err)
+	}
+	if len(directCfg.DNS.NameServer) != 1 || directCfg.DNS.NameServer[0] != "https://223.5.5.5/dns-query" {
+		t.Fatalf("direct mode nameserver = %v, want [https://223.5.5.5/dns-query]", directCfg.DNS.NameServer)
+	}
+	if directCfg.DNS.Fallback != nil {
+		t.Fatalf("direct mode fallback = %v, want nil", directCfg.DNS.Fallback)
+	}
+
+	fallbackCfg := newModeOverrideTestConfig(T.Direct)
+	fallbackCfg.DNS.NameServer = []string{"https://1.1.1.1/dns-query"}
+	fallbackCfg.DNS.DefaultNameserver = []string{"tls://223.5.5.5:853"}
+	if err := patchDirectGlobalMode(fallbackCfg, ""); err != nil {
+		t.Fatal(err)
+	}
+	if len(fallbackCfg.DNS.NameServer) != 1 || fallbackCfg.DNS.NameServer[0] != "tls://223.5.5.5:853" {
+		t.Fatalf("direct fallback nameserver = %v, want [tls://223.5.5.5:853]", fallbackCfg.DNS.NameServer)
+	}
+
+	globalCfg := newModeOverrideTestConfig(T.Global)
+	globalCfg.DNS.NameServer = []string{"https://1.1.1.1/dns-query"}
+	globalCfg.DNS.DirectNameServer = []string{"https://223.5.5.5/dns-query"}
+	globalCfg.DNS.Fallback = []string{"https://8.8.8.8/dns-query"}
+	if err := patchDirectGlobalMode(globalCfg, ""); err != nil {
+		t.Fatal(err)
+	}
+	if len(globalCfg.DNS.NameServer) != 1 || globalCfg.DNS.NameServer[0] != "https://1.1.1.1/dns-query" {
+		t.Fatalf("global mode nameserver = %v, want [https://1.1.1.1/dns-query]", globalCfg.DNS.NameServer)
+	}
+	if len(globalCfg.DNS.Fallback) != 1 || globalCfg.DNS.Fallback[0] != "https://8.8.8.8/dns-query" {
+		t.Fatalf("global mode fallback = %v, want [https://8.8.8.8/dns-query]", globalCfg.DNS.Fallback)
+	}
+}
+
+func TestDefaultProxyAdsRuleInsertIndexBeforeGoogle(t *testing.T) {
+	afterWl := []string{
+		"RULE-SET,privateip,Direct,no-resolve",
+		"RULE-SET,c-wl-dir,Direct",
+		"RULE-SET,google,Google",
+		"RULE-SET,trackerslist,Direct",
+		"MATCH,Final",
+	}
+	if got := defaultProxyAdsRuleInsertIndex(afterWl); got != 2 {
+		t.Fatalf("after c-wl-dir index = %d, want 2", got)
+	}
+
+	beforeGoogle := []string{
+		"AND,((NETWORK,UDP),(DST-PORT,443),(RULE-SET,google)),REJECT",
+		"RULE-SET,google,Google",
+		"RULE-SET,trackerslist,Direct",
+		"MATCH,Final",
+	}
+	if got := defaultProxyAdsRuleInsertIndex(beforeGoogle); got != 0 {
+		t.Fatalf("before google index = %d, want 0", got)
+	}
+
+	afterPrivateIP := []string{
+		"RULE-SET,privateip,Direct,no-resolve",
+		"RULE-SET,cn,Direct",
+		"MATCH,Final",
+	}
+	if got := defaultProxyAdsRuleInsertIndex(afterPrivateIP); got != 1 {
+		t.Fatalf("after privateip index = %d, want 1", got)
+	}
+}

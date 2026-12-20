@@ -17,13 +17,37 @@ dns:
   use-hosts: false
   use-system-hosts: false
   
-  # 显式开启 rule 模式
+  # 显式开启 rule 模式（拆分 MetaCubeX private/ntp/stun + 自建国内 c-real-ip + 内联通配与海外非国内域）
   fake-ip-filter-mode: rule
   fake-ip-filter:
-    - RULE-SET,fakeip-filter,real-ip
+    - RULE-SET,private,real-ip
+    - RULE-SET,ntp,real-ip
+    - RULE-SET,stun,real-ip
     - RULE-SET,trackerslist,real-ip
     - RULE-SET,c-real-ip,real-ip
+    - DOMAIN-WILDCARD,time.*.com,real-ip
+    - DOMAIN-WILDCARD,ntp.*.com,real-ip
+    - DOMAIN-WILDCARD,stun.*.*,real-ip
+    - DOMAIN-WILDCARD,stun.*.*.*,real-ip
     - DOMAIN-KEYWORD,steamcloud,real-ip
+    # 海外非国内 real-ip 精准条目（避免放进走国内 DNS 的 c-real-ip）
+    - DOMAIN,lens.l.google.com,real-ip
+    - DOMAIN-SUFFIX,srv.nintendo.net,real-ip
+    - DOMAIN-SUFFIX,cdn.nintendo.net,real-ip
+    - DOMAIN,xnotify.xboxlive.com,real-ip
+    - DOMAIN-SUFFIX,battle.net,real-ip
+    - DOMAIN-SUFFIX,square-enix.com,real-ip
+    - DOMAIN-SUFFIX,ffxiv.com,real-ip
+    - DOMAIN-SUFFIX,finalfantasyxiv.com,real-ip
+    - DOMAIN-SUFFIX,wargaming.net,real-ip
+    - DOMAIN,mesu.apple.com,real-ip
+    - DOMAIN,swcdn.apple.com,real-ip
+    - DOMAIN,swdist.apple.com,real-ip
+    - DOMAIN,swdownload.apple.com,real-ip
+    - DOMAIN,swquery.apple.com,real-ip
+    - DOMAIN,swscan.apple.com,real-ip
+    - DOMAIN-SUFFIX,3gppnetwork.org,real-ip
+    - DOMAIN-SUFFIX,dynv6.net,real-ip
     - MATCH,fake-ip
 
   default-nameserver:
@@ -43,7 +67,7 @@ dns:
     - tls://1.0.0.1:853
 
   direct-nameserver:
-    - https://dns.alidns.com/dns-query
+    - https://223.5.5.5/dns-query
     - https://120.53.53.53/dns-query
     - tls://223.5.5.5:853
 
@@ -52,7 +76,14 @@ dns:
       - https://223.5.5.5/dns-query#DIRECT
       - https://120.53.53.53/dns-query#DIRECT
       - tls://223.5.5.5:853#DIRECT
-    "rule-set:cn,private,c-wl-dir,c-dir,c-real-ip,fakeip-filter,trackerslist,games-cn,microsoft-cn,apple-cn":
+    # 代理覆盖集优先于 cn / apple-cn，防止 c-pxy / c-jp / google / ai 中的交叉域名泄露给国内 DNS
+    "rule-set:c-pxy,c-jp,google,ai":
+      - https://1.1.1.1/dns-query
+      - https://8.8.8.8/dns-query
+      - https://9.9.9.9/dns-query
+      - tls://1.0.0.1:853
+    # 仅国内规则集走国内 #DIRECT DNS（不含 ntp / stun，避免海外 STUN/NTP 被国内 DNS 污染）
+    "rule-set:cn,private,c-wl-dir,c-dir,c-real-ip,trackerslist,games-cn,microsoft-cn,apple-cn":
       - https://223.5.5.5/dns-query#DIRECT
       - https://120.53.53.53/dns-query#DIRECT
       - tls://223.5.5.5:853#DIRECT

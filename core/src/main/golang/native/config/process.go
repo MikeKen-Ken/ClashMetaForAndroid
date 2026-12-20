@@ -237,7 +237,7 @@ func patchDirectGlobalMode(cfg *config.RawConfig, extendedMode string) error {
 
 // patchDirectGlobalModeWithMeta: when session mode is direct/global/offline, force mode=rule and override rules
 // so that traffic uses MATCH,Direct / MATCH,Auto / MATCH,REJECT (falling back when Direct/Auto groups are absent).
-// 不修改 dns.nameserver / nameserver，保留配置原有 DNS。
+// 直连模式下同时将 dns.nameserver 切换为 direct-nameserver（回退 default-nameserver），避免 respect-rules: true 时直连访问海外 DoH/DoT 断网。
 func patchDirectGlobalModeWithMeta(cfg *config.RawConfig, extendedMode string, meta *ProcessedConfigMeta) error {
 	if extendedMode == extendedUiModeOffline {
 		if meta != nil {
@@ -260,7 +260,13 @@ func patchDirectGlobalModeWithMeta(cfg *config.RawConfig, extendedMode string, m
 		cfg.Rule = []string{"MATCH," + resolveDirectTarget(cfg)}
 		cfg.DNS.NameServerPolicy = nil
 		cfg.DNS.ProxyServerNameserverPolicy = nil
-		log.Infoln("Applied direct mode overrides (rules)")
+		cfg.DNS.Fallback = nil
+		if len(cfg.DNS.DirectNameServer) > 0 {
+			cfg.DNS.NameServer = slices.Clone(cfg.DNS.DirectNameServer)
+		} else if len(cfg.DNS.DefaultNameserver) > 0 {
+			cfg.DNS.NameServer = slices.Clone(cfg.DNS.DefaultNameserver)
+		}
+		log.Infoln("Applied direct mode overrides (rules + direct DNS)")
 	case T.Global:
 		if meta != nil {
 			meta.NonProxyMode = false
@@ -457,7 +463,19 @@ func patchProxyAdsBlockWithMeta(cfg *config.RawConfig, profileDir string, meta *
 func defaultProxyAdsRuleInsertIndex(rules []string) int {
 	for i, rule := range rules {
 		t := strings.TrimSpace(rule)
-		if strings.HasPrefix(t, "RULE-SET,trackerslist,") {
+		if strings.HasPrefix(t, "RULE-SET,c-wl-dir,") {
+			return intMin(i+1, len(rules))
+		}
+	}
+	for i, rule := range rules {
+		t := strings.TrimSpace(rule)
+		if strings.HasPrefix(t, "RULE-SET,google,") || strings.Contains(t, "(RULE-SET,google)") || strings.Contains(t, "(RULE-SET,google,") {
+			return i
+		}
+	}
+	for i, rule := range rules {
+		t := strings.TrimSpace(rule)
+		if strings.HasPrefix(t, "RULE-SET,privateip,") {
 			return intMin(i+1, len(rules))
 		}
 	}
