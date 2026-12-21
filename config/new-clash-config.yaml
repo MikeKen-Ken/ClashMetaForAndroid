@@ -9,6 +9,8 @@ dns:
   enhanced-mode: fake-ip
   respect-rules: true
   ipv6: false
+  # 官方警告：严禁将 prefer-h3: true 与 respect-rules: true 同时开启（可能触发 DNS 解析死锁）。
+  # scripts/audit-dns-config.mjs 会阻断该危险组合。
   prefer-h3: false
   listen: '127.0.0.1:1053'
   fake-ip-range: 198.18.0.1/16
@@ -54,6 +56,19 @@ dns:
     - tls://223.5.5.5:853
     - https://223.5.5.5/dns-query
     - https://120.53.53.53/dns-query
+
+  # 可选参考（默认注释关闭）：DoQ (DNS over QUIC) 与节点级 ECH (Encrypted Client Hello)
+  # 1) DoQ：仅在确认出口网络稳定放行 UDP/853 时按需替换到 nameserver / direct-nameserver；
+  #    注意 default-nameserver 仍须仅填写纯 IP（不可使用域名）。
+  #    - quic://dns.quad9.net:853
+  #    - quic://dns.adguard-dns.com:853
+  #    - quic://dns.alidns.com:853#DIRECT
+  # 2) ECH（字段与 core/src/foss/golang/clash/adapter/outbound/ech.go 一致，配置在具体节点 proxies[] 下）：
+  #    ech-opts:
+  #      enable: true
+  #      # 可选：留空时自动经 proxy-server-nameserver 查询 HTTPS 记录；也可填 base64 编码的 ECHConfigList
+  #      # config: REPLACE_WITH_BASE64_ECH_CONFIG
+  #      # query-server-name: cloudflare-ech.com
 
   proxy-server-nameserver:
     - https://223.5.5.5/dns-query

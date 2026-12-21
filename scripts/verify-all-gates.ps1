@@ -33,7 +33,13 @@ $javaExe = Resolve-Java17OrNewer
 $javaHomeDir = Split-Path (Split-Path $javaExe -Parent) -Parent
 $sdkDir = if ($env:ANDROID_HOME) { $env:ANDROID_HOME } else { Join-Path $env:LOCALAPPDATA 'Android/Sdk' }
 
-Write-Host '[1/6] Running Mihomo core regression tests...' -ForegroundColor Cyan
+Write-Host '[1/7] Running static DNS leak audit & JS clash script regression tests...' -ForegroundColor Cyan
+& node (Join-Path $PSScriptRoot 'audit-dns-config.mjs')
+if ($LASTEXITCODE -ne 0) { throw 'Static DNS audit failed.' }
+& node --test (Join-Path $PSScriptRoot 'test-dns-audit.mjs') (Join-Path $PSScriptRoot 'test-clash-script.mjs')
+if ($LASTEXITCODE -ne 0) { throw 'DNS audit / Clash script Node tests failed.' }
+
+Write-Host '[2/7] Running Mihomo core regression tests...' -ForegroundColor Cyan
 Push-Location (Join-Path $root 'core/src/foss/golang/clash')
 try {
     & go test -count=1 ./networkrecovery ./adapter ./adapter/outboundgroup ./adapter/provider ./dns ./hub/route ./hub/executor ./component/pool ./listener/sing_tun ./tunnel/statistic ./component/sniffer
@@ -42,7 +48,7 @@ try {
     Pop-Location
 }
 
-Write-Host '[2/6] Running parent Go native regression tests & benchmarks...' -ForegroundColor Cyan
+Write-Host '[3/7] Running parent Go native regression tests & benchmarks...' -ForegroundColor Cyan
 Push-Location (Join-Path $root 'core/src/foss/golang')
 try {
     & go test -count=1 cfa/native/connectivity cfa/native/tunnel cfa/native/diaglog
@@ -59,7 +65,7 @@ if (-not $SkipAndroidNdk) {
     $ndkBin = Join-Path $sdkDir 'ndk/27.2.12479018/toolchains/llvm/prebuilt/windows-x86_64/bin'
     $ndkSysroot = Join-Path $sdkDir 'ndk/27.2.12479018/toolchains/llvm/prebuilt/windows-x86_64/sysroot'
     if (Test-Path -LiteralPath (Join-Path $ndkBin 'clang.exe')) {
-        Write-Host '[3/6] Verifying Android arm64-v8a CGO libclash.so + JNI C libbridge.so compile & link...' -ForegroundColor Cyan
+        Write-Host '[4/7] Verifying Android arm64-v8a CGO libclash.so + JNI C libbridge.so compile & link...' -ForegroundColor Cyan
         $ndkOut = Join-Path $env:TEMP ('opencode-ndk-gate-' + [guid]::NewGuid().ToString('N'))
         New-Item -ItemType Directory -Force -Path $ndkOut | Out-Null
         try {
@@ -92,7 +98,7 @@ if (-not $SkipAndroidNdk) {
     }
 }
 
-Write-Host '[4/6] Running isolated JVM/Rust scripts & connection row benchmark...' -ForegroundColor Cyan
+Write-Host '[5/7] Running isolated JVM/Rust scripts & connection row benchmark...' -ForegroundColor Cyan
 & pwsh -NoProfile -File (Join-Path $PSScriptRoot 'test-connection-rows.ps1') -Java $javaExe -Benchmark:$RunBenchmarks
 if ($LASTEXITCODE -ne 0) { throw 'test-connection-rows.ps1 failed.' }
 & pwsh -NoProfile -File (Join-Path $PSScriptRoot 'test-network-health.ps1') -Java $javaExe -DownloadDependencies
@@ -100,7 +106,7 @@ if ($LASTEXITCODE -ne 0) { throw 'test-network-health.ps1 failed.' }
 & pwsh -NoProfile -File (Join-Path $PSScriptRoot 'test-desktop-network-policy.ps1')
 if ($LASTEXITCODE -ne 0) { throw 'test-desktop-network-policy.ps1 failed.' }
 
-Write-Host '[5/6] Running desktop submodule (clash-verge-rev) TS/Node/Vendored-Parity/Rust gates...' -ForegroundColor Cyan
+Write-Host '[6/7] Running desktop submodule (clash-verge-rev) TS/Node/Vendored-Parity/Rust gates...' -ForegroundColor Cyan
 Push-Location (Join-Path $root 'clash-verge-rev')
 try {
     & corepack pnpm exec tsc --noEmit
@@ -127,7 +133,7 @@ try {
 }
 
 if (-not $SkipGradle) {
-    Write-Host '[6/6] Running Android Gradle unit tests & Kotlin compilation...' -ForegroundColor Cyan
+    Write-Host '[7/7] Running Android Gradle unit tests & Kotlin compilation...' -ForegroundColor Cyan
     $tempGradleHome = Join-Path $env:TEMP 'opencode-clash-gradle-home'
     New-Item -ItemType Directory -Force -Path $tempGradleHome | Out-Null
     $userGradle = if ($env:GRADLE_USER_HOME) { $env:GRADLE_USER_HOME } else { Join-Path $env:USERPROFILE '.gradle' }

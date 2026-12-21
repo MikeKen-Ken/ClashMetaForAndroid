@@ -4,6 +4,21 @@ function main(config) {
     const FALLBACK = "Final";
     /** 是否屏蔽走代理的 UDP 443 (QUIC/HTTP3)，避免经 UDP 黑洞或 TCP-over-TCP 节点拉视频卡死并毫秒级回退 TCP */
     const REJECT_PROXY_QUIC = true;
+    /** 规则源镜像模式："github"（默认，保持 raw.githubusercontent.com 零回归）| "jsdelivr" | "custom" */
+    const RULE_PROVIDER_MIRROR_MODE = "github";
+    /**
+     * 自定义镜像前缀（仅 RULE_PROVIDER_MIRROR_MODE === "custom" 时生效）。
+     * - 以 "/gh" 结尾（如 "https://fastly.jsdelivr.net/gh"）时按 jsDelivr 格式拼接："<prefix>/<repo>@<branch>/<subPath>"
+     * - 否则按 GitHub raw 代理格式拼接："<prefix>/https://raw.githubusercontent.com/<repo>/<branch>/<subPath>"
+     */
+    const RULE_PROVIDER_CUSTOM_MIRROR_PREFIX = "";
+    /** 可选：零内核改动 Tailscale 共存开关（启用前请参考 config/tailscale-coexist.example.yaml 添加 TAILSCALE 出站，严禁加 dialer-proxy） */
+    const ENABLE_TAILSCALE_COEXIST = false;
+    const TAILSCALE_PROXY_NAME = "TAILSCALE";
+    /** 可选：配合 REJECT_PROXY_QUIC = true，跳过 UDP/443 REJECT 注入的规则集名称列表（默认空数组 100% 零回归） */
+    const ALLOW_PROXY_QUIC_RULESETS = [];
+    /** 可选：配合 REJECT_PROXY_QUIC = true，在拦截前通过 NOT 排除保留原始策略组路由的放行域名后缀列表（默认空数组 100% 零回归） */
+    const ALLOW_PROXY_QUIC_DOMAINS = [];
     /** 收录所有支持 Google（含 Gemini / AI Studio / Antigravity）的地区节点：Google 系 + AI / Unity / DeepSeek 统一走这里 */
     const GOOGLE = "Google";
     /** 下载/大流量入口（select）：默认 Download-Auto，可手动秒切 Auto 作为逃生口 */
@@ -647,12 +662,39 @@ function main(config) {
             config["proxy-groups"] = reorderProxyGroupsByTemplate(config["proxy-groups"], PROXY_GROUP_ORDER);
         }
 
+        /**
+         * 统一构造规则源基址 URL。
+         * @param {string} repo 例如 "MetaCubeX/meta-rules-dat"
+         * @param {string} branch 例如 "meta" / "release"
+         * @param {string} subPath 可选子路径，例如 "geo" / "mrs" / ""
+         */
+        const resolveRuleProviderBase = (repo, branch, subPath = "") => {
+            const cleanSubPath = String(subPath || "").replace(/^\/+|\/+$/g, "");
+            const suffix = cleanSubPath ? `/${cleanSubPath}` : "";
+            if (RULE_PROVIDER_MIRROR_MODE === "jsdelivr") {
+                return `https://cdn.jsdelivr.net/gh/${repo}@${branch}${suffix}`;
+            }
+            if (RULE_PROVIDER_MIRROR_MODE === "custom") {
+                const prefix = RULE_PROVIDER_CUSTOM_MIRROR_PREFIX.trim().replace(/\/+$/, "");
+                if (!prefix) {
+                    throw new Error(
+                        'RULE_PROVIDER_MIRROR_MODE="custom" requires a non-empty RULE_PROVIDER_CUSTOM_MIRROR_PREFIX'
+                    );
+                }
+                if (prefix.endsWith("/gh")) {
+                    return `${prefix}/${repo}@${branch}${suffix}`;
+                }
+                return `${prefix}/https://raw.githubusercontent.com/${repo}/${branch}${suffix}`;
+            }
+            return `https://raw.githubusercontent.com/${repo}/${branch}${suffix}`;
+        };
+
         /** 自建规则集发布分支（MikeKen-Ken/custome-rule release：c-* 及一手源聚合编译的 games-cn / cn / trackerslist / ads） */
-        const CUSTOME_RAW_BASE = "https://raw.githubusercontent.com/MikeKen-Ken/custome-rule/release";
+        const CUSTOME_RAW_BASE = resolveRuleProviderBase("MikeKen-Ken/custome-rule", "release", "");
         /** MetaCubeX/meta-rules-dat（v2fly geosite / Loyalsoldier geoip 每日生成）：geosite 与 geoip 分目录，URL 单独拼接 */
-        const METACUBEX_GEO_BASE = "https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/meta/geo";
+        const METACUBEX_GEO_BASE = resolveRuleProviderBase("MetaCubeX/meta-rules-dat", "meta", "geo");
         /** Loyalsoldier/geoip 原生 .mrs 发布分支 */
-        const LOYALSOLDIER_GEOIP_BASE = "https://raw.githubusercontent.com/Loyalsoldier/geoip/release/mrs";
+        const LOYALSOLDIER_GEOIP_BASE = resolveRuleProviderBase("Loyalsoldier/geoip", "release", "mrs");
 
         /** 与 custome-rule release 文件名一致：c-* 自建 + 一手源聚合编译规则集 */
         const CUSTOME_EXTRA_RULESETS = new Set(["games-cn", "cn", "trackerslist", "ads"]);
@@ -771,10 +813,30 @@ function main(config) {
                 ? `RULE-SET,${setName},${target},no-resolve`
                 : `RULE-SET,${setName},${target}`;
 
-        const formatProxyQuicRejectRule = (setName) =>
-            ipCidrRuleSets.has(setName)
-                ? `AND,((NETWORK,UDP),(DST-PORT,443),(RULE-SET,${setName},no-resolve)),REJECT`
-                : `AND,((NETWORK,UDP),(DST-PORT,443),(RULE-SET,${setName})),REJECT`;
+        const allowQuicRuleSetNames = new Set(
+            ALLOW_PROXY_QUIC_RULESETS.map((name) => String(name || "").trim()).filter(Boolean)
+        );
+        const allowQuicDomainMatchers = ALLOW_PROXY_QUIC_DOMAINS.map((domain) =>
+            String(domain || "")
+                .trim()
+                .replace(/^\+\./, "")
+                .replace(/^\./, "")
+                .toLowerCase()
+        )
+            .filter(Boolean)
+            .map((host) => `(NOT,((DOMAIN-SUFFIX,${host})))`);
+
+        const formatProxyQuicRejectRule = (setName) => {
+            const parts = ["(NETWORK,UDP)", "(DST-PORT,443)", ...allowQuicDomainMatchers];
+            if (setName) {
+                parts.push(
+                    ipCidrRuleSets.has(setName)
+                        ? `(RULE-SET,${setName},no-resolve)`
+                        : `(RULE-SET,${setName})`
+                );
+            }
+            return `AND,(${parts.join(",")}),REJECT`;
+        };
 
         /**
          * 连接规则流水线：数组顺序即匹配优先级。
@@ -841,14 +903,14 @@ function main(config) {
                 case "proxy": {
                     const names = entry.names ?? [entry.name];
                     return names.flatMap((n) =>
-                        REJECT_PROXY_QUIC
+                        REJECT_PROXY_QUIC && !allowQuicRuleSetNames.has(n)
                             ? [formatProxyQuicRejectRule(n), formatRuleSet(n, entry.target)]
                             : [formatRuleSet(n, entry.target)]
                     );
                 }
                 case "footer":
                     return REJECT_PROXY_QUIC
-                        ? ["AND,((NETWORK,UDP),(DST-PORT,443)),REJECT", `MATCH,${FALLBACK}`]
+                        ? [formatProxyQuicRejectRule(""), `MATCH,${FALLBACK}`]
                         : [`MATCH,${FALLBACK}`];
                 default:
                     return [];
@@ -856,7 +918,27 @@ function main(config) {
         });
 
         const localRules = LOCAL_TEST_RULES.map(formatLocalTestRule).filter(Boolean);
-        config.rules = [...localRules, ...pipelineRules];
+        let finalRules = [...localRules, ...pipelineRules];
+        if (ENABLE_TAILSCALE_COEXIST) {
+            const hasTailscaleTarget =
+                (Array.isArray(config.proxies) &&
+                    config.proxies.some((p) => p && p.name === TAILSCALE_PROXY_NAME)) ||
+                (Array.isArray(config["proxy-groups"]) &&
+                    config["proxy-groups"].some((g) => g && g.name === TAILSCALE_PROXY_NAME));
+            if (!hasTailscaleTarget) {
+                console.warn(
+                    `ENABLE_TAILSCALE_COEXIST 已开启，但未在 proxies 或 proxy-groups 中找到 "${TAILSCALE_PROXY_NAME}"，请参考 config/tailscale-coexist.example.yaml 添加`
+                );
+            }
+            const conflictTailscaleDirectRe =
+                /^IP-CIDR\s*,\s*100\.64\.0\.0\/10\s*,\s*(?:DIRECT|🎯\s*全球直连)(?:\s*,.*)?$/i;
+            finalRules = finalRules.filter((r) => typeof r !== "string" || !conflictTailscaleDirectRe.test(r.trim()));
+            finalRules.unshift(
+                `IP-CIDR,100.64.0.0/10,${TAILSCALE_PROXY_NAME},no-resolve`,
+                `IP-CIDR6,fd7a:115c:a1e0::/48,${TAILSCALE_PROXY_NAME},no-resolve`
+            );
+        }
+        config.rules = finalRules;
 
         if (Array.isArray(config?.dns?.["fake-ip-filter"])) {
             const legacyKwRuleRe = /^RULE-SET\s*,\s*c-real-ip-kw\s*,\s*real-ip$/i;

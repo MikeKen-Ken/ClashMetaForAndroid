@@ -1,0 +1,34 @@
+# Mihomo 内置 type: tailscale 零内核改动共存示例配置
+# 说明：
+# - Android 端（core/build.gradle.kts:17,21 含 with_gvisor，无 no_tailscale）与桌面端
+#   （core/src/foss/golang/clash/.github/workflows/build.yml:103 含 with_gvisor，无 no_tailscale）
+#   均已内置 adapter/outbound/tailscale.go。
+# - 本文件仅作示例参考，请将 auth-key 替换为 Tailscale 控制台生成的预授权密钥，切勿提交真实密钥。
+# - 严禁给 type: tailscale 节点设置 dialer-proxy（会阻断 DERP/STUN 路径并破坏 UDP 直连打洞）。
+# - Android 端请先关闭官方 Tailscale App（Android 同时仅允许一个 VpnService）。
+
+# 排障阶段建议临时开启 debug，观察日志中是否出现 `magicsock: new contact:` 以确认直连/DERP 连通
+log-level: debug
+
+proxies:
+  - name: TAILSCALE
+    type: tailscale
+    hostname: mihomo-client
+    # 纯字母占位符：请在本地副本替换为真实 tskey-auth-...，不要提交到仓库
+    auth-key: REPLACE_WITH_YOUR_TAILSCALE_AUTH_KEY
+    # 可选：自建 Headscale 控制面时取消注释
+    # control-url: https://headscale.example.com
+    state-dir: tailscale
+    ephemeral: false
+    udp: true
+    accept-routes: true
+    # 可选：如需经由 Tailnet 出口节点转发，取消注释并填入节点名/IP
+    # exit-node: ""
+    # exit-node-allow-lan-access: false
+    # 注意：严禁在此处添加 dialer-proxy
+
+rules:
+  # 若配合 config/custom-clash-script.js，可将脚本顶部 ENABLE_TAILSCALE_COEXIST 设为 true，
+  # 脚本会自动注入以下两条规则并剔除冲突的 100.64.0.0/10,DIRECT 规则：
+  - IP-CIDR,100.64.0.0/10,TAILSCALE,no-resolve
+  - IP-CIDR6,fd7a:115c:a1e0::/48,TAILSCALE,no-resolve
