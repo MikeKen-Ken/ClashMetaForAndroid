@@ -147,14 +147,7 @@ class ProxyDesign(
     init {
         binding.self = this
 
-        binding.hideUnavailableView.apply {
-            isActivated = uiStore.proxyHideUnavailable
-            alpha = if (uiStore.proxyHideUnavailable) 1f else 0.55f
-            contentDescription = context.getString(
-                if (uiStore.proxyHideUnavailable) R.string.show_unavailable_proxies
-                else R.string.hide_unavailable_proxies
-            )
-        }
+        applyHideUnavailableButton()
         applyShowDetailButton()
 
         binding.activityBarLayout.applyFrom(context)
@@ -166,14 +159,6 @@ class ProxyDesign(
 
         TooltipCompat.setTooltipText(binding.urlTestView, context.getString(R.string.delay_test))
         TooltipCompat.setTooltipText(binding.searchView, context.getString(R.string.search))
-        TooltipCompat.setTooltipText(
-            binding.hideUnavailableView,
-            context.getString(R.string.hide_unavailable_proxies),
-        )
-        TooltipCompat.setTooltipText(
-            binding.showDetailView,
-            context.getString(R.string.hide_proxy_detail),
-        )
 
         binding.searchInput.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
@@ -303,13 +288,20 @@ class ProxyDesign(
         val hideUnavailable = !uiStore.proxyHideUnavailable
         uiStore.proxyHideUnavailable = hideUnavailable
         adapter.setHideUnavailable(hideUnavailable)
+        applyHideUnavailableButton()
+    }
+
+    private fun applyHideUnavailableButton() {
+        val hideUnavailable = uiStore.proxyHideUnavailable
+        val label = context.getString(
+            if (hideUnavailable) R.string.show_unavailable_proxies
+            else R.string.hide_unavailable_proxies
+        )
         binding.hideUnavailableView.apply {
             isActivated = hideUnavailable
             alpha = if (hideUnavailable) 1f else 0.55f
-            contentDescription = context.getString(
-                if (hideUnavailable) R.string.show_unavailable_proxies
-                else R.string.hide_unavailable_proxies
-            )
+            contentDescription = label
+            TooltipCompat.setTooltipText(this, label)
         }
     }
 
@@ -330,16 +322,18 @@ class ProxyDesign(
 
     private fun applyShowDetailButton() {
         val showDetail = uiStore.proxyShowDetail
+        val label = context.getString(
+            if (showDetail) R.string.hide_proxy_detail
+            else R.string.show_proxy_detail
+        )
         binding.showDetailView.apply {
             setImageResource(
                 if (showDetail) R.drawable.ic_baseline_visibility
                 else R.drawable.ic_baseline_hide
             )
             alpha = if (showDetail) 1f else 0.55f
-            contentDescription = context.getString(
-                if (showDetail) R.string.hide_proxy_detail
-                else R.string.show_proxy_detail
-            )
+            contentDescription = label
+            TooltipCompat.setTooltipText(this, label)
         }
     }
 

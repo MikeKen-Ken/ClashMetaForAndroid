@@ -307,9 +307,9 @@
                         <com.github.kr328.clash.design.view.LargeActionLabel
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
-                            android:onClick="@{() -> self.request(Request.OpenLogs)}"
-                            app:icon="@drawable/ic_outline_article"
-                            app:text="@string/logs" />
+                            android:onClick="@{() -> self.request(Request.OpenNetworkHealth)}"
+                            app:icon="@drawable/ic_baseline_dns"
+                            app:text="@string/network_health" />
 
                         <View
                             android:layout_width="match_parent"
@@ -321,9 +321,9 @@
                         <com.github.kr328.clash.design.view.LargeActionLabel
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
-                            android:onClick="@{() -> self.request(Request.OpenNetworkHealth)}"
-                            app:icon="@drawable/ic_baseline_dns"
-                            app:text="@string/network_health" />
+                            android:onClick="@{() -> self.request(Request.OpenLogs)}"
+                            app:icon="@drawable/ic_outline_article"
+                            app:text="@string/logs" />
 
                         <View
                             android:layout_width="match_parent"

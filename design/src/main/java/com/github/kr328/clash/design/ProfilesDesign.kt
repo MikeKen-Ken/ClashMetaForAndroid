@@ -6,6 +6,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.animation.Animation
 import android.view.animation.AnimationUtils
+import androidx.appcompat.widget.TooltipCompat
 import com.github.kr328.clash.design.adapter.ProfileAdapter
 import com.github.kr328.clash.design.databinding.DesignProfilesBinding
 import com.github.kr328.clash.design.databinding.DialogProfilesMenuBinding
@@ -80,6 +81,19 @@ class ProfilesDesign(context: Context) : Design<ProfilesDesign.Request>(context)
         binding.self = this
 
         binding.activityBarLayout.applyFrom(context)
+
+        TooltipCompat.setTooltipText(
+            binding.runtimeYamlView,
+            context.getString(R.string.runtime_yaml_actions),
+        )
+        TooltipCompat.setTooltipText(
+            binding.updateView,
+            context.getString(R.string.update_all),
+        )
+        TooltipCompat.setTooltipText(
+            binding.addView,
+            context.getString(R.string._new),
+        )
 
         binding.mainList.recyclerList.also {
             it.bindAppBarElevation(binding.activityBarLayout)

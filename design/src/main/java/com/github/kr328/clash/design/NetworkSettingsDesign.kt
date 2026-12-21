@@ -74,38 +74,13 @@ class NetworkSettingsDesign(
             val allowLanState = AllowLanState(allowLan)
             val strictRouteState = StrictRouteState(if (allowLan) false else strictRoute)
 
-            val vpn = switch(
-                value = uiStore::enableVpn,
-                icon = R.drawable.ic_baseline_vpn_lock,
-                title = R.string.route_system_traffic,
-                summary = R.string.routing_via_vpn_service
-            ) {
-                listener = OnChangedListener {
-                    vpnDependencies.forEach {
-                        it.enabled = uiStore.enableVpn
-                    }
-                }
-            }
-
-            category(R.string.vpn_service_options)
+            category(R.string.network_category_lan)
 
             val lanSwitch = switch(
                 value = allowLanState::enabled,
                 title = R.string.allow_lan,
                 summary = R.string.allow_lan_summary,
             )
-
-            val strictRouteSwitch = switch(
-                value = strictRouteState::enabled,
-                title = R.string.strict_route,
-                summary = R.string.strict_route_summary,
-            ) {
-                listener = OnChangedListener {
-                    if (!allowLanState.enabled) {
-                        requests.trySend(Request.UpdateStrictRoute(strictRouteState.enabled))
-                    }
-                }
-            }
 
             val lanAddress = clickable(
                 title = R.string.lan_address,
@@ -131,7 +106,7 @@ class NetworkSettingsDesign(
 
             val lanDevices = clickable(
                 title = R.string.lan_connected_devices,
-                summary = R.string.connections_devices,
+                summary = R.string.lan_connected_devices_summary,
             ) {
                 enabled = allowLanState.enabled
                 clicked {
@@ -144,6 +119,56 @@ class NetworkSettingsDesign(
             } else if (allowLanState.enabled) {
                 lanAddress.summary = context.getString(R.string.lan_address_unavailable)
                 lanAddress.enabled = false
+            }
+
+            category(R.string.network_category_app_routing)
+
+            selectableList(
+                value = srvStore::accessControlMode,
+                values = AccessControlMode.values(),
+                valuesText = arrayOf(
+                    R.string.allow_all_apps,
+                    R.string.allow_selected_apps,
+                    R.string.deny_selected_apps
+                ),
+                title = R.string.access_control_mode,
+                configure = vpnDependencies::add,
+            )
+
+            clickable(
+                title = R.string.access_control_packages,
+                summary = R.string.access_control_packages_summary,
+            ) {
+                clicked {
+                    requests.trySend(Request.StartAccessControlList)
+                }
+            }
+
+            category(R.string.network_category_vpn_routing)
+
+            val vpn = switch(
+                value = uiStore::enableVpn,
+                icon = R.drawable.ic_baseline_vpn_lock,
+                title = R.string.route_system_traffic,
+                summary = R.string.routing_via_vpn_service
+            ) {
+                listener = OnChangedListener {
+                    vpnDependencies.forEach {
+                        it.enabled = uiStore.enableVpn
+                    }
+                }
+            }
+
+            val strictRouteSwitch = switch(
+                value = strictRouteState::enabled,
+                title = R.string.strict_route,
+                summary = R.string.strict_route_summary,
+            ) {
+                listener = OnChangedListener {
+                    if (!allowLanState.enabled) {
+                        requests.trySend(Request.UpdateStrictRoute(strictRouteState.enabled))
+                    }
+                }
             }
 
             lanSwitch.listener = OnChangedListener {
@@ -197,27 +222,13 @@ class NetworkSettingsDesign(
             )
 
             switch(
-                value = srvStore::allowBypass,
-                title = R.string.allow_bypass,
-                summary = R.string.allow_bypass_summary,
-                configure = vpnDependencies::add,
-            )
-
-            switch(
                 value = srvStore::allowIpv6,
                 title = R.string.allow_ipv6,
                 summary = R.string.allow_ipv6_summary,
                 configure = vpnDependencies::add,
             )
 
-            if (Build.VERSION.SDK_INT >= 29) {
-                switch(
-                    value = srvStore::systemProxy,
-                    title = R.string.system_proxy,
-                    summary = R.string.system_proxy_summary,
-                    configure = vpnDependencies::add,
-                )
-            }
+            category(R.string.network_category_vpn_advanced)
 
             selectableList(
                 value = srvStore::tunStackMode,
@@ -235,25 +246,20 @@ class NetworkSettingsDesign(
                 configure = vpnDependencies::add,
             )
 
-            selectableList(
-                value = srvStore::accessControlMode,
-                values = AccessControlMode.values(),
-                valuesText = arrayOf(
-                    R.string.allow_all_apps,
-                    R.string.allow_selected_apps,
-                    R.string.deny_selected_apps
-                ),
-                title = R.string.access_control_mode,
+            switch(
+                value = srvStore::allowBypass,
+                title = R.string.allow_bypass,
+                summary = R.string.allow_bypass_summary,
                 configure = vpnDependencies::add,
             )
 
-            clickable(
-                title = R.string.access_control_packages,
-                summary = R.string.access_control_packages_summary,
-            ) {
-                clicked {
-                    requests.trySend(Request.StartAccessControlList)
-                }
+            if (Build.VERSION.SDK_INT >= 29) {
+                switch(
+                    value = srvStore::systemProxy,
+                    title = R.string.system_proxy,
+                    summary = R.string.system_proxy_summary,
+                    configure = vpnDependencies::add,
+                )
             }
 
             if (running) {

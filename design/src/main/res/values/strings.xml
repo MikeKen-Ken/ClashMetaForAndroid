@@ -12,6 +12,8 @@
 
     <string name="connections">连接</string>
     <string name="connections_sort_order">按时间排序</string>
+    <string name="connections_sort_newest_first">当前：最新在前（点击切换）</string>
+    <string name="connections_sort_oldest_first">当前：最早在前（点击切换）</string>
     <string name="connections_active">活跃</string>
     <string name="connections_closed">已关闭</string>
     <string name="connections_devices">设备</string>
@@ -21,18 +23,19 @@
     <string name="connections_limit_20000">20000 条</string>
     <string name="connections_merge_by_domain">按域名合并</string>
     <string name="connections_cancel_merge">取消合并</string>
-    <string name="connections_clear_closed">清除</string>
+    <string name="connections_clear_closed">清空记录</string>
     <string name="connections_close_all">关闭所有连接</string>
     <string name="connections_close_non_direct">关闭非直连连接</string>
     <string name="connections_device_action_title">设备操作</string>
+    <string name="connections_device_action_message">断开设备仅关闭其当前连接；禁用设备将持续拒绝该 IP 的后续连接。</string>
     <string name="connections_disconnect_device">断开设备</string>
     <string name="connections_disable_device">禁用设备</string>
     <string name="connections_enable_device">移除禁用</string>
     <string name="connections_device_conn_count">%1$d 个连接</string>
     <string name="connections_device_blocked">已禁用</string>
-    <string name="temporary_rules">临时规则</string>
-    <string name="temporary_rules_add">添加临时规则</string>
-    <string name="temporary_rules_empty">暂无临时规则，点击活跃连接右侧加号可添加。</string>
+    <string name="temporary_rules">快速规则</string>
+    <string name="temporary_rules_add">添加快速规则</string>
+    <string name="temporary_rules_empty">暂无快速规则，点击活跃连接右侧加号可添加（持久保存，仅规则模式生效）。</string>
     <string name="temporary_rules_clear">清空全部</string>
     <string name="temporary_rules_rule_type">选择规则类型</string>
     <string name="temporary_rules_target">选择出站策略</string>
@@ -179,29 +182,33 @@
     <string name="override">覆写</string>
 
     <string name="auto_restart">自动重启</string>
-    <string name="allow_clash_auto_restart">允许 Clash 自动重启</string>
+    <string name="allow_clash_auto_restart">服务异常中止后自动尝试重启</string>
 
-    <string name="route_system_traffic">自动路由系统流量</string>
-    <string name="routing_via_vpn_service">通过 VpnService 自动路由所有系统流量</string>
+    <string name="route_system_traffic">启用 VPN 接管系统流量</string>
+    <string name="routing_via_vpn_service">通过系统 VPN 服务接管设备流量（关闭后仅提供本地代理端口）</string>
 
+    <string name="network_category_lan">局域网共享</string>
+    <string name="network_category_app_routing">应用分流</string>
+    <string name="network_category_vpn_routing">VPN 接管与路由</string>
+    <string name="network_category_vpn_advanced">高级 VPN 选项</string>
     <string name="vpn_service_options">VpnService 选项</string>
     <string name="bypass_private_network">绕过私有网络</string>
-    <string name="bypass_private_network_summary">绕过私有网络地址</string>
+    <string name="bypass_private_network_summary">局域网及内网地址直连，不经 VPN 代理</string>
     <string name="dns_hijacking">DNS 劫持</string>
-    <string name="dns_hijacking_summary">处理所有 DNS 数据包</string>
+    <string name="dns_hijacking_summary">拦截并处理所有 DNS 请求</string>
     <string name="block_loopback">阻止本地回环</string>
     <string name="block_loopback_summary">阻止本地回环连接</string>
-    <string name="allow_bypass">允许应用绕过</string>
-    <string name="allow_bypass_summary">允许其他应用绕过 VPN</string>
-    <string name="allow_ipv6">允许 Ipv6</string>
-    <string name="allow_ipv6_summary">通过 VpnService 代理 Ipv6 流量</string>
-    <string name="system_proxy">系统代理</string>
-    <string name="system_proxy_summary">为 VpnService 附加 HTTP 代理</string>
-    <string name="access_control_mode">访问控制模式</string>
-    <string name="access_control_packages">访问控制应用包列表</string>
-    <string name="access_control_packages_summary">为应用配置访问权限</string>
+    <string name="allow_bypass">允许应用主动绕过 VPN</string>
+    <string name="allow_bypass_summary">允许声明了绕过权限的应用不经 VPN 直连</string>
+    <string name="allow_ipv6">允许 IPv6</string>
+    <string name="allow_ipv6_summary">通过 VPN 代理 IPv6 流量</string>
+    <string name="system_proxy">附加系统 HTTP 代理</string>
+    <string name="system_proxy_summary">向系统声明本地 HTTP 代理，供部分仅读取系统代理的应用使用</string>
+    <string name="access_control_mode">应用分流模式</string>
+    <string name="access_control_packages">应用分流列表</string>
+    <string name="access_control_packages_summary">选择要走代理或绕过代理的应用</string>
 
-    <string name="options_unavailable">选项在 Clash 运行时不可用</string>
+    <string name="options_unavailable">VPN 接管相关选项在运行中不可修改，请先停止服务</string>
 
     <string name="general">常规</string>
     <string name="dns">DNS</string>
@@ -212,13 +219,14 @@
     <string name="mixed_port">复合端口</string>
     <string name="tproxy_port">TProxy 端口</string>
     <string name="authentication">认证</string>
-    <string name="allow_lan">允许来自局域网的连接</string>
+    <string name="allow_lan">允许局域网连接</string>
     <string name="allow_lan_summary">允许局域网内的其他设备连接</string>
     <string name="strict_route">严格路由</string>
     <string name="strict_route_summary">强制所有流量通过 TUN 路由，降低泄漏风险</string>
-    <string name="strict_route_summary_mutex_with_allow_lan">「允许来自局域网的连接」开启时不可用，二者互斥。</string>
+    <string name="strict_route_summary_mutex_with_allow_lan">「允许局域网连接」开启时不可用，二者互斥。</string>
     <string name="lan_address">局域网地址</string>
     <string name="lan_connected_devices">已连接设备</string>
+    <string name="lan_connected_devices_summary">查看并管理通过局域网接入的设备</string>
     <string name="lan_address_disabled">开启「允许局域网连接」后显示地址</string>
     <string name="lan_address_unavailable">未检测到可用的局域网 IPv4 地址</string>
     <string name="refresh_lan_port">更换随机局域网端口</string>
@@ -313,7 +321,9 @@
     <string name="app">应用</string>
     <string name="service">服务</string>
 
-    <string name="dark_mode">暗黑模式</string>
+    <string name="dark_mode">主题模式</string>
+    <string name="settings_category_updates">更新</string>
+    <string name="settings_category_service_performance">服务与性能</string>
     <string name="webdav_sync">WebDAV 同步</string>
     <string name="webdav_url">WebDAV 地址</string>
     <string name="webdav_username">WebDAV 用户名</string>
@@ -327,21 +337,21 @@
     <string name="main_section_settings">设置</string>
     <string name="format_connections_active">%1$d 个活跃</string>
 
-    <string name="show_traffic">显示流量</string>
-    <string name="show_traffic_summary">在通知中自动刷新流量</string>
+    <string name="show_traffic">通知栏显示实时流量</string>
+    <string name="show_traffic_summary">在常驻通知栏动态刷新上传与下载速率（停止服务后可修改）</string>
 
     <string name="follow_system_android_10">跟随系统 (Android 10+)</string>
-    <string name="always_dark">总是暗黑模式</string>
-    <string name="always_light">总是明亮模式</string>
+    <string name="always_dark">深色模式</string>
+    <string name="always_light">浅色模式</string>
 
     <string name="tun_stack_mode">TUN 网络栈模式</string>
     <string name="tun_stack_system">System 网络栈</string>
     <string name="tun_stack_gvisor">gVisor 网络栈</string>
     <string name="tun_stack_mixed">Mixed 混合网络栈</string>
 
-    <string name="allow_all_apps">允许所有应用</string>
-    <string name="allow_selected_apps">仅允许已选择的应用</string>
-    <string name="deny_selected_apps">不允许已选择的应用</string>
+    <string name="allow_all_apps">所有应用走代理</string>
+    <string name="allow_selected_apps">仅所选应用走代理（白名单）</string>
+    <string name="deny_selected_apps">所选应用绕过代理（黑名单）</string>
 
     <string name="no_profile_selected">没有选择配置文件</string>
 
@@ -388,8 +398,8 @@
     <string name="concurrency_30">×30</string>
     <string name="concurrency_50">×50</string>
     <string name="concurrency_100">×100</string>
-    <string name="proxy_ads_on">广告</string>
-    <string name="proxy_ads_off">无广告</string>
+    <string name="proxy_ads_on">开启</string>
+    <string name="proxy_ads_off">关闭</string>
     <string name="auto_delay_detection">定时探测当前节点</string>
     <string name="auto_delay_detection_interval">每 5 分钟</string>
 
@@ -464,12 +474,12 @@
     <string name="hide_app_icon_desc">可以在拨号盘输入 *#*#252746382#*#* 打开应用</string>
     <string name="view_running_config">查看运行配置</string>
     <string name="running_config">运行配置</string>
-    <string name="running_config_not_running">Clash.Meta 当前未运行</string>
+    <string name="running_config_not_running">代理服务当前未运行</string>
     <string name="running_config_no_active_profile">未找到当前启用的配置。</string>
     <string name="running_config_file_not_found">未找到当前配置的 config.yaml。</string>
     <string name="running_config_empty">当前配置为空。</string>
     <string name="share_qr_code">二维码分享</string>
-    <string name="running_config_share_only_when_running">请先启动 Clash.Meta 再分享运行配置。</string>
+    <string name="running_config_share_only_when_running">请先启动代理服务再分享运行配置。</string>
     <string name="running_config_share_start_failed">运行配置分享启动失败。</string>
     <string name="running_config_share_url_hint">二维码将在 %1$d 秒后过期（首次扫码下载后即失效）。\n%2$s</string>
     <string name="running_config_share_mode_lan">局域网 IPv4</string>
@@ -515,7 +525,7 @@
     <string name="connectivity_stats_interval_48h">48 小时</string>
     <string name="connectivity_stats_interval_7d">7 天</string>
     <string name="concurrency_step">测速并发数</string>
-    <string name="runtime_yaml_actions">运行时 YAML 上传与下载</string>
+    <string name="runtime_yaml_actions">运行时配置同步</string>
     <string name="upload_runtime_yaml">上传运行时 YAML</string>
     <string name="download_runtime_yaml">下载运行时 YAML</string>
     <string name="upload_runtime_yaml_confirmation">是否将当前生成的运行时 YAML 上传到 WebDAV？文件中可能包含服务器地址和凭据。</string>
@@ -539,6 +549,9 @@
     <string name="download">下载</string>
     <string name="proxy_search_hint">搜索节点…</string>
     <string name="proxy_tools_ads_block">广告拦截</string>
+    <string name="proxy_tools_section_policy">代理策略</string>
+    <string name="proxy_tools_section_display">显示设置</string>
+    <string name="proxy_tools_section_speed_test">测速设置</string>
     <string name="proxy_tools_maintenance">诊断与维护</string>
     <string name="connections_search_hint">搜索域名、应用、规则…</string>
     <string name="connections_empty_active">暂无活跃连接</string>

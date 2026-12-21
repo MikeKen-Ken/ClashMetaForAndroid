@@ -196,17 +196,17 @@
                     android:paddingBottom="8dp">
 
                     <com.google.android.material.button.MaterialButton
-                        android:id="@+id/close_all_button"
-                        style="@style/ProxyToolChip"
-                        android:text="@string/connections_close_all"
-                        android:onClick="@{() -> self.onCloseAllConnectionsClick()}" />
-
-                    <com.google.android.material.button.MaterialButton
                         android:id="@+id/close_non_direct_button"
                         style="@style/ProxyToolChip"
-                        android:layout_marginStart="8dp"
                         android:text="@string/connections_close_non_direct"
                         android:onClick="@{() -> self.onCloseConnectionsExcludingDirectClick()}" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/close_all_button"
+                        style="@style/ProxyToolChip"
+                        android:layout_marginStart="8dp"
+                        android:text="@string/connections_close_all"
+                        android:onClick="@{() -> self.onCloseAllConnectionsClick()}" />
 
                     <com.google.android.material.button.MaterialButton
                         android:id="@+id/process_lookup_toggle_button"

@@ -44,29 +44,6 @@ class AppSettingsDesign(
         binding.scrollRoot.bindAppBarElevation(binding.activityBarLayout)
 
         val screen = preferenceScreen(context) {
-            category(R.string.behavior)
-
-            switch(
-                value = behavior::autoRestart,
-                icon = R.drawable.ic_baseline_restore,
-                title = R.string.auto_restart,
-                summary = R.string.allow_clash_auto_restart,
-            )
-
-            switch(
-                value = uiStore::autoCheckAppUpdate,
-                icon = R.drawable.ic_baseline_update,
-                title = R.string.auto_check_app_update,
-                summary = R.string.auto_check_app_update_summary,
-            )
-
-            switch(
-                value = uiStore::autoDownloadAppUpdate,
-                icon = R.drawable.ic_baseline_update,
-                title = R.string.auto_download_app_update,
-                summary = R.string.auto_download_app_update_summary,
-            )
-
             category(R.string.interface_)
 
             selectableList(
@@ -95,6 +72,22 @@ class AppSettingsDesign(
                     onHideIconChange(uiStore::hideAppIcon.get())
                 }
             }
+
+            category(R.string.settings_category_updates)
+
+            switch(
+                value = uiStore::autoCheckAppUpdate,
+                icon = R.drawable.ic_baseline_update,
+                title = R.string.auto_check_app_update,
+                summary = R.string.auto_check_app_update_summary,
+            )
+
+            switch(
+                value = uiStore::autoDownloadAppUpdate,
+                icon = R.drawable.ic_baseline_update,
+                title = R.string.auto_download_app_update,
+                summary = R.string.auto_download_app_update_summary,
+            )
 
             category(R.string.webdav_sync)
 
@@ -131,7 +124,14 @@ class AppSettingsDesign(
                 onCommit = pushSyncSettings,
             )
 
-            category(R.string.service)
+            category(R.string.settings_category_service_performance)
+
+            switch(
+                value = behavior::autoRestart,
+                icon = R.drawable.ic_baseline_restore,
+                title = R.string.auto_restart,
+                summary = R.string.allow_clash_auto_restart,
+            )
 
             switch(
                 value = srvStore::dynamicNotification,

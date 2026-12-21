@@ -705,10 +705,7 @@ class ConnectionsDesign(
             binding.temporaryRulesView,
             context.getString(R.string.temporary_rules),
         )
-        TooltipCompat.setTooltipText(
-            binding.sortOrderView,
-            context.getString(R.string.connections_sort_order),
-        )
+        updateSortOrderButtonTooltip()
         binding.searchInput.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = Unit
@@ -781,9 +778,19 @@ class ConnectionsDesign(
 
     private fun toggleSortOrder() {
         sortNewestFirst = !sortNewestFirst
+        updateSortOrderButtonTooltip()
         lastSnapshot?.let {
             requestRefreshDisplayItems(scrollToTop = true)
         }
+    }
+
+    private fun updateSortOrderButtonTooltip() {
+        val label = context.getString(
+            if (sortNewestFirst) R.string.connections_sort_newest_first
+            else R.string.connections_sort_oldest_first
+        )
+        binding.sortOrderView.contentDescription = label
+        TooltipCompat.setTooltipText(binding.sortOrderView, label)
     }
 
     private suspend fun showDeviceActionDialog(): DeviceAction {
@@ -791,6 +798,7 @@ class ConnectionsDesign(
             suspendCancellableCoroutine { ctx ->
                 val dialog = MaterialAlertDialogBuilder(context)
                     .setTitle(R.string.connections_device_action_title)
+                    .setMessage(R.string.connections_device_action_message)
                     .setPositiveButton(R.string.connections_disconnect_device) { _, _ ->
                         if (ctx.isActive) ctx.resume(DeviceAction.Disconnect)
                     }
