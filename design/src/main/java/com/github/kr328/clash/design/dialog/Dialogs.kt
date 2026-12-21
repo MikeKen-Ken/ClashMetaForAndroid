@@ -20,7 +20,7 @@ import com.google.android.material.bottomsheet.BottomSheetBehavior
 import com.google.android.material.bottomsheet.BottomSheetDialog
 
 class AppBottomSheetDialog(context: Context) : BottomSheetDialog(context) {
-    private var insets: Insets = Insets.EMPTY
+    private var insets: Insets? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)

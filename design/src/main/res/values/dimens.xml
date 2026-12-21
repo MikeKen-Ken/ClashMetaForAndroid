@@ -2,6 +2,7 @@
 <resources>
     <!-- Common -->
     <dimen name="divider_size">1dp</dimen>
+    <dimen name="page_bottom_padding">16dp</dimen>
 
     <!-- Dialog -->
     <dimen name="dialog_padding">20dp</dimen>
@@ -65,6 +66,7 @@
 
     <!--  Proxy Design -->
     <dimen name="proxy_layout_padding">3dp</dimen>
+    <dimen name="proxy_list_bottom_padding">88dp</dimen>
     <dimen name="proxy_content_padding">15dp</dimen>
     <dimen name="proxy_content_padding_grid3">12dp</dimen>
     <dimen name="proxy_text_margin">10dp</dimen>

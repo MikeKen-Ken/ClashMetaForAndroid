@@ -33,7 +33,7 @@
                 android:layout_height="wrap_content"
                 android:orientation="vertical"
                 android:paddingTop="@{(float) self.surface.insets.top + @dimen/toolbar_height}"
-                android:paddingBottom="@{self.surface.insets.bottom}">
+                android:paddingBottom="@{(float) self.surface.insets.bottom + @dimen/page_bottom_padding}">
 
                 <LinearLayout
                     android:layout_width="wrap_content"

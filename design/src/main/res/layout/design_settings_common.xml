@@ -15,7 +15,7 @@
         <com.github.kr328.clash.design.view.ObservableScrollView
             android:id="@+id/scroll_root"
             android:layout_width="match_parent"
-            android:layout_height="wrap_content"
+            android:layout_height="match_parent"
             android:scrollbars="none">
 
             <FrameLayout
@@ -23,7 +23,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:paddingTop="@{(float) surface.insets.top + @dimen/toolbar_height}"
-                android:paddingBottom="@{surface.insets.bottom}" />
+                android:paddingBottom="@{(float) surface.insets.bottom + @dimen/page_bottom_padding}" />
         </com.github.kr328.clash.design.view.ObservableScrollView>
 
         <com.github.kr328.clash.design.view.ActivityBarLayout

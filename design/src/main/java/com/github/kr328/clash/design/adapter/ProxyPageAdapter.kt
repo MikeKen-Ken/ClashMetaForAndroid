@@ -112,6 +112,7 @@ class ProxyPageAdapter(
 
     private val holders = mutableListOf<ProxyPageFactory.Holder>()
     private val listGap = config.context.getPixels(R.dimen.proxy_layout_padding)
+    private val listBottomPadding = config.context.getPixels(R.dimen.proxy_list_bottom_padding)
 
     init {
         surface.addOnPropertyChangedCallback(object : Observable.OnPropertyChangedCallback() {
@@ -128,7 +129,7 @@ class ProxyPageAdapter(
             0,
             listTopInset + listGap,
             0,
-            surface.insets.bottom + listGap,
+            surface.insets.bottom + listBottomPadding,
         )
     }
 

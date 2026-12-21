@@ -22,7 +22,7 @@
             android:layout_height="match_parent"
             android:clipToPadding="false"
             android:paddingTop="@{(float) self.surface.insets.top + @dimen/toolbar_height}"
-            android:paddingBottom="@{self.surface.insets.bottom}" />
+            android:paddingBottom="@{(float) self.surface.insets.bottom + @dimen/page_bottom_padding}" />
 
         <com.github.kr328.clash.design.view.ActivityBarLayout
             android:id="@+id/activity_bar_layout"

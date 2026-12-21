@@ -31,7 +31,9 @@
             android:layout_centerVertical="true"
             android:layout_toStartOf="@id/clear_view"
             android:orientation="vertical"
-            android:paddingEnd="@dimen/item_tailing_margin">
+            android:paddingTop="@dimen/item_padding_vertical"
+            android:paddingEnd="@dimen/item_tailing_margin"
+            android:paddingBottom="@dimen/item_padding_vertical">
 
             <TextView
                 android:layout_width="wrap_content"

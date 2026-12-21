@@ -31,9 +31,12 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_centerVertical="true"
+            android:layout_marginEnd="@dimen/item_midden_margin"
             android:layout_toStartOf="@id/switch_view"
             android:layout_toEndOf="@id/icon_view"
-            android:orientation="vertical">
+            android:orientation="vertical"
+            android:paddingTop="@dimen/item_padding_vertical"
+            android:paddingBottom="@dimen/item_padding_vertical">
 
             <TextView
                 android:layout_width="wrap_content"

@@ -93,7 +93,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="match_parent"
                 android:clipToPadding="false"
-                android:paddingBottom="@{self.surface.insets.bottom}" />
+                android:paddingBottom="@{(float) self.surface.insets.bottom + @dimen/page_bottom_padding}" />
         </LinearLayout>
     </androidx.coordinatorlayout.widget.CoordinatorLayout>
 </layout>

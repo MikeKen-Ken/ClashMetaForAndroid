@@ -4,10 +4,12 @@ import android.content.Context
 import android.text.Editable
 import android.text.TextWatcher
 import android.view.View
+import android.view.ViewGroup
 import android.view.inputmethod.InputMethodManager
 import android.widget.Toast
 import androidx.appcompat.widget.TooltipCompat
 import androidx.core.content.getSystemService
+import androidx.databinding.Observable
 import androidx.recyclerview.widget.RecyclerView
 import androidx.viewpager2.widget.ViewPager2
 import com.github.kr328.clash.core.model.Proxy
@@ -23,6 +25,7 @@ import com.github.kr328.clash.design.databinding.DesignProxyBinding
 import com.github.kr328.clash.design.model.ProxyState
 import com.github.kr328.clash.design.store.UiStore
 import com.github.kr328.clash.design.util.applyFrom
+import com.github.kr328.clash.design.util.getPixels
 import com.github.kr328.clash.design.util.layoutInflater
 import com.github.kr328.clash.design.util.resolveThemedColor
 import com.github.kr328.clash.design.util.root
@@ -151,6 +154,28 @@ class ProxyDesign(
         applyShowDetailButton()
 
         binding.activityBarLayout.applyFrom(context)
+
+        val fabBaseBottomMargin =
+            (binding.scrollToCurrentFab.layoutParams as? ViewGroup.MarginLayoutParams)?.bottomMargin
+                ?: context.getPixels(R.dimen.page_bottom_padding)
+        val applyFabBottomInset = {
+            val lp = binding.scrollToCurrentFab.layoutParams as? ViewGroup.MarginLayoutParams
+            if (lp != null) {
+                val targetBottom = surface.insets.bottom + fabBaseBottomMargin
+                if (lp.bottomMargin != targetBottom) {
+                    lp.bottomMargin = targetBottom
+                    binding.scrollToCurrentFab.layoutParams = lp
+                }
+            }
+        }
+        surface.addOnPropertyChangedCallback(object : Observable.OnPropertyChangedCallback() {
+            override fun onPropertyChanged(sender: Observable?, propertyId: Int) {
+                if (propertyId == BR.insets) {
+                    applyFabBottomInset()
+                }
+            }
+        })
+        applyFabBottomInset()
         val headerBg = context.resolveThemedColor(android.R.attr.windowBackground)
         binding.searchBarLayout.setBackgroundColor(headerBg)
         binding.controlsBarLayout.setBackgroundColor(headerBg)
