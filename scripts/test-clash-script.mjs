@@ -115,12 +115,17 @@ test("ENABLE_TAILSCALE_COEXIST prepends IPv4/IPv6 rules, strips conflicting 100.
     assert.equal(report.counts.High, 0, JSON.stringify(report.findings));
 });
 
-test("ENABLE_TAILSCALE_COEXIST removes conflicting LOCAL_TEST_RULES 100.64.0.0/10,DIRECT", async () => {
+test("ENABLE_TAILSCALE_COEXIST removes conflicting LOCAL_TEST_RULES 100.64.0.0/10,DIRECT and strips dialer-proxy in builtin mode", async () => {
     const baseCfg = await loadYamlFile(path.join(REPO_ROOT, "config/new-clash-config.yaml"));
     const mockCfg = buildMockSubscriptionConfig(baseCfg);
-    mockCfg.proxies.push({ name: "TAILSCALE", type: "tailscale", hostname: "test-node" });
+    mockCfg.proxies.push({
+        name: "TAILSCALE",
+        type: "tailscale",
+        hostname: "test-node",
+        "dialer-proxy": "Auto",
+    });
 
-    const { config } = renderConfigWithScript(
+    const { config, logs } = renderConfigWithScript(
         mockCfg,
         path.join(REPO_ROOT, "config/custom-clash-script.js"),
         (src) =>
@@ -131,12 +136,121 @@ test("ENABLE_TAILSCALE_COEXIST removes conflicting LOCAL_TEST_RULES 100.64.0.0/1
                 )
                 .replace(
                     /const LOCAL_TEST_RULES = \[[\s\S]*?\];/,
-                    'const LOCAL_TEST_RULES = [{ type: "IP-CIDR", pattern: "100.64.0.0/10", target: "DIRECT", noResolve: true }];'
+                    'const LOCAL_TEST_RULES = [{ type: "IP-CIDR", pattern: "100.64.0.0/10", target: "DIRECT", noResolve: true }, { type: "IP-CIDR6", pattern: "fd7a:115c:a1e0::/48", target: "Direct", noResolve: true }];'
                 )
     );
     assert.equal(config.rules[0], "IP-CIDR,100.64.0.0/10,TAILSCALE,no-resolve");
     assert.equal(config.rules[1], "IP-CIDR6,fd7a:115c:a1e0::/48,TAILSCALE,no-resolve");
-    assert.ok(!config.rules.some((r) => /100\.64\.0\.0\/10,DIRECT/i.test(r)));
+    assert.ok(!config.rules.some((r) => /100\.64\.0\.0\/10,(?:DIRECT|Direct)/i.test(r)));
+    assert.ok(!config.rules.some((r) => /fd7a:115c:a1e0::\/48,(?:DIRECT|Direct)/i.test(r)));
+    const tsProxy = config.proxies.find((p) => p.name === "TAILSCALE");
+    assert.equal(tsProxy["dialer-proxy"], undefined);
+    assert.ok(logs.some((l) => l.level === "warn" && String(l.args[0]).includes("dialer-proxy")));
+
+    const report = auditConfigObject(config, "tailscale-builtin-stripped-dialer-proxy");
+    assert.equal(report.counts.Error, 0, JSON.stringify(report.findings));
+    assert.equal(report.counts.High, 0, JSON.stringify(report.findings));
+});
+
+test("TAILSCALE_MODE desktop-official excludes LAN/Tailscale in TUN & sniffer, prepends process DIRECT rules, strips TAILSCALE outbound rules", async () => {
+    const baseCfg = await loadYamlFile(path.join(REPO_ROOT, "config/new-clash-config.yaml"));
+    const mockCfg = buildMockSubscriptionConfig(baseCfg);
+    mockCfg.tun["route-exclude-address"] = ["192.168.0.0/16"];
+    mockCfg.sniffer["skip-dst-address"] = ["192.168.0.0/16"];
+
+    const { config, logs } = renderConfigWithScript(
+        mockCfg,
+        path.join(REPO_ROOT, "config/custom-clash-script.js"),
+        (src) =>
+            src
+                .replace(/(const\s+ENABLE_TAILSCALE_COEXIST\s*=\s*)[^;]+;/, "$1true;")
+                .replace(/(const\s+TAILSCALE_MODE\s*=\s*)[^;]+;/, '$1"desktop-official";')
+                .replace(
+                    /const LOCAL_TEST_RULES = \[[\s\S]*?\];/,
+                    'const LOCAL_TEST_RULES = [{ type: "IP-CIDR", pattern: "100.64.0.0/10", target: "TAILSCALE", noResolve: true }];'
+                )
+    );
+    assert.deepEqual([...config.rules.slice(0, 5)], [
+        "PROCESS-NAME,tailscale.exe,DIRECT",
+        "PROCESS-NAME,tailscaled.exe,DIRECT",
+        "PROCESS-NAME,tailscale-ipn.exe,DIRECT",
+        "IP-CIDR,100.64.0.0/10,DIRECT,no-resolve",
+        "IP-CIDR6,fd7a:115c:a1e0::/48,DIRECT,no-resolve",
+    ]);
+    assert.ok(!config.rules.some((r) => r.includes(",TAILSCALE")));
+    assert.ok(config.tun["route-exclude-address"].includes("192.168.0.0/16"));
+    assert.ok(config.tun["route-exclude-address"].includes("100.64.0.0/10"));
+    assert.ok(config.tun["route-exclude-address"].includes("fd7a:115c:a1e0::/48"));
+    assert.ok(config.sniffer["skip-dst-address"].includes("100.64.0.0/10"));
+    assert.ok(config.sniffer["skip-dst-address"].includes("fd7a:115c:a1e0::/48"));
+    assert.ok(!logs.some((l) => l.level === "warn" && String(l.args[0]).includes("未在 proxies")));
+
+    const report = auditConfigObject(config, "tailscale-desktop-official");
+    assert.equal(report.counts.Error, 0, JSON.stringify(report.findings));
+    assert.equal(report.counts.High, 0, JSON.stringify(report.findings));
+});
+
+test("new-clash-config.yaml excludes Tailscale CGNAT/ULA, preserves 192.168.0.0/16 LAN, and bypasses fake-ip for Tailscale domains", async () => {
+    const baseCfg = await loadYamlFile(path.join(REPO_ROOT, "config/new-clash-config.yaml"));
+    for (const cidr of ["192.168.0.0/16", "100.64.0.0/10", "fd7a:115c:a1e0::/48"]) {
+        assert.ok(baseCfg.tun["route-exclude-address"].includes(cidr), `tun missing ${cidr}`);
+        assert.ok(baseCfg.sniffer["skip-dst-address"].includes(cidr), `sniffer missing ${cidr}`);
+    }
+    for (const entry of [
+        "DOMAIN-SUFFIX,ts.net,real-ip",
+        "DOMAIN-SUFFIX,tailscale.com,real-ip",
+        "DOMAIN-SUFFIX,tailscale.io,real-ip",
+    ]) {
+        assert.ok(baseCfg.dns["fake-ip-filter"].includes(entry), `fake-ip-filter missing ${entry}`);
+    }
+});
+
+test("type tailscale proxies are excluded from auto-seeded Auto, Google, and Download-Auto groups", async () => {
+    const baseCfg = await loadYamlFile(path.join(REPO_ROOT, "config/new-clash-config.yaml"));
+    const mockCfg = buildMockSubscriptionConfig(baseCfg);
+    mockCfg.proxies.push({
+        name: "TAILSCALE",
+        type: "tailscale",
+        hostname: "android-node",
+        "auth-key": "REPLACE_WITH_YOUR_TAILSCALE_AUTH_KEY",
+    });
+    delete mockCfg["proxy-groups"];
+
+    const { config } = renderConfigWithScript(
+        mockCfg,
+        path.join(REPO_ROOT, "config/custom-clash-script.js"),
+        (src) => src.replace(/(const\s+ENABLE_TAILSCALE_COEXIST\s*=\s*)[^;]+;/, "$1true;")
+    );
+    for (const groupName of ["Auto", "Google", "Download-Auto"]) {
+        const group = config["proxy-groups"].find((g) => g.name === groupName);
+        assert.ok(group, `Expected group ${groupName}`);
+        assert.ok(
+            !(group.proxies || []).includes("TAILSCALE"),
+            `${groupName} must not include TAILSCALE outbound`
+        );
+    }
+    assert.equal(config.rules[0], "IP-CIDR,100.64.0.0/10,TAILSCALE,no-resolve");
+    const report = auditConfigObject(config, "tailscale-excluded-from-groups");
+    assert.equal(report.counts.Error, 0, JSON.stringify(report.findings));
+    assert.equal(report.counts.High, 0, JSON.stringify(report.findings));
+
+    // Also ensure TAILSCALE listed explicitly in a pre-existing group's proxies is stripped from Auto/Google/Download-Auto.
+    const preGroupCfg = buildMockSubscriptionConfig(baseCfg);
+    preGroupCfg.proxies.push({ name: "TAILSCALE", type: "tailscale", hostname: "android-node" });
+    preGroupCfg["proxy-groups"][0].proxies.push("TAILSCALE");
+    const { config: preRendered } = renderConfigWithScript(
+        preGroupCfg,
+        path.join(REPO_ROOT, "config/custom-clash-script.js"),
+        (src) => src.replace(/(const\s+ENABLE_TAILSCALE_COEXIST\s*=\s*)[^;]+;/, "$1true;")
+    );
+    for (const groupName of ["Auto", "Google", "Download-Auto"]) {
+        const group = preRendered["proxy-groups"].find((g) => g.name === groupName);
+        assert.ok(group, `Expected group ${groupName}`);
+        assert.ok(
+            !(group.proxies || []).includes("TAILSCALE"),
+            `pre-existing ${groupName} must not retain TAILSCALE outbound`
+        );
+    }
 });
 
 test("ALLOW_PROXY_QUIC_RULESETS and ALLOW_PROXY_QUIC_DOMAINS allow granular UDP/443 pass-through", async () => {

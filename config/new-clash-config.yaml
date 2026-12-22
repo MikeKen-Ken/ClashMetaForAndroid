@@ -50,6 +50,10 @@ dns:
     - DOMAIN,swscan.apple.com,real-ip
     - DOMAIN-SUFFIX,3gppnetwork.org,real-ip
     - DOMAIN-SUFFIX,dynv6.net,real-ip
+    # Tailscale MagicDNS / 控制面 / DERP / STUN：避免 Fake-IP (198.18.0.0/16) 劫持 Tailscale 解析
+    - DOMAIN-SUFFIX,ts.net,real-ip
+    - DOMAIN-SUFFIX,tailscale.com,real-ip
+    - DOMAIN-SUFFIX,tailscale.io,real-ip
     - MATCH,fake-ip
 
   default-nameserver:
@@ -130,11 +134,15 @@ tun:
     - 127.0.0.0/8
     - 169.254.0.0/16
     - 224.0.0.0/4
+    # Tailscale CGNAT：桌面端官方 Tailscale 客户端共存直通（Android 端不读取此 tun 段，由 VpnService 旁路与内置 tailscale 出站接管）
+    - 100.64.0.0/10
     # IPv6
     - fc00::/7
     - fe80::/10
     - ::1/128
     - ff00::/8
+    # Tailscale IPv6 ULA：桌面端官方 Tailscale 客户端共存直通
+    - fd7a:115c:a1e0::/48
 
 geodata-mode: false
 
@@ -167,11 +175,13 @@ sniffer:
     - 127.0.0.0/8
     - 224.0.0.0/4
     - 169.254.0.0/16
+    - 100.64.0.0/10
     # IPv6
     - fc00::/7
     - fe80::/10
     - ::1/128
     - ff00::/8
+    - fd7a:115c:a1e0::/48
 
 profile:
   store-selected: false

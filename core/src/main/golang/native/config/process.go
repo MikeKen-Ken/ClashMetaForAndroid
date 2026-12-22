@@ -26,6 +26,7 @@ import (
 var processors = []processor{
 	pureProcessor(patchExternalController), // must before patchOverride, so we only apply ExternalController in Override settings
 	pureProcessor(patchOverride),
+	pureProcessor(patchTailscaleOverride),
 	pureProcessor(patchTemporaryRules), // must run before direct/global mode replaces the rule list
 	patchProxyAdsBlockWithMeta,         // must run before direct/global/offline overrides so mode overrides keep only their MATCH rule
 	patchDirectGlobalFromSessionWithMeta,
@@ -122,6 +123,9 @@ var legacyHiddenOverrideKeys = map[string]struct{}{
 	"tcp-concurrent": {},
 	"sniffer":        {},
 	"geox-url":       {},
+
+	// Tailscale 共存仅从内存 Session 读取，禁止写入 Persist override.json 或直接反序列化进 RawConfig。
+	"cfa-tailscale": {},
 }
 
 func decodeFilteredOverride(content string, cfg *config.RawConfig) error {

@@ -191,6 +191,17 @@
     <string name="network_category_app_routing">应用分流</string>
     <string name="network_category_vpn_routing">VPN 接管与路由</string>
     <string name="network_category_vpn_advanced">高级 VPN 选项</string>
+    <string name="network_category_tailscale">Tailscale 共存（内置出站）</string>
+    <string name="tailscale_coexist_enable">启用 Tailscale 内置出站</string>
+    <string name="tailscale_coexist_summary">与 Clash VPN 单隧道共存，WebDAV 同步时自动保留；请勿同时开启官方 Tailscale App</string>
+    <string name="tailscale_auth_key">Tailscale Auth Key</string>
+    <string name="tailscale_auth_key_configured">已加密保存在本机（不会上传 WebDAV）</string>
+    <string name="tailscale_auth_key_unconfigured">未配置（点击输入 tskey-auth-...，已登录设备可留空）</string>
+    <string name="tailscale_auth_key_hint">输入 tskey-auth-... 预授权密钥</string>
+    <string name="tailscale_auth_key_clear">清除密钥</string>
+    <string name="tailscale_hostname">Tailscale 设备名</string>
+    <string name="tailscale_hostname_summary">在 Tailnet 中显示的主机名（默认 mihomo-client）</string>
+    <string name="tailscale_settings_applied">已保存，正在重载配置以应用 Tailscale 设置</string>
     <string name="vpn_service_options">VpnService 选项</string>
     <string name="bypass_private_network">绕过私有网络</string>
     <string name="bypass_private_network_summary">局域网及内网地址直连，不经 VPN 代理</string>

@@ -143,6 +143,31 @@ class ServiceStore(context: Context) {
         defaultValue = false,
     )
 
+    /** Android-local built-in Tailscale coexistence toggle (never exported to WebDAV). */
+    var tailscaleCoexistEnabled: Boolean by store.boolean(
+        key = "tailscale_coexist_enabled",
+        defaultValue = false,
+    )
+
+    /** Tailnet device hostname advertised by Mihomo tsnet outbound. */
+    var tailscaleHostname: String by store.string(
+        key = "tailscale_hostname",
+        defaultValue = "mihomo-client",
+    )
+
+    /** Encrypted Tailscale auth-key stored locally via AndroidKeyStore SecretString. */
+    var tailscaleAuthKeyStored: String by store.string(
+        key = "tailscale_auth_key",
+        defaultValue = "",
+    )
+
+    var tailscaleAuthKey: String
+        get() = SecretString.unwrap(tailscaleAuthKeyStored)
+        set(value) {
+            val trimmed = value.trim()
+            tailscaleAuthKeyStored = if (trimmed.isEmpty()) "" else SecretString.wrap(trimmed)
+        }
+
     fun persistedProxyModeOrDefault(): TunnelState.Mode {
         if (persistedProxyUiMode.isEmpty()) return TunnelState.Mode.Rule
         return TunnelState.Mode.values().find { it.name == persistedProxyUiMode } ?: TunnelState.Mode.Rule

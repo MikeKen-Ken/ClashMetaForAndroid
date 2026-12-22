@@ -2,7 +2,10 @@ package com.github.kr328.clash.design
 
 import android.content.Context
 import android.os.Build
+import android.text.InputType
 import android.view.View
+import android.widget.EditText
+import com.github.kr328.clash.common.secret.SecretString
 import com.github.kr328.clash.design.databinding.DesignSettingsCommonBinding
 import com.github.kr328.clash.design.preference.*
 import com.github.kr328.clash.design.store.UiStore
@@ -13,7 +16,10 @@ import com.github.kr328.clash.design.util.layoutInflater
 import com.github.kr328.clash.design.util.root
 import com.github.kr328.clash.service.model.AccessControlMode
 import com.github.kr328.clash.service.store.ServiceStore
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlin.coroutines.resume
 
 class NetworkSettingsDesign(
     context: Context,
@@ -39,6 +45,84 @@ class NetworkSettingsDesign(
         data class UpdateAllowLan(val enabled: Boolean) : Request()
         data class UpdateStrictRoute(val enabled: Boolean) : Request()
         data class CopyLanAddress(val address: String) : Request()
+        data class UpdateTailscaleEnabled(val enabled: Boolean) : Request()
+        data class UpdateTailscaleAuthKey(val authKey: String) : Request()
+        data class UpdateTailscaleHostname(val hostname: String) : Request()
+    }
+
+    private var tailscaleAuthKeyPreference: ClickablePreference? = null
+    private var tailscaleHostnamePreference: ClickablePreference? = null
+
+    fun refreshTailscaleSummary(srvStore: ServiceStore) {
+        tailscaleAuthKeyPreference?.summary = context.getString(
+            if (SecretString.hasContent(srvStore.tailscaleAuthKeyStored)) {
+                R.string.tailscale_auth_key_configured
+            } else {
+                R.string.tailscale_auth_key_unconfigured
+            }
+        )
+        val hostname = srvStore.tailscaleHostname.trim().ifEmpty { "mihomo-client" }
+        tailscaleHostnamePreference?.summary = hostname
+    }
+
+    suspend fun requestTailscaleAuthKeyDialog(): String? {
+        return suspendCancellableCoroutine { ctx ->
+            val input = EditText(context).apply {
+                inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+                hint = context.getString(R.string.tailscale_auth_key_hint)
+                setSingleLine(true)
+            }
+            val dialog = MaterialAlertDialogBuilder(context)
+                .setTitle(R.string.tailscale_auth_key)
+                .setView(input)
+                .setPositiveButton(R.string.ok) { _, _ ->
+                    if (!ctx.isCompleted) ctx.resume(input.text?.toString()?.trim().orEmpty())
+                }
+                .setNeutralButton(R.string.tailscale_auth_key_clear) { _, _ ->
+                    if (!ctx.isCompleted) ctx.resume("")
+                }
+                .setNegativeButton(R.string.cancel) { _, _ ->
+                    if (!ctx.isCompleted) ctx.resume(null)
+                }
+                .show()
+
+            dialog.setOnDismissListener {
+                if (!ctx.isCompleted) ctx.resume(null)
+            }
+            ctx.invokeOnCancellation {
+                dialog.dismiss()
+            }
+        }
+    }
+
+    suspend fun requestTailscaleHostnameDialog(current: String): String? {
+        return suspendCancellableCoroutine { ctx ->
+            val input = EditText(context).apply {
+                inputType = InputType.TYPE_CLASS_TEXT
+                setText(current.trim().ifEmpty { "mihomo-client" })
+                setSingleLine(true)
+                setSelection(text?.length ?: 0)
+            }
+            val dialog = MaterialAlertDialogBuilder(context)
+                .setTitle(R.string.tailscale_hostname)
+                .setMessage(R.string.tailscale_hostname_summary)
+                .setView(input)
+                .setPositiveButton(R.string.ok) { _, _ ->
+                    val next = input.text?.toString()?.trim().orEmpty().ifEmpty { "mihomo-client" }
+                    if (!ctx.isCompleted) ctx.resume(next)
+                }
+                .setNegativeButton(R.string.cancel) { _, _ ->
+                    if (!ctx.isCompleted) ctx.resume(null)
+                }
+                .show()
+
+            dialog.setOnDismissListener {
+                if (!ctx.isCompleted) ctx.resume(null)
+            }
+            ctx.invokeOnCancellation {
+                dialog.dismiss()
+            }
+        }
     }
 
     private val shownLanAddresses = lanAddresses.toMutableList()
@@ -260,6 +344,50 @@ class NetworkSettingsDesign(
                     summary = R.string.system_proxy_summary,
                     configure = vpnDependencies::add,
                 )
+            }
+
+            // 不加入 vpnDependencies：允许 VPN 运行中随时开关或填写 Tailscale Auth Key 并即时热重载
+            category(R.string.network_category_tailscale)
+
+            switch(
+                value = srvStore::tailscaleCoexistEnabled,
+                title = R.string.tailscale_coexist_enable,
+                summary = R.string.tailscale_coexist_summary,
+            ) {
+                listener = OnChangedListener {
+                    requests.trySend(Request.UpdateTailscaleEnabled(srvStore.tailscaleCoexistEnabled))
+                }
+            }
+
+            clickable(
+                title = R.string.tailscale_auth_key,
+                summary = if (SecretString.hasContent(srvStore.tailscaleAuthKeyStored)) {
+                    R.string.tailscale_auth_key_configured
+                } else {
+                    R.string.tailscale_auth_key_unconfigured
+                },
+            ) {
+                tailscaleAuthKeyPreference = this
+                clicked {
+                    this@NetworkSettingsDesign.launch {
+                        val nextKey = requestTailscaleAuthKeyDialog() ?: return@launch
+                        requests.trySend(Request.UpdateTailscaleAuthKey(nextKey))
+                    }
+                }
+            }
+
+            clickable(
+                title = R.string.tailscale_hostname,
+                summary = R.string.tailscale_hostname_summary,
+            ) {
+                tailscaleHostnamePreference = this
+                summary = srvStore.tailscaleHostname.trim().ifEmpty { "mihomo-client" }
+                clicked {
+                    this@NetworkSettingsDesign.launch {
+                        val nextHost = requestTailscaleHostnameDialog(srvStore.tailscaleHostname) ?: return@launch
+                        requests.trySend(Request.UpdateTailscaleHostname(nextHost))
+                    }
+                }
             }
 
             if (running) {

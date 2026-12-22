@@ -514,6 +514,18 @@ export function auditConfigObject(config, label = "<memory>") {
         }
         for (const p of Array.isArray(config.proxies) ? config.proxies : []) {
             if (p && typeof p.name === "string" && p.name) validTargets.add(p.name);
+            if (
+                p &&
+                typeof p.type === "string" &&
+                p.type.toLowerCase() === "tailscale" &&
+                p["dialer-proxy"]
+            ) {
+                addFinding(
+                    "Error",
+                    "tailscale-dialer-proxy-forbidden",
+                    `Tailscale outbound "${p.name || "<unnamed>"}" must not set dialer-proxy (breaks STUN/DERP and UDP hole-punching)`
+                );
+            }
         }
     }
 

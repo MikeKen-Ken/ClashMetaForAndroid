@@ -178,3 +178,17 @@ test("warn: non-empty fallback emits Warn without blocking", () => {
     assert.equal(report.counts.Warn, 1);
     assert.equal(report.ok, true);
 });
+
+test("negative 12: type tailscale outbound with dialer-proxy is Error", () => {
+    const cfg = makeCleanRenderedConfig();
+    cfg.proxies = [
+        { name: "TAILSCALE", type: "tailscale", hostname: "android", "dialer-proxy": "Auto" },
+    ];
+    const report = auditConfigObject(cfg);
+    assert.ok(
+        report.findings.some(
+            (f) => f.severity === "Error" && f.code === "tailscale-dialer-proxy-forbidden"
+        )
+    );
+    assert.equal(report.ok, false);
+});

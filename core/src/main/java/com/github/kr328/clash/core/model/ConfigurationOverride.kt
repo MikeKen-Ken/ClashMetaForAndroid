@@ -107,7 +107,22 @@ data class ConfigurationOverride(
 
     @SerialName("auto-delay-detection-interval-minutes")
     var autoDelayDetectionIntervalMinutes: Int? = null,
+
+    /** Android-local Tailscale coexistence override (populated into Session only; never persisted to override.json). */
+    @SerialName("cfa-tailscale")
+    val tailscale: Tailscale = Tailscale(),
 ) : Parcelable {
+    @Serializable
+    data class Tailscale(
+        @SerialName("enabled")
+        var enabled: Boolean? = null,
+
+        @SerialName("hostname")
+        var hostname: String? = null,
+
+        @SerialName("auth-key")
+        var authKey: String? = null,
+    )
     @Serializable
     data class Dns(
         @SerialName("enable")

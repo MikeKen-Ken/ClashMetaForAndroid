@@ -100,6 +100,8 @@ func SanitizeRawConfigForExport(cfg *config.RawConfig, profileDir string) {
 			cfg.DNS.NameServer = cfg.DNS.NameServer[:lastIdx]
 		}
 	}
+
+	sanitizeTailscaleForExport(cfg)
 }
 
 func isUnsafeExportPath(p string) bool {

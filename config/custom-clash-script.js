@@ -12,8 +12,13 @@ function main(config) {
      * - 否则按 GitHub raw 代理格式拼接："<prefix>/https://raw.githubusercontent.com/<repo>/<branch>/<subPath>"
      */
     const RULE_PROVIDER_CUSTOM_MIRROR_PREFIX = "";
-    /** 可选：零内核改动 Tailscale 共存开关（启用前请参考 config/tailscale-coexist.example.yaml 添加 TAILSCALE 出站，严禁加 dialer-proxy） */
+    /**
+     * 可选：双端 Tailscale 共存开关（默认 false，零回归）。
+     * - Android 端（TAILSCALE_MODE = "builtin"）：使用 Mihomo 内置 type: tailscale (tsnet) 出站，参考 config/tailscale-coexist.example.yaml 添加 TAILSCALE 出站，严禁加 dialer-proxy。
+     * - Windows 桌面端（TAILSCALE_MODE = "desktop-official"）：配合官方 Tailscale Windows 客户端，在 TUN 中排除 100.64.0.0/10 与 fd7a:115c:a1e0::/48 并置顶放行 tailscale*.exe。
+     */
     const ENABLE_TAILSCALE_COEXIST = false;
+    const TAILSCALE_MODE = "builtin"; // "builtin" | "desktop-official"
     const TAILSCALE_PROXY_NAME = "TAILSCALE";
     /** 可选：配合 REJECT_PROXY_QUIC = true，跳过 UDP/443 REJECT 注入的规则集名称列表（默认空数组 100% 零回归） */
     const ALLOW_PROXY_QUIC_RULESETS = [];
@@ -221,6 +226,18 @@ function main(config) {
             return null;
         }
         const hasProxies = Array.isArray(config.proxies) && config.proxies.length > 0;
+        const tailscaleProxyNames = new Set(
+            (Array.isArray(config.proxies) ? config.proxies : [])
+                .filter(
+                    (p) =>
+                        p &&
+                        typeof p.name === "string" &&
+                        p.name &&
+                        typeof p.type === "string" &&
+                        p.type.toLowerCase() === "tailscale"
+                )
+                .map((p) => p.name)
+        );
         const hasProxyProviders =
             config["proxy-providers"] &&
             typeof config["proxy-providers"] === "object" &&
@@ -235,7 +252,7 @@ function main(config) {
                       ...AUTO_GROUP_PROPS,
                       proxies: config.proxies
                           .map((p) => (p && typeof p.name === "string" ? p.name : ""))
-                          .filter(Boolean),
+                          .filter((name) => name && !tailscaleProxyNames.has(name)),
                   }
                 : {
                       ...AUTO_GROUP_PROPS,
@@ -320,6 +337,7 @@ function main(config) {
                 hit =
                     !groupNames.has(proxy) &&
                     !BUILTIN_POLICY_NAMES.has(proxy) &&
+                    !tailscaleProxyNames.has(proxy) &&
                     !INFO_NODE_RE.test(proxy);
                 cleanNameCache.set(proxy, hit);
                 return hit;
@@ -385,7 +403,11 @@ function main(config) {
                     : rawLeafNamesFromConfig.length > 0
                       ? rawLeafNamesFromConfig
                       : rawAutoEntries.filter(
-                            (p) => typeof p === "string" && !groupNames.has(p) && !INFO_NODE_RE.test(p)
+                            (p) =>
+                                typeof p === "string" &&
+                                !groupNames.has(p) &&
+                                !tailscaleProxyNames.has(p) &&
+                                !INFO_NODE_RE.test(p)
                         );
             if (rawAutoProxies.length > 0) {
                 autoGroup.proxies = [...rawAutoProxies];
@@ -505,7 +527,11 @@ function main(config) {
                 .map((index) => renamedGoogleSourceProxies[index])
                 .filter(Boolean);
             const cleanAutoFallback = autoGroupProxies.filter(
-                (p) => typeof p === "string" && !groupNames.has(p) && !INFO_NODE_RE.test(p)
+                (p) =>
+                    typeof p === "string" &&
+                    !groupNames.has(p) &&
+                    !tailscaleProxyNames.has(p) &&
+                    !INFO_NODE_RE.test(p)
             );
             const supportedFromAuto = autoGroupProxies.filter(isGoogleSupportedRegionNode);
             const googleFallbackProxies =
@@ -920,23 +946,127 @@ function main(config) {
         const localRules = LOCAL_TEST_RULES.map(formatLocalTestRule).filter(Boolean);
         let finalRules = [...localRules, ...pipelineRules];
         if (ENABLE_TAILSCALE_COEXIST) {
-            const hasTailscaleTarget =
-                (Array.isArray(config.proxies) &&
-                    config.proxies.some((p) => p && p.name === TAILSCALE_PROXY_NAME)) ||
-                (Array.isArray(config["proxy-groups"]) &&
-                    config["proxy-groups"].some((g) => g && g.name === TAILSCALE_PROXY_NAME));
-            if (!hasTailscaleTarget) {
+            const ensureUniqueCidrs = (list, required) => {
+                const out = Array.isArray(list) ? [...list] : [];
+                const seen = new Set(out.map((item) => String(item).trim().toLowerCase()));
+                for (const cidr of required) {
+                    const key = cidr.toLowerCase();
+                    if (!seen.has(key)) {
+                        out.push(cidr);
+                        seen.add(key);
+                    }
+                }
+                return out;
+            };
+            const escapeRegExp = (str) => String(str).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+            const TAILSCALE_V4_CIDR = "100.64.0.0/10";
+            const TAILSCALE_V6_CIDR = "fd7a:115c:a1e0::/48";
+            const LAN_V4_CIDR = "192.168.0.0/16";
+
+            if (TAILSCALE_MODE === "desktop-official") {
+                if (
+                    Array.isArray(config.proxies) &&
+                    config.proxies.some(
+                        (p) => p && typeof p.type === "string" && p.type.toLowerCase() === "tailscale"
+                    )
+                ) {
+                    console.warn(
+                        'TAILSCALE_MODE="desktop-official" 使用官方 Tailscale Windows 客户端，请移除 Mihomo 内置 type: tailscale 出站以避免节点/端口冲突'
+                    );
+                }
+                if (config.tun && typeof config.tun === "object" && !Array.isArray(config.tun)) {
+                    config.tun["route-exclude-address"] = ensureUniqueCidrs(
+                        config.tun["route-exclude-address"],
+                        [LAN_V4_CIDR, TAILSCALE_V4_CIDR, TAILSCALE_V6_CIDR]
+                    );
+                }
+                if (
+                    config.sniffer &&
+                    typeof config.sniffer === "object" &&
+                    !Array.isArray(config.sniffer) &&
+                    Array.isArray(config.sniffer["skip-dst-address"])
+                ) {
+                    config.sniffer["skip-dst-address"] = ensureUniqueCidrs(
+                        config.sniffer["skip-dst-address"],
+                        [LAN_V4_CIDR, TAILSCALE_V4_CIDR, TAILSCALE_V6_CIDR]
+                    );
+                }
+                const targetAlt =
+                    TAILSCALE_PROXY_NAME === "TAILSCALE"
+                        ? "TAILSCALE"
+                        : `(?:${escapeRegExp(TAILSCALE_PROXY_NAME)}|TAILSCALE)`;
+                const conflictTailscaleOutboundRe = new RegExp(
+                    `^IP-CIDR6?\\s*,\\s*(?:100\\.64\\.0\\.0\\/10|fd7a:115c:a1e0::\\/48)\\s*,\\s*${targetAlt}(?:\\s*,.*)?$`,
+                    "i"
+                );
+                const desktopTailscaleRules = [
+                    "PROCESS-NAME,tailscale.exe,DIRECT",
+                    "PROCESS-NAME,tailscaled.exe,DIRECT",
+                    "PROCESS-NAME,tailscale-ipn.exe,DIRECT",
+                    `IP-CIDR,${TAILSCALE_V4_CIDR},DIRECT,no-resolve`,
+                    `IP-CIDR6,${TAILSCALE_V6_CIDR},DIRECT,no-resolve`,
+                ];
+                const desktopRuleSet = new Set(desktopTailscaleRules.map((r) => r.toLowerCase()));
+                finalRules = finalRules.filter((r) => {
+                    if (typeof r !== "string") {
+                        return true;
+                    }
+                    const trimmed = r.trim();
+                    return (
+                        !conflictTailscaleOutboundRe.test(trimmed) &&
+                        !desktopRuleSet.has(trimmed.toLowerCase())
+                    );
+                });
+                finalRules.unshift(...desktopTailscaleRules);
+            } else if (TAILSCALE_MODE === "builtin") {
+                if (Array.isArray(config.proxies)) {
+                    for (const p of config.proxies) {
+                        if (
+                            p &&
+                            typeof p.type === "string" &&
+                            p.type.toLowerCase() === "tailscale" &&
+                            p["dialer-proxy"]
+                        ) {
+                            console.warn(
+                                `检测到 type: tailscale 节点 "${p.name}" 配置了 dialer-proxy，已自动移除以防阻断 STUN/DERP 与 UDP 打洞`
+                            );
+                            delete p["dialer-proxy"];
+                        }
+                    }
+                }
+                const hasTailscaleTarget =
+                    (Array.isArray(config.proxies) &&
+                        config.proxies.some((p) => p && p.name === TAILSCALE_PROXY_NAME)) ||
+                    (Array.isArray(config["proxy-groups"]) &&
+                        config["proxy-groups"].some((g) => g && g.name === TAILSCALE_PROXY_NAME));
+                if (!hasTailscaleTarget) {
+                    console.warn(
+                        `ENABLE_TAILSCALE_COEXIST 已开启，但未在 proxies 或 proxy-groups 中找到 "${TAILSCALE_PROXY_NAME}"，请参考 config/tailscale-coexist.example.yaml 添加`
+                    );
+                }
+                const conflictTailscaleDirectRe =
+                    /^IP-CIDR6?\s*,\s*(?:100\.64\.0\.0\/10|fd7a:115c:a1e0::\/48)\s*,\s*(?:DIRECT|Direct|🎯\s*全球直连)(?:\s*,.*)?$/i;
+                const builtinTailscaleRules = [
+                    `IP-CIDR,${TAILSCALE_V4_CIDR},${TAILSCALE_PROXY_NAME},no-resolve`,
+                    `IP-CIDR6,${TAILSCALE_V6_CIDR},${TAILSCALE_PROXY_NAME},no-resolve`,
+                ];
+                const builtinRuleSet = new Set(builtinTailscaleRules.map((r) => r.toLowerCase()));
+                finalRules = finalRules.filter((r) => {
+                    if (typeof r !== "string") {
+                        return true;
+                    }
+                    const trimmed = r.trim();
+                    return (
+                        !conflictTailscaleDirectRe.test(trimmed) &&
+                        !builtinRuleSet.has(trimmed.toLowerCase())
+                    );
+                });
+                finalRules.unshift(...builtinTailscaleRules);
+            } else {
                 console.warn(
-                    `ENABLE_TAILSCALE_COEXIST 已开启，但未在 proxies 或 proxy-groups 中找到 "${TAILSCALE_PROXY_NAME}"，请参考 config/tailscale-coexist.example.yaml 添加`
+                    `未知的 TAILSCALE_MODE "${TAILSCALE_MODE}"，请使用 "builtin"（Android）或 "desktop-official"（Windows 桌面端）；已跳过 Tailscale 规则注入`
                 );
             }
-            const conflictTailscaleDirectRe =
-                /^IP-CIDR\s*,\s*100\.64\.0\.0\/10\s*,\s*(?:DIRECT|🎯\s*全球直连)(?:\s*,.*)?$/i;
-            finalRules = finalRules.filter((r) => typeof r !== "string" || !conflictTailscaleDirectRe.test(r.trim()));
-            finalRules.unshift(
-                `IP-CIDR,100.64.0.0/10,${TAILSCALE_PROXY_NAME},no-resolve`,
-                `IP-CIDR6,fd7a:115c:a1e0::/48,${TAILSCALE_PROXY_NAME},no-resolve`
-            );
         }
         config.rules = finalRules;
 

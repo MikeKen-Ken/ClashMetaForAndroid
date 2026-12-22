@@ -1,20 +1,29 @@
-# Mihomo 内置 type: tailscale 零内核改动共存示例配置
-# 说明：
-# - Android 端（core/build.gradle.kts:17,21 含 with_gvisor，无 no_tailscale）与桌面端
-#   （core/src/foss/golang/clash/.github/workflows/build.yml:103 含 with_gvisor，无 no_tailscale）
-#   均已内置 adapter/outbound/tailscale.go。
-# - 本文件仅作示例参考，请将 auth-key 替换为 Tailscale 控制台生成的预授权密钥，切勿提交真实密钥。
-# - 严禁给 type: tailscale 节点设置 dialer-proxy（会阻断 DERP/STUN 路径并破坏 UDP 直连打洞）。
-# - Android 端请先关闭官方 Tailscale App（Android 同时仅允许一个 VpnService）。
+# 双端 Tailscale 共存示例配置（Android 内置 tsnet + Windows 官方客户端）
+#
+# 角色分工（SoloDeck 局域网 2-10ms + 4G/5G Tailscale P2P 20-50ms）：
+# 1) Android 端（ClashMetaForAndroid — Client 角色）：
+#    - Android 仅允许一个 VpnService，须关闭官方 Tailscale App。
+#    - 使用已编译进内核的 type: tailscale 出站（core/build.gradle.kts 含 with_gvisor，无 no_tailscale）。
+#    - 配合 config/custom-clash-script.js：ENABLE_TAILSCALE_COEXIST = true、TAILSCALE_MODE = "builtin"。
+#    - 将本示例的 proxies 节点复制到被 gitignore 的 config/tailscale.local.yaml（切勿提交真实密钥）。
+#    - 严禁给 type: tailscale 节点设置 dialer-proxy（会阻断 DERP/STUN 路径并破坏 UDP 直连打洞）。
+#    - 保持「绕过私有网络」开启，使 192.168.0.0/16 Wi-Fi 局域网直通，同时 100.64.0.0/10 进入 Clash 并转给 TAILSCALE 出站。
+#
+# 2) Windows 桌面端（Clash Verge Rev + 官方 Tailscale Windows 客户端 — Server 角色）：
+#    - Mihomo 的 type: tailscale 仅支持出站，无法承接本机 SoloDeck 3847 端口入站；须运行官方 Tailscale Windows 客户端。
+#    - 配合 config/new-clash-config.yaml（tun.route-exclude-address 与 sniffer.skip-dst-address 已排除 100.64.0.0/10、fd7a:115c:a1e0::/48 并保留 192.168.0.0/16）。
+#    - 配合 config/custom-clash-script.js：ENABLE_TAILSCALE_COEXIST = true、TAILSCALE_MODE = "desktop-official"
+#      （脚本自动置顶放行 tailscale.exe / tailscaled.exe / tailscale-ipn.exe -> DIRECT，并保持 100.64.0.0/10 走 DIRECT，不加载下方 type: tailscale 出站）。
 
 # 排障阶段建议临时开启 debug，观察日志中是否出现 `magicsock: new contact:` 以确认直连/DERP 连通
 log-level: debug
 
 proxies:
+  # ── 仅 Android（或纯出站客户端）使用：严禁添加 dialer-proxy ──
   - name: TAILSCALE
     type: tailscale
-    hostname: mihomo-client
-    # 纯字母占位符：请在本地副本替换为真实 tskey-auth-...，不要提交到仓库
+    hostname: mihomo-android
+    # 纯字母占位符：请在本地副本 config/tailscale.local.yaml 中替换为真实 tskey-auth-...，不要提交到仓库
     auth-key: REPLACE_WITH_YOUR_TAILSCALE_AUTH_KEY
     # 可选：自建 Headscale 控制面时取消注释
     # control-url: https://headscale.example.com
@@ -28,7 +37,19 @@ proxies:
     # 注意：严禁在此处添加 dialer-proxy
 
 rules:
-  # 若配合 config/custom-clash-script.js，可将脚本顶部 ENABLE_TAILSCALE_COEXIST 设为 true，
-  # 脚本会自动注入以下两条规则并剔除冲突的 100.64.0.0/10,DIRECT 规则：
+  # ── Android builtin 模式（ENABLE_TAILSCALE_COEXIST=true, TAILSCALE_MODE="builtin"）自动注入：──
   - IP-CIDR,100.64.0.0/10,TAILSCALE,no-resolve
   - IP-CIDR6,fd7a:115c:a1e0::/48,TAILSCALE,no-resolve
+
+# ── Windows 桌面端 desktop-official 模式参考（无需上方 proxies 段）──
+# tun:
+#   route-exclude-address:
+#     - 192.168.0.0/16
+#     - 100.64.0.0/10
+#     - fd7a:115c:a1e0::/48
+# rules:
+#   - PROCESS-NAME,tailscale.exe,DIRECT
+#   - PROCESS-NAME,tailscaled.exe,DIRECT
+#   - PROCESS-NAME,tailscale-ipn.exe,DIRECT
+#   - IP-CIDR,100.64.0.0/10,DIRECT,no-resolve
+#   - IP-CIDR6,fd7a:115c:a1e0::/48,DIRECT,no-resolve

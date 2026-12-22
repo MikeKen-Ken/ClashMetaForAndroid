@@ -91,6 +91,9 @@ class ConfigurationModule(service: Service) : Module<ConfigurationModule.LoadExc
                 session.tun.strictRoute = override.tun.strictRoute
                 session.proxyAdsBlock = override.proxyAdsBlock
                 session.findProcessMode = override.findProcessMode
+                session.tailscale.enabled = store.tailscaleCoexistEnabled
+                session.tailscale.hostname = store.tailscaleHostname.trim().ifEmpty { "mihomo-client" }
+                session.tailscale.authKey = store.tailscaleAuthKey.trim().ifEmpty { null }
                 Clash.patchOverride(Clash.OverrideSlot.Session, session)
 
                 Clash.setHealthCheckWorkerLimit(session.proxyDelayTestConcurrency ?: 30)

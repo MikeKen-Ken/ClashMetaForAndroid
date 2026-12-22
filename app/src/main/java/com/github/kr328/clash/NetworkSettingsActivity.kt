@@ -14,6 +14,7 @@ import com.github.kr328.clash.design.NetworkSettingsDesign
 import com.github.kr328.clash.design.R
 import com.github.kr328.clash.design.ui.ToastDuration
 import com.github.kr328.clash.service.store.ServiceStore
+import com.github.kr328.clash.service.util.sendOverrideChanged
 import com.github.kr328.clash.util.LanPort
 import com.github.kr328.clash.util.scheduleClashMutation
 import com.github.kr328.clash.util.withClash
@@ -97,6 +98,29 @@ class NetworkSettingsActivity : BaseActivity<NetworkSettingsDesign>() {
                             copyTextToClipboard(it.address)
                         NetworkSettingsDesign.Request.RefreshLanPort ->
                             refreshLanPort(design, persistOverride, sessionOverride, serviceStore)
+                        is NetworkSettingsDesign.Request.UpdateTailscaleEnabled -> {
+                            serviceStore.tailscaleCoexistEnabled = it.enabled
+                            sendOverrideChanged()
+                            if (clashRunning) {
+                                design.showToast(R.string.tailscale_settings_applied, ToastDuration.Short)
+                            }
+                        }
+                        is NetworkSettingsDesign.Request.UpdateTailscaleAuthKey -> {
+                            serviceStore.tailscaleAuthKey = it.authKey
+                            design.refreshTailscaleSummary(serviceStore)
+                            sendOverrideChanged()
+                            if (clashRunning) {
+                                design.showToast(R.string.tailscale_settings_applied, ToastDuration.Short)
+                            }
+                        }
+                        is NetworkSettingsDesign.Request.UpdateTailscaleHostname -> {
+                            serviceStore.tailscaleHostname = it.hostname.trim().ifEmpty { "mihomo-client" }
+                            design.refreshTailscaleSummary(serviceStore)
+                            sendOverrideChanged()
+                            if (clashRunning) {
+                                design.showToast(R.string.tailscale_settings_applied, ToastDuration.Short)
+                            }
+                        }
                     }
                 }
             }
