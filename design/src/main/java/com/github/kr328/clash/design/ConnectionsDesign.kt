@@ -134,6 +134,7 @@ class ConnectionsDesign(
     private var scrollToTopAfterRefresh = false
     private var tabMode: TabMode = TabMode.Active
     private var searchQuery: String = ""
+    private var searchDebounceJob: Job? = null
     var mergeByDomain: Boolean = false
         set(value) {
             if (field == value) return
@@ -337,7 +338,8 @@ class ConnectionsDesign(
             val startLabel = synchronized(closedStartLabels) { closedStartLabels[conn.start] }
                 ?: conn.start.formatConnectionStartTime().also { formatted ->
                     synchronized(closedStartLabels) {
-                        if (closedStartLabels.size >= 4096 && !closedStartLabels.containsKey(conn.start)) {
+                        val maxCacheSize = maxOf(4096, closedLimit)
+                        if (closedStartLabels.size >= maxCacheSize && !closedStartLabels.containsKey(conn.start)) {
                             val it = closedStartLabels.keys.iterator()
                             if (it.hasNext()) {
                                 it.next()
@@ -521,7 +523,15 @@ class ConnectionsDesign(
     }
 
     fun onClearClosedClick() {
-        requests.trySend(Request.ClearClosedConnections)
+        if (closedCount <= 0) return
+        MaterialAlertDialogBuilder(context)
+            .setTitle(R.string.connections_clear_closed)
+            .setMessage(R.string.connections_clear_closed)
+            .setPositiveButton(R.string.ok) { _, _ ->
+                requests.trySend(Request.ClearClosedConnections)
+            }
+            .setNegativeButton(R.string.cancel, null)
+            .show()
     }
 
     fun onCloseAllConnectionsClick() {
@@ -685,7 +695,7 @@ class ConnectionsDesign(
         binding.tabClosedButton?.isSelected = tabMode == TabMode.Closed
         binding.tabDeviceButton?.isSelected = tabMode == TabMode.Devices
         binding.closedToolbar?.visibility = if (tabMode == TabMode.Closed) View.VISIBLE else View.GONE
-        binding.activeToolbar?.visibility = if (tabMode == TabMode.Closed) View.GONE else View.VISIBLE
+        binding.activeToolbar?.visibility = if (tabMode == TabMode.Active) View.VISIBLE else View.GONE
         updateTabLabels()
     }
 
@@ -713,9 +723,20 @@ class ConnectionsDesign(
                 val trimmed = s?.toString()?.trim().orEmpty()
                 binding.searchClearView.visibility =
                     if (s.isNullOrEmpty()) View.GONE else View.VISIBLE
-                if (searchQuery != trimmed) {
-                    searchQuery = trimmed
-                    requestRefreshDisplayItems()
+                searchDebounceJob?.cancel()
+                if (trimmed.isEmpty()) {
+                    if (searchQuery != "") {
+                        searchQuery = ""
+                        requestRefreshDisplayItems()
+                    }
+                } else {
+                    searchDebounceJob = launch(Dispatchers.Main) {
+                        delay(160L)
+                        if (searchQuery != trimmed) {
+                            searchQuery = trimmed
+                            requestRefreshDisplayItems()
+                        }
+                    }
                 }
             }
         })

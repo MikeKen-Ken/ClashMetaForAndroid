@@ -7,9 +7,6 @@ import com.github.kr328.clash.service.connectivitysync.publishConnectivitySyncSe
 import com.github.kr328.clash.service.runtimeyaml.publishRuntimeYamlAutoDownloadInterval
 import com.github.kr328.clash.service.store.ServiceStore
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -20,8 +17,6 @@ import kotlinx.coroutines.withContext
  * preference file, and the connectivity merge and runtime YAML timers live in that process.
  */
 object ConnectivitySyncSettingsMirror {
-    private const val PUSH_INTERVAL_MS = 15_000L
-
     private data class Snapshot(
         val url: String,
         val username: String,
@@ -31,28 +26,14 @@ object ConnectivitySyncSettingsMirror {
         val runtimeYamlFilterUdp: Boolean,
     )
 
-    @Volatile
-    private var visible = false
-    private var job: Job? = null
     private val pushMutex = Mutex()
+
     @Volatile
     private var lastPushed: Snapshot? = null
 
     fun onAppVisibleChanged(context: Context, visible: Boolean) {
-        this.visible = visible
-        if (!visible) {
-            job?.cancel()
-            job = null
-            return
-        }
-        if (job?.isActive == true) return
-        val appContext = context.applicationContext
-        job = Global.launch(Dispatchers.IO) {
-            while (isActive && this@ConnectivitySyncSettingsMirror.visible) {
-                pushSync(appContext)
-                delay(PUSH_INTERVAL_MS)
-            }
-        }
+        if (!visible) return
+        push(context)
     }
 
     fun push(context: Context) {

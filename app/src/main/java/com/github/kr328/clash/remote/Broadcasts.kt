@@ -5,11 +5,15 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import com.github.kr328.clash.common.Global
 import com.github.kr328.clash.common.compat.registerReceiverCompat
 import com.github.kr328.clash.common.constants.Intents
 import com.github.kr328.clash.common.constants.Permissions
 import com.github.kr328.clash.common.log.DebugLog
 import com.github.kr328.clash.common.log.Log
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
 import java.util.*
 
 class Broadcasts(private val context: Application) {
@@ -27,6 +31,8 @@ class Broadcasts(private val context: Application) {
     var clashRunning: Boolean = false
 
     private var registered = false
+    private var statusQueryJob: Job? = null
+    private var registrationGen: Int = 0
     private val receivers = mutableListOf<Observer>()
     private val broadcastReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -35,6 +41,8 @@ class Broadcasts(private val context: Application) {
 
             when (intent?.action) {
                 Intents.ACTION_SERVICE_RECREATED -> {
+                    statusQueryJob?.cancel()
+                    statusQueryJob = null
                     clashRunning = false
 
                     receivers.toList().forEach {
@@ -42,6 +50,8 @@ class Broadcasts(private val context: Application) {
                     }
                 }
                 Intents.ACTION_CLASH_STARTED -> {
+                    statusQueryJob?.cancel()
+                    statusQueryJob = null
                     clashRunning = true
 
                     receivers.toList().forEach {
@@ -49,6 +59,8 @@ class Broadcasts(private val context: Application) {
                     }
                 }
                 Intents.ACTION_CLASH_STOPPED -> {
+                    statusQueryJob?.cancel()
+                    statusQueryJob = null
                     clashRunning = false
 
                     receivers.toList().forEach {
@@ -121,8 +133,25 @@ class Broadcasts(private val context: Application) {
                 addAction(Intents.ACTION_DEBUG_UI_LOG)
             }, Permissions.RECEIVE_SELF_BROADCASTS, null)
 
-        registered = true
-        clashRunning = StatusClient(context).currentProfile() != null
+            registered = true
+            val gen = ++registrationGen
+            statusQueryJob?.cancel()
+            statusQueryJob = Global.launch(Dispatchers.Main.immediate) {
+                val running = StatusClient(context).queryCurrentProfile() != null
+                if (!registered || registrationGen != gen) {
+                    return@launch
+                }
+                if (clashRunning != running) {
+                    clashRunning = running
+                    receivers.toList().forEach {
+                        if (running) {
+                            it.onStarted()
+                        } else {
+                            it.onStopped(null)
+                        }
+                    }
+                }
+            }
         } catch (e: Exception) {
             Log.w("Register global receiver: $e", e)
         }
@@ -132,13 +161,17 @@ class Broadcasts(private val context: Application) {
         if (!registered)
             return
 
+        statusQueryJob?.cancel()
+        statusQueryJob = null
+        registrationGen++
+
         try {
             context.unregisterReceiver(broadcastReceiver)
         } catch (e: Exception) {
             Log.w("Unregister global receiver: $e", e)
-    } finally {
-        registered = false
-        clashRunning = false
+        } finally {
+            registered = false
+            clashRunning = false
         }
     }
 }

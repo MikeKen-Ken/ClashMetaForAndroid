@@ -37,7 +37,7 @@ class AppBottomSheetDialog(context: Context) : BottomSheetDialog(context) {
         }
 
         findViewById<FrameLayout>(com.google.android.material.R.id.design_bottom_sheet)?.apply {
-            setOnInsertsChangedListener {
+            setOnInsertsChangedListener(adaptLandscape = false) {
                 if (insets != it) {
                     insets = it
 
@@ -47,6 +47,8 @@ class AppBottomSheetDialog(context: Context) : BottomSheetDialog(context) {
                         } else {
                             params.setMargins(it.end, 0, it.start, 0)
                         }
+
+                        layoutParams = params
 
                         val top = context.getPixels(R.dimen.bottom_sheet_background_padding_top)
                         val height = context.getPixels(R.dimen.bottom_sheet_header_height)

@@ -5,6 +5,8 @@ import android.net.Uri
 import com.github.kr328.clash.common.constants.Authorities
 import com.github.kr328.clash.common.log.Log
 import com.github.kr328.clash.service.StatusProvider
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 class StatusClient(private val context: Context) {
     private val uri: Uri
@@ -30,5 +32,9 @@ class StatusClient(private val context: Context) {
 
             null
         }
+    }
+
+    suspend fun queryCurrentProfile(): String? = withContext(Dispatchers.IO) {
+        currentProfile()
     }
 }

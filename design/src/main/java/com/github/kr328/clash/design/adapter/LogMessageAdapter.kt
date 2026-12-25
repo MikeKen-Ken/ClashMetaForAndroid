@@ -23,26 +23,30 @@ class LogMessageAdapter(
     var messages: List<LogMessage> = emptyList()
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): Holder {
-        return Holder(
+        val holder = Holder(
             AdapterLogMessageBinding
                 .inflate(context.layoutInflater, parent, false)
         )
+        holder.binding.root.setOnLongClickListener {
+            val pos = holder.bindingAdapterPosition
+            if (pos !in messages.indices) return@setOnLongClickListener false
+            copy(messages[pos])
+            true
+        }
+        return holder
     }
 
     override fun onBindViewHolder(holder: Holder, position: Int) {
         val current = messages[position]
 
         holder.binding.message = current
-        holder.binding.root.setOnLongClickListener {
-            copy(current)
-            true
-        }
 
         val packageName = parsePackageFromMessage(current.message)
         val iconView = holder.binding.appIconView
         iconView.tag = packageName
         if (packageName == null) {
             iconView.visibility = View.GONE
+            holder.binding.executePendingBindings()
             return
         }
         val cached = AppIconCache.getCached(packageName)
@@ -50,10 +54,12 @@ class LogMessageAdapter(
             val drawable = cached.drawable
             iconView.setImageDrawable(drawable?.constantState?.newDrawable(context.resources) ?: drawable)
             iconView.visibility = if (drawable != null) View.VISIBLE else View.GONE
+            holder.binding.executePendingBindings()
             return
         }
         iconView.setImageDrawable(null)
         iconView.visibility = View.GONE
+        holder.binding.executePendingBindings()
         val loadScope = scope ?: return
         AppIconCache.loadAsync(context, packageName, loadScope) { drawable ->
             if (iconView.tag == packageName) {

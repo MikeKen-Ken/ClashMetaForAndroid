@@ -106,6 +106,7 @@ class ProxyDesign(
 
     private val lastRegionGroupNames = mutableMapOf<Int, Set<String>>()
     private var regionBarRefreshJob: Job? = null
+    private var searchDebounceJob: Job? = null
 
     suspend fun updateGroup(
         position: Int,
@@ -191,8 +192,15 @@ class ProxyDesign(
             override fun afterTextChanged(s: Editable?) {
                 val query = s?.toString().orEmpty()
                 binding.searchClearView.visibility = if (query.isEmpty()) View.GONE else View.VISIBLE
-                if (groupNames.isNotEmpty()) {
-                    adapter.setSearchQuery(query)
+                searchDebounceJob?.cancel()
+                if (groupNames.isEmpty()) return
+                if (query.isEmpty()) {
+                    adapter.setSearchQuery("")
+                } else {
+                    searchDebounceJob = launch(Dispatchers.Main) {
+                        delay(SEARCH_DEBOUNCE_MS)
+                        adapter.setSearchQuery(query)
+                    }
                 }
             }
         })
@@ -281,6 +289,14 @@ class ProxyDesign(
         requests.trySend(Request.ClearConnectivityStats)
     }
 
+    fun handleBackPressed(): Boolean {
+        if (binding.searchBarLayout.visibility == View.VISIBLE) {
+            toggleSearch()
+            return true
+        }
+        return false
+    }
+
     fun toggleSearch() {
         val visible = binding.searchBarLayout.visibility == View.VISIBLE
         if (visible) {
@@ -339,7 +355,10 @@ class ProxyDesign(
         val proxyAdapter = adapter.getProxyAdapter(position)
         val currentNow = proxyAdapter.states.firstOrNull()?.currentGroupNow ?: return
         val index = proxyAdapter.states.indexOfFirst { it.proxy.name == currentNow }
-        if (index < 0) return
+        if (index < 0) {
+            Toast.makeText(context, R.string.connections_empty_search, Toast.LENGTH_SHORT).show()
+            return
+        }
         val innerRv = binding.pagesView.getChildAt(0) as? RecyclerView ?: return
         val pageHolder = innerRv.findViewHolderForAdapterPosition(position) as? ProxyPageFactory.Holder ?: return
         pageHolder.recyclerView.smoothScrollToPosition(index)
@@ -406,5 +425,6 @@ class ProxyDesign(
 
     private companion object {
         const val REGION_BAR_REFRESH_DEBOUNCE_MS = 150L
+        const val SEARCH_DEBOUNCE_MS = 160L
     }
 }

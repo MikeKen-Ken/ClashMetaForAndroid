@@ -40,6 +40,10 @@ class ProxyActivity : BaseActivity<ProxyDesign>() {
         runCatching { unregisterReceiver(receiver) }
     }
 
+    override fun handleUserBack(): Boolean {
+        return design?.handleBackPressed() == true
+    }
+
     override fun onDestroy() {
         unregisterActiveReceiver()
         super.onDestroy()

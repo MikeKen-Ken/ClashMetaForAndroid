@@ -39,6 +39,14 @@ class ActionLabel @JvmOverloads constructor(
             binding.subtextView.visibility = if (value == null) View.GONE else View.VISIBLE
         }
 
+    override fun setEnabled(enabled: Boolean) {
+        super.setEnabled(enabled)
+        binding.root.isEnabled = enabled
+        binding.root.isClickable = enabled
+        binding.root.isFocusable = enabled
+        alpha = if (enabled) 1.0f else 0.33f
+    }
+
     override fun setOnClickListener(l: OnClickListener?) {
         binding.root.setOnClickListener(l)
     }
@@ -51,6 +59,7 @@ class ActionLabel @JvmOverloads constructor(
             defStyleRes
         ).apply {
             try {
+                isEnabled = getBoolean(R.styleable.ActionLabel_enabled, true)
                 icon = getDrawable(R.styleable.ActionLabel_icon)
                 text = getString(R.styleable.ActionLabel_text)
                 subtext = getString(R.styleable.ActionLabel_subtext)

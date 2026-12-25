@@ -12,6 +12,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import java.io.BufferedInputStream
 import java.net.Inet4Address
 import java.net.Inet6Address
 import java.net.InetAddress
@@ -165,7 +166,7 @@ object RuntimeLanShareServer {
     private const val MAX_HTTP_HEADER_BYTES = 8 * 1024
 
     private fun readBoundedRequestHeaders(socket: Socket): String? {
-        val input = socket.getInputStream()
+        val input = BufferedInputStream(socket.getInputStream(), 1024)
         val buf = ByteArray(MAX_HTTP_HEADER_BYTES)
         var len = 0
         while (len < MAX_HTTP_HEADER_BYTES) {

@@ -110,18 +110,15 @@ class ProxyPageAdapter(
             holders.forEach { applyListPadding(it.recyclerView) }
         }
 
-    private val holders = mutableListOf<ProxyPageFactory.Holder>()
+    private val holders = mutableSetOf<ProxyPageFactory.Holder>()
     private val listGap = config.context.getPixels(R.dimen.proxy_layout_padding)
     private val listBottomPadding = config.context.getPixels(R.dimen.proxy_list_bottom_padding)
-
-    init {
-        surface.addOnPropertyChangedCallback(object : Observable.OnPropertyChangedCallback() {
-            override fun onPropertyChanged(sender: Observable?, propertyId: Int) {
-                if (propertyId == BR.insets) {
-                    holders.forEach { applyListPadding(it.recyclerView) }
-                }
+    private val surfaceInsetsCallback = object : Observable.OnPropertyChangedCallback() {
+        override fun onPropertyChanged(sender: Observable?, propertyId: Int) {
+            if (propertyId == BR.insets) {
+                holders.forEach { applyListPadding(it.recyclerView) }
             }
-        })
+        }
     }
 
     private fun applyListPadding(recyclerView: RecyclerView) {
@@ -179,11 +176,14 @@ class ProxyPageAdapter(
 
     override fun onAttachedToRecyclerView(recyclerView: RecyclerView) {
         this.parent = recyclerView
+        surface.addOnPropertyChangedCallback(surfaceInsetsCallback)
 
         recyclerView.isFocusable = false
     }
 
     override fun onDetachedFromRecyclerView(recyclerView: RecyclerView) {
+        surface.removeOnPropertyChangedCallback(surfaceInsetsCallback)
+        holders.clear()
         this.parent = null
     }
 

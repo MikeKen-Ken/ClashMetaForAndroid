@@ -72,11 +72,10 @@
         </activity-alias>
 
         <activity
-            android:name=".ExternalControlActivity"
+            android:name=".ImportSchemeActivity"
             android:exported="true"
             android:label="@string/external_control_activity"
-            android:permission="${applicationId}.permission.EXTERNAL_CONTROL"
-            android:theme="@android:style/Theme.Translucent.NoTitleBar.Fullscreen">
+            android:theme="@style/AppThemeLight">
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
 
@@ -87,6 +86,14 @@
                 <data android:scheme="clashmeta"/>
                 <data android:host="install-config"/>
             </intent-filter>
+        </activity>
+
+        <activity
+            android:name=".ExternalControlActivity"
+            android:exported="true"
+            android:label="@string/external_control_activity"
+            android:permission="${applicationId}.permission.EXTERNAL_CONTROL"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar.Fullscreen">
             <intent-filter>
                 <action android:name="${applicationId}.action.START_CLASH" />
                 <category android:name="android.intent.category.DEFAULT" />

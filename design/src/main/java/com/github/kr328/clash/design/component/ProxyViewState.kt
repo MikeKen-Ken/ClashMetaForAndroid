@@ -4,6 +4,7 @@ import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.Rect
+import android.os.SystemClock
 import com.github.kr328.clash.core.model.Proxy
 import com.github.kr328.clash.design.model.ProxyState
 import kotlin.math.absoluteValue
@@ -63,13 +64,13 @@ class ProxyViewState(
     private var parentNowIsManual: Boolean = false
     private var linkNow: String? = null
 
-    private var lastFrameTime = System.currentTimeMillis()
+    private var lastFrameTime = SystemClock.uptimeMillis()
 
     fun update(snap: Boolean): Boolean {
         val curProxy = proxy
         val curParent = parent
         val curLink = link
-        val frameTime = System.currentTimeMillis()
+        val frameTime = SystemClock.uptimeMillis()
         var invalidate = false
 
         if (curProxy.type.group) {

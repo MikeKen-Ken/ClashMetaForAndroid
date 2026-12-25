@@ -9,6 +9,7 @@ import android.view.View
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContract
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.view.WindowCompat
 import com.github.kr328.clash.common.compat.isAllowForceDarkCompat
 import com.github.kr328.clash.common.compat.isLightNavigationBarCompat
 import com.github.kr328.clash.common.compat.isLightStatusBarsCompat
@@ -136,6 +137,8 @@ abstract class BaseActivity<D : Design<*>> : AppCompatActivity(),
      */
     protected open fun handleUserBack(): Boolean = false
 
+    protected open fun shouldSkipPanelRestore(): Boolean = false
+
     override fun onRestart() {
         super.onRestart()
         dayNightRecreateScheduled = false
@@ -161,6 +164,7 @@ abstract class BaseActivity<D : Design<*>> : AppCompatActivity(),
             visible = panel,
             remembered = AppPanel.fromId(uiStore.lastPanel),
             userNavigatedBack = PanelMemory.userNavigatedBack(),
+            explicitIntent = shouldSkipPanelRestore(),
         )
         if (reopen != null) {
             if (panelDecisionPosted) {
@@ -326,10 +330,15 @@ abstract class BaseActivity<D : Design<*>> : AppCompatActivity(),
         }
 
         window.isAllowForceDarkCompat = false
+        WindowCompat.setDecorFitsSystemWindows(window, false)
         window.isSystemBarsTranslucentCompat = true
-        
-        window.statusBarColor = resolveThemedColor(android.R.attr.statusBarColor)
-        window.navigationBarColor = resolveThemedColor(android.R.attr.navigationBarColor)
+
+        if (Build.VERSION.SDK_INT < 35) {
+            @Suppress("DEPRECATION")
+            window.statusBarColor = resolveThemedColor(android.R.attr.statusBarColor)
+            @Suppress("DEPRECATION")
+            window.navigationBarColor = resolveThemedColor(android.R.attr.navigationBarColor)
+        }
 
         if (Build.VERSION.SDK_INT >= 23) {
             window.isLightStatusBarsCompat = resolveThemedBoolean(android.R.attr.windowLightStatusBar)

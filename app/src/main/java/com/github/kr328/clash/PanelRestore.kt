@@ -12,10 +12,11 @@ object PanelRestore {
         visible: AppPanel,
         remembered: AppPanel?,
         userNavigatedBack: Boolean,
+        explicitIntent: Boolean = false,
     ): AppPanel? {
-        if (userNavigatedBack || visible != AppPanel.Main) return null
+        if (explicitIntent || userNavigatedBack || visible != AppPanel.Main) return null
         val target = remembered ?: return null
-        if (target == AppPanel.Main) return null
+        if (target == AppPanel.Main || target == AppPanel.NewProfile) return null
         return target
     }
 

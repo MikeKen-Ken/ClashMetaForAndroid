@@ -224,4 +224,49 @@ class LayoutBottomSpacingTest {
 
         assertTrue(errors.joinToString("\n"), errors.isEmpty())
     }
+
+    @Test
+    fun `fixed layouts avoid match_parent heights and overlapping toolbar items`() {
+        val errors = mutableListOf<String>()
+
+        val filesMenuDoc = parseXml("design/src/main/res/layout/dialog_files_menu.xml")
+        val filesMenuLinear = filesMenuDoc.getElementsByTagName("LinearLayout").elements().firstOrNull()
+        if (filesMenuLinear?.androidAttr("layout_height") != "wrap_content") {
+            errors += "dialog_files_menu.xml root LinearLayout must use wrap_content height"
+        }
+        filesMenuDoc.getElementsByTagName("com.github.kr328.clash.design.view.LargeActionLabel").elements()
+            .forEachIndexed { idx, el ->
+                if (el.androidAttr("layout_height") != "wrap_content") {
+                    errors += "dialog_files_menu.xml LargeActionLabel[$idx] must use wrap_content height"
+                }
+            }
+
+        val prefDoc = parseXml("design/src/main/res/layout/preference_clickable.xml")
+        val prefLinear = prefDoc.getElementsByTagName("LinearLayout").elements().firstOrNull()
+        if (prefLinear?.androidAttr("layout_height") != "wrap_content") {
+            errors += "preference_clickable.xml root LinearLayout must use wrap_content height"
+        }
+
+        val runningDoc = parseXml("design/src/main/res/layout/design_running_config.xml")
+        val appBar = findById(runningDoc, "activity_bar_layout")
+        val innerRow = appBar?.getElementsByTagName("LinearLayout")?.elements()?.firstOrNull()
+        if (innerRow?.androidAttr("orientation") != "horizontal") {
+            errors += "design_running_config.xml activity_bar_layout must wrap bar and share icon in a horizontal LinearLayout"
+        }
+        val includeEl = innerRow?.getElementsByTagName("include")?.elements()?.firstOrNull()
+        if (includeEl?.androidAttr("layout_width") != "0dp" || includeEl.androidAttr("layout_weight") != "1") {
+            errors += "design_running_config.xml include common_activity_bar must use layout_width=0dp and layout_weight=1"
+        }
+
+        val profileDoc = parseXml("design/src/main/res/layout/adapter_profile.xml")
+        val profileRaw = readText("design/src/main/res/layout/adapter_profile.xml")
+        if (profileRaw.contains("profile.total/1000")) {
+            errors += "adapter_profile.xml must not divide by integer (profile.total/1000)"
+        }
+        if (profileDoc.getElementsByTagName("com.google.android.material.progressindicator.LinearProgressIndicator").length == 0) {
+            errors += "adapter_profile.xml must keep LinearProgressIndicator"
+        }
+
+        assertTrue(errors.joinToString("\n"), errors.isEmpty())
+    }
 }

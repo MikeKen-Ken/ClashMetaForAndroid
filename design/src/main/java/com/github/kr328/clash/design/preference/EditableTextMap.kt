@@ -27,8 +27,12 @@ fun <K, V> PreferenceScreen.editableTextMap(
     @StringRes placeholder: Int? = null,
     configure: EditableTextMapPreference<K, V>.() -> Unit = {}
 ): EditableTextMapPreference<K, V> {
+    val clickableImpl = clickable(title, icon)
+    var loaded = false
+    var desiredEnabled = true
+
     val impl =
-        object : EditableTextMapPreference<K, V>, ClickablePreference by clickable(title, icon) {
+        object : EditableTextMapPreference<K, V>, ClickablePreference by clickableImpl {
             override var placeholder: CharSequence? = null
             override var map: Map<K, V>? = null
                 set(value) {
@@ -46,6 +50,14 @@ fun <K, V> PreferenceScreen.editableTextMap(
                         }
                     }
                 }
+            override var enabled: Boolean
+                get() = desiredEnabled
+                set(value) {
+                    desiredEnabled = value
+                    if (loaded) {
+                        clickableImpl.enabled = value
+                    }
+                }
         }
 
     if (placeholder != null) {
@@ -53,6 +65,10 @@ fun <K, V> PreferenceScreen.editableTextMap(
     }
 
     impl.configure()
+    clickableImpl.enabled = false
+    if (impl.summary == null) {
+        impl.summary = context.getText(R.string.loading)
+    }
 
     launch(Dispatchers.Main) {
         val v = withContext(Dispatchers.IO) {
@@ -78,6 +94,9 @@ fun <K, V> PreferenceScreen.editableTextMap(
                 impl.map = newMap
             }
         }
+
+        loaded = true
+        clickableImpl.enabled = desiredEnabled
     }
 
     return impl

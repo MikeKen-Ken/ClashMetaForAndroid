@@ -26,28 +26,53 @@ fun <T> PreferenceScreen.selectableList(
     @DrawableRes icon: Int? = null,
     configure: SelectableListPreference<T>.() -> Unit = {},
 ): SelectableListPreference<T> {
-    val impl = object : SelectableListPreference<T>, ClickablePreference by clickable(title, icon) {
+    val clickableImpl = clickable(title, icon)
+    var loaded = false
+    var desiredEnabled = true
+
+    val impl = object : SelectableListPreference<T>, ClickablePreference by clickableImpl {
         override var selected: Int = 0
             set(value) {
-                field = value
+                val safeIndex = if (value in valuesText.indices) value else 0
+                field = safeIndex
 
-                this.summary = context.getText(valuesText[value])
+                this.summary = if (valuesText.isNotEmpty()) {
+                    context.getText(valuesText[safeIndex])
+                } else {
+                    null
+                }
             }
         override var listener: OnChangedListener? = null
+        override var enabled: Boolean
+            get() = desiredEnabled
+            set(value) {
+                desiredEnabled = value
+                if (loaded) {
+                    clickableImpl.enabled = value
+                }
+            }
     }
 
     impl.configure()
+    clickableImpl.enabled = false
+    if (impl.summary == null) {
+        impl.summary = context.getText(R.string.loading)
+    }
 
     launch(Dispatchers.Main) {
         val initial = withContext(Dispatchers.IO) {
             value.get()
         }
 
-        impl.selected = values.indexOf(initial)
+        val index = values.indexOf(initial)
+        impl.selected = if (index >= 0) index else 0
 
         impl.clicked {
             popupSelectMenu(impl, value, valuesText.map { context.getText(it) }, values)
         }
+
+        loaded = true
+        clickableImpl.enabled = desiredEnabled
     }
 
     return impl
@@ -80,6 +105,7 @@ private fun <T> PreferenceScreen.popupSelectMenu(
 
         setOnItemClickListener { _, _, position, _ ->
             dismiss()
+            if (position !in values.indices) return@setOnItemClickListener
 
             launch(Dispatchers.Main) {
                 withContext(Dispatchers.IO) {

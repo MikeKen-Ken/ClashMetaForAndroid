@@ -14,6 +14,10 @@ class ProxyPageFactory(private val config: ProxyViewConfig) {
 
     private val childrenPool = RecyclerView.RecycledViewPool()
 
+    init {
+        childrenPool.setMaxRecycledViews(0, 48)
+    }
+
     fun newInstance(): Holder {
         val root = VerticalScrollableHost(config.context).apply {
             layoutParams = ViewGroup.LayoutParams(
@@ -48,6 +52,7 @@ class ProxyPageFactory(private val config: ProxyViewConfig) {
             }
 
             setRecycledViewPool(childrenPool)
+            setHasFixedSize(true)
 
             clipToPadding = false
         }

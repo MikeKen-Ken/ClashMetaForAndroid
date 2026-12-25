@@ -160,9 +160,9 @@ class ConnectivityStatsActivity : BaseActivity<ConnectivityStatsDesign>() {
         }
     }
 
-    private fun initialMergeStatus(): ConnectivityMergeStatus {
+    private suspend fun initialMergeStatus(): ConnectivityMergeStatus {
         val stored = ConnectivitySyncSnapshots.mergeStatus(this)
-        val proxyRunning = StatusClient(this).currentProfile() != null
+        val proxyRunning = StatusClient(this).queryCurrentProfile() != null
         return if (!proxyRunning && stored.phase == ConnectivityMergeStatus.Phase.Running) {
             stored.copy(
                 phase = ConnectivityMergeStatus.Phase.Failed,

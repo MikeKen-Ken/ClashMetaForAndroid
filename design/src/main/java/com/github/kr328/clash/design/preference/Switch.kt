@@ -31,6 +31,15 @@ fun PreferenceScreen.switch(
 ): SwitchPreference {
     val binding = PreferenceSwitchBinding
         .inflate(context.layoutInflater, root, false)
+    var loaded = false
+    var desiredEnabled = true
+
+    fun applyRootEnabled(enabled: Boolean) {
+        binding.root.isEnabled = enabled
+        binding.root.isFocusable = enabled
+        binding.root.isClickable = enabled
+        binding.root.alpha = if (enabled) 1.0f else 0.33f
+    }
 
     val impl = object : SwitchPreference {
         override val view: View
@@ -55,17 +64,18 @@ fun PreferenceScreen.switch(
             get() = binding.switchView.isChecked
             set(checked) {
                 binding.switchView.isChecked = checked
-                value.set(checked)
+                this@switch.launch(Dispatchers.IO) {
+                    value.set(checked)
+                }
             }
         override var enabled: Boolean
-            get() = binding.root.isEnabled
+            get() = desiredEnabled
             set(value) {
-                binding.root.isEnabled = value
-                binding.root.isFocusable = value
-                binding.root.isClickable = value
-                binding.root.alpha = if (value) 1.0f else 0.33f
+                desiredEnabled = value
+                if (loaded) {
+                    applyRootEnabled(value)
+                }
             }
-
     }
 
     if (icon != null) {
@@ -81,6 +91,7 @@ fun PreferenceScreen.switch(
     }
 
     impl.configure()
+    applyRootEnabled(false)
 
     addElement(impl)
 
@@ -104,6 +115,9 @@ fun PreferenceScreen.switch(
                 }
             }
         }
+
+        loaded = true
+        applyRootEnabled(desiredEnabled)
     }
 
     return impl

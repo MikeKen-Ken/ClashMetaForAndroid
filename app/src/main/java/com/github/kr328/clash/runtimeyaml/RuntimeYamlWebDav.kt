@@ -1,11 +1,11 @@
 package com.github.kr328.clash.runtimeyaml
 
 import com.github.kr328.clash.design.store.UiStore
+import com.github.kr328.clash.service.util.SharedHttpClient
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.Credentials
 import okhttp3.MediaType.Companion.toMediaType
-import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import java.io.ByteArrayOutputStream
@@ -22,12 +22,9 @@ internal object RuntimeYamlWebDav {
     private const val LEGACY_FILE_NAME_ALL = "runtime-all.yaml"
 
     private val yamlMediaType = "application/yaml".toMediaType()
-    private val http = OkHttpClient.Builder()
-        .connectTimeout(20, TimeUnit.SECONDS)
+    private val http = SharedHttpClient.base.newBuilder()
         .readTimeout(5, TimeUnit.MINUTES)
         .writeTimeout(5, TimeUnit.MINUTES)
-        .followRedirects(false)
-        .followSslRedirects(false)
         .build()
 
     fun hasCredentials(store: UiStore): Boolean {

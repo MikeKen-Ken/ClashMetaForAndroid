@@ -9,6 +9,7 @@ import android.graphics.drawable.Icon
 import android.os.Build
 import android.service.quicksettings.Tile
 import android.service.quicksettings.TileService
+import android.widget.Toast
 import androidx.annotation.RequiresApi
 import com.github.kr328.clash.common.compat.registerReceiverCompat
 import com.github.kr328.clash.common.constants.Intents
@@ -17,31 +18,47 @@ import com.github.kr328.clash.remote.StatusClient
 import com.github.kr328.clash.util.startClashService
 import com.github.kr328.clash.util.stopClashService
 import com.github.kr328.clash.service.R
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 
 @RequiresApi(Build.VERSION_CODES.N)
 class TileService : TileService() {
     private var currentProfile = ""
     private var clashRunning = false
+    private var serviceScope: CoroutineScope? = null
+    private var receiverRegistered = false
 
     override fun onClick() {
         val tile = qsTile ?: return
 
         when (tile.state) {
             Tile.STATE_INACTIVE -> {
-                val vpnRequest = startClashService()
+                val vpnRequest = try {
+                    startClashService()
+                } catch (_: Exception) {
+                    Toast.makeText(this, com.github.kr328.clash.design.R.string.unable_to_start_vpn, Toast.LENGTH_LONG).show()
+                    return
+                }
                 if (vpnRequest != null) {
                     vpnRequest.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-                        val pendingIntent = PendingIntent.getActivity(
-                            this,
-                            0,
-                            vpnRequest,
-                            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-                        )
-                        startActivityAndCollapse(pendingIntent)
-                    } else {
-                        @Suppress("DEPRECATION")
-                        startActivityAndCollapse(vpnRequest)
+                    try {
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                            val pendingIntent = PendingIntent.getActivity(
+                                this,
+                                0,
+                                vpnRequest,
+                                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                            )
+                            startActivityAndCollapse(pendingIntent)
+                        } else {
+                            @Suppress("DEPRECATION")
+                            startActivityAndCollapse(vpnRequest)
+                        }
+                    } catch (_: Exception) {
+                        Toast.makeText(this, com.github.kr328.clash.design.R.string.unable_to_start_vpn, Toast.LENGTH_LONG).show()
                     }
                 }
             }
@@ -54,6 +71,10 @@ class TileService : TileService() {
     override fun onStartListening() {
         super.onStartListening()
 
+        serviceScope?.cancel()
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+        serviceScope = scope
+
         registerReceiverCompat(
             receiver,
             IntentFilter().apply {
@@ -65,19 +86,28 @@ class TileService : TileService() {
             Permissions.RECEIVE_SELF_BROADCASTS,
             null
         )
-
-        val name = StatusClient(this).currentProfile()
-
-        clashRunning = name != null
-        currentProfile = name ?: ""
+        receiverRegistered = true
 
         updateTile()
+
+        scope.launch {
+            val name = StatusClient(this@TileService).queryCurrentProfile()
+            clashRunning = name != null
+            currentProfile = name ?: ""
+            updateTile()
+        }
     }
 
     override fun onStopListening() {
-        super.onStopListening()
+        serviceScope?.cancel()
+        serviceScope = null
 
-        unregisterReceiver(receiver)
+        if (receiverRegistered) {
+            receiverRegistered = false
+            runCatching { unregisterReceiver(receiver) }
+        }
+
+        super.onStopListening()
     }
 
     private fun updateTile() {
@@ -103,8 +133,15 @@ class TileService : TileService() {
             when (intent?.action) {
                 Intents.ACTION_CLASH_STARTED -> {
                     clashRunning = true
-
-                    currentProfile = ""
+                    if (currentProfile.isEmpty()) {
+                        serviceScope?.launch {
+                            val name = StatusClient(this@TileService).queryCurrentProfile()
+                            if (name != null) {
+                                currentProfile = name
+                                updateTile()
+                            }
+                        }
+                    }
                 }
                 Intents.ACTION_CLASH_STOPPED, Intents.ACTION_SERVICE_RECREATED -> {
                     clashRunning = false
@@ -112,7 +149,11 @@ class TileService : TileService() {
                     currentProfile = ""
                 }
                 Intents.ACTION_PROFILE_LOADED -> {
-                    currentProfile = StatusClient(this@TileService).currentProfile() ?: ""
+                    serviceScope?.launch {
+                        currentProfile = StatusClient(this@TileService).queryCurrentProfile() ?: ""
+                        updateTile()
+                    }
+                    return
                 }
             }
 

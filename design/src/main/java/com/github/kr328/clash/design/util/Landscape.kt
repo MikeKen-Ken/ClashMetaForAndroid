@@ -12,7 +12,7 @@ fun Insets.landscape(context: Context): Insets {
     val height = displayMetrics.heightPixels
 
     return if (width > height && width > minWidth) {
-        val expectedWidth = width.coerceAtMost(height.coerceAtLeast(minWidth))
+        val expectedWidth = minWidth.coerceAtMost(width)
 
         val padding = (width - expectedWidth).coerceAtLeast(start + end) / 2
 

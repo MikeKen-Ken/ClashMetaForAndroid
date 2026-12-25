@@ -29,7 +29,11 @@ fun <T> PreferenceScreen.editableText(
     onCommit: () -> Unit = {},
     configure: EditableTextPreference.() -> Unit = {},
 ): EditableTextPreference {
-    val impl = object : EditableTextPreference, ClickablePreference by clickable(title, icon) {
+    val clickableImpl = clickable(title, icon)
+    var loaded = false
+    var desiredEnabled = true
+
+    val impl = object : EditableTextPreference, ClickablePreference by clickableImpl {
         override var placeholder: CharSequence? = null
         override var empty: CharSequence? = null
         override var secret: Boolean = false
@@ -53,6 +57,14 @@ fun <T> PreferenceScreen.editableText(
                     }
                 }
             }
+        override var enabled: Boolean
+            get() = desiredEnabled
+            set(value) {
+                desiredEnabled = value
+                if (loaded) {
+                    clickableImpl.enabled = value
+                }
+            }
     }
 
     if (placeholder != null) {
@@ -69,6 +81,10 @@ fun <T> PreferenceScreen.editableText(
     }
 
     impl.configure()
+    clickableImpl.enabled = false
+    if (impl.summary == null) {
+        impl.summary = context.getText(R.string.loading)
+    }
 
     launch(Dispatchers.Main) {
         impl.text = withContext(Dispatchers.IO) {
@@ -93,6 +109,9 @@ fun <T> PreferenceScreen.editableText(
                 onCommit()
             }
         }
+
+        loaded = true
+        clickableImpl.enabled = desiredEnabled
     }
 
     return impl

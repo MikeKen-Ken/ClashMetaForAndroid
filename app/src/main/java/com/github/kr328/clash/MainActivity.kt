@@ -1,5 +1,6 @@
 package com.github.kr328.clash
 
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
@@ -317,6 +318,18 @@ class MainActivity : BaseActivity<MainDesign>() {
                     )
                 }
             }
+        }
+    }
+
+    override fun shouldSkipPanelRestore(): Boolean {
+        if (pendingInstallStagedUpdate) return true
+        val currentIntent = intent ?: return false
+        if (currentIntent.getBooleanExtra(AppUpdateFlow.EXTRA_INSTALL_STAGED_UPDATE, false)) return true
+        return when (currentIntent.action) {
+            Intent.ACTION_APPLICATION_PREFERENCES,
+            "android.service.quicksettings.action.QS_TILE_PREFERENCES",
+            -> true
+            else -> false
         }
     }
 

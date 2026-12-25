@@ -23,8 +23,12 @@ fun <T> PreferenceScreen.editableTextList(
     @StringRes placeholder: Int? = null,
     configure: EditableTextListPreference<T>.() -> Unit = {},
 ): EditableTextListPreference<T> {
+    val clickableImpl = clickable(title, icon)
+    var loaded = false
+    var desiredEnabled = true
+
     val impl =
-        object : EditableTextListPreference<T>, ClickablePreference by clickable(title, icon) {
+        object : EditableTextListPreference<T>, ClickablePreference by clickableImpl {
             override var list: List<T>? = null
                 set(value) {
                     field = value
@@ -42,6 +46,14 @@ fun <T> PreferenceScreen.editableTextList(
                     }
                 }
             override var placeholder: CharSequence? = null
+            override var enabled: Boolean
+                get() = desiredEnabled
+                set(value) {
+                    desiredEnabled = value
+                    if (loaded) {
+                        clickableImpl.enabled = value
+                    }
+                }
         }
 
     if (placeholder != null) {
@@ -49,6 +61,10 @@ fun <T> PreferenceScreen.editableTextList(
     }
 
     impl.configure()
+    clickableImpl.enabled = false
+    if (impl.summary == null) {
+        impl.summary = context.getText(R.string.loading)
+    }
 
     launch(Dispatchers.Main) {
         val v = withContext(Dispatchers.IO) {
@@ -73,6 +89,9 @@ fun <T> PreferenceScreen.editableTextList(
                 impl.list = newList
             }
         }
+
+        loaded = true
+        clickableImpl.enabled = desiredEnabled
     }
 
     return impl

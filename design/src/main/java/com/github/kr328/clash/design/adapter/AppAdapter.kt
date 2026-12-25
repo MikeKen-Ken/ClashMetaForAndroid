@@ -8,7 +8,6 @@ import com.github.kr328.clash.design.databinding.AdapterAppBinding
 import com.github.kr328.clash.design.model.AppInfo
 import com.github.kr328.clash.design.util.AppIconCache
 import com.github.kr328.clash.design.util.layoutInflater
-import com.github.kr328.clash.design.util.root
 import kotlinx.coroutines.CoroutineScope
 
 class AppAdapter(
@@ -25,10 +24,23 @@ class AppAdapter(
     }
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): Holder {
-        return Holder(
+        val holder = Holder(
             AdapterAppBinding
-                .inflate(context.layoutInflater, context.root, false)
+                .inflate(context.layoutInflater, parent, false)
         )
+        holder.binding.root.setOnClickListener {
+            val pos = holder.bindingAdapterPosition
+            if (pos !in apps.indices) return@setOnClickListener
+            val pkg = apps[pos].packageName
+            if (holder.binding.selected) {
+                selected.remove(pkg)
+                holder.binding.selected = false
+            } else {
+                selected.add(pkg)
+                holder.binding.selected = true
+            }
+        }
+        return holder
     }
 
     override fun onBindViewHolder(holder: Holder, position: Int) {
@@ -52,15 +64,7 @@ class AppAdapter(
                 }
             }
         }
-        holder.binding.root.setOnClickListener {
-            if (holder.binding.selected) {
-                selected.remove(pkg)
-                holder.binding.selected = false
-            } else {
-                selected.add(pkg)
-                holder.binding.selected = true
-            }
-        }
+        holder.binding.executePendingBindings()
     }
 
     override fun getItemCount(): Int {

@@ -72,4 +72,22 @@ class PanelRestoreTest {
         assertFalse(PanelRestore.userBackIsFresh(backAtMs = 1_000L, nowMs = 4_000L))
         assertFalse(PanelRestore.userBackIsFresh(backAtMs = 5_000L, nowMs = 1_000L))
     }
+
+    @Test fun explicitIntentAndNewProfileSkipPanelRestore() {
+        assertNull(
+            PanelRestore.panelToReopen(
+                visible = AppPanel.Main,
+                remembered = AppPanel.Proxy,
+                userNavigatedBack = false,
+                explicitIntent = true,
+            ),
+        )
+        assertNull(
+            PanelRestore.panelToReopen(
+                visible = AppPanel.Main,
+                remembered = AppPanel.NewProfile,
+                userNavigatedBack = false,
+            ),
+        )
+    }
 }

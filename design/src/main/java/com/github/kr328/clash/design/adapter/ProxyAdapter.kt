@@ -4,6 +4,7 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.view.HapticFeedbackConstants
+import android.view.ViewConfiguration
 import android.view.ViewGroup
 import androidx.recyclerview.widget.DiffUtil
 import androidx.recyclerview.widget.RecyclerView
@@ -183,7 +184,16 @@ class ProxyAdapter(
     }
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): Holder {
-        return Holder(ProxyView(config.context, config))
+        val view = ProxyView(config.context, config)
+        view.setOnClickListener {
+            if (!this@ProxyAdapter.selectable) return@setOnClickListener
+            val bound = view.state ?: return@setOnClickListener
+            view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+            // Read the pin at click time. The row is often drawn as pinned
+            // before the list rebinds, and the old listener would select again.
+            dispatchTap(bound.isManualSelection, bound.proxy.name)
+        }
+        return Holder(view)
     }
 
     override fun onBindViewHolder(holder: Holder, position: Int, payloads: MutableList<Any>) {
@@ -212,14 +222,6 @@ class ProxyAdapter(
             isFocusable = isSelector
             isClickable = isSelector
             setOnTouchListener(null)
-            setOnClickListener {
-                if (!this@ProxyAdapter.selectable) return@setOnClickListener
-                val bound = this.state ?: return@setOnClickListener
-                performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
-                // Read the pin at click time. The row is often drawn as pinned
-                // before the list rebinds, and the old listener would select again.
-                dispatchTap(bound.isManualSelection, bound.proxy.name)
-            }
 
             current.update(true)
             invalidate()
@@ -249,7 +251,7 @@ class ProxyAdapter(
     }
 
     private companion object {
-        const val DOUBLE_TAP_MS = 500L
+        val DOUBLE_TAP_MS: Long by lazy { ViewConfiguration.getDoubleTapTimeout().toLong() }
         val PAYLOAD_STATE = Any()
     }
 }

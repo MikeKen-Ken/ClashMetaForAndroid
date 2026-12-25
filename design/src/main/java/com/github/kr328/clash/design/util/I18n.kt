@@ -117,6 +117,27 @@ fun Long.toSpeedString(): String {
 fun Double.toProgress(): Int {
     return this.toInt()
 }
+
+fun hasProfileTraffic(upload: Long, download: Long, total: Long): Boolean {
+    return upload > 0L || download > 0L || total > 0L
+}
+
+fun formatProfileTraffic(upload: Long, download: Long, total: Long): String {
+    val used = upload.coerceAtLeast(0L) + download.coerceAtLeast(0L)
+    if (used <= 0L && total <= 0L) return ""
+    return if (total > 0L) {
+        "${used.toBytesString()} / ${total.toBytesString()}"
+    } else {
+        used.toBytesString()
+    }
+}
+
+fun calculateProfileProgress(upload: Long, download: Long, total: Long, max: Int = 1000): Int {
+    if (total <= 0L || max <= 0) return 0
+    val used = upload.coerceAtLeast(0L) + download.coerceAtLeast(0L)
+    val ratio = (used.toDouble() / total.toDouble()).coerceIn(0.0, 1.0)
+    return kotlin.math.round(ratio * max).toInt()
+}
 private val dateStrFormatter = object : ThreadLocal<SimpleDateFormat>() {
     override fun initialValue(): SimpleDateFormat =
         SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.getDefault())
