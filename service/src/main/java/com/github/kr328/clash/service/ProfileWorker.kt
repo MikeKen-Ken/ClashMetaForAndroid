@@ -37,7 +37,7 @@ class ProfileWorker : BaseService() {
         foreground()
 
         launch {
-            delay(TimeUnit.SECONDS.toMillis(10))
+            delay(TimeUnit.SECONDS.toMillis(1))
 
             while (true) {
                 val next = synchronized(jobs) {
@@ -85,8 +85,6 @@ class ProfileWorker : BaseService() {
             Intents.ACTION_PROFILE_SCHEDULE_UPDATES -> {
                 launch {
                     ProfileReceiver.rescheduleAll(service)
-
-                    delay(TimeUnit.SECONDS.toMillis(30))
                 }
             }
             else -> null

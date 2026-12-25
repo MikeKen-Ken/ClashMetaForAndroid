@@ -598,6 +598,13 @@ Java_com_github_kr328_clash_core_bridge_Bridge_nativeSubscribeHealthCheck(JNIEnv
     subscribeHealthCheck(_callback);
 }
 
+JNIEXPORT void JNICALL
+Java_com_github_kr328_clash_core_bridge_Bridge_nativeUnsubscribeHealthCheck(JNIEnv *env, jobject thiz) {
+    TRACE_METHOD();
+
+    unsubscribeHealthCheck();
+}
+
 
 static jmethodID m_tun_interface_mark_socket;
 static jmethodID m_tun_interface_query_socket_uid;

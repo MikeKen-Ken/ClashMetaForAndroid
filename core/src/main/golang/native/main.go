@@ -18,6 +18,7 @@ import (
 	"cfa/native/platform"
 	"cfa/native/tunnel"
 
+	"github.com/metacubex/mihomo/component/geodata"
 	"github.com/metacubex/mihomo/log"
 	"github.com/metacubex/mihomo/tunnel/statistic"
 )
@@ -58,6 +59,7 @@ func reset() {
 	config.LoadDefault()
 	tunnel.ResetStatistic()
 	tunnel.CloseAllConnections()
+	geodata.ClearAllGeoCache()
 
 	runtime.GC()
 	debug.FreeOSMemory()

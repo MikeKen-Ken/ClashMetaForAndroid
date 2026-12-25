@@ -68,7 +68,7 @@ func StartStartupDelayTest() {
 }
 
 func runStartupDelayTest(ctx context.Context) {
-	if NonProxyMode() {
+	if NonProxyMode() || connectivityProbesSuspended.Load() {
 		return
 	}
 	names := startupAutoGroupNames()
@@ -78,7 +78,7 @@ func runStartupDelayTest(ctx context.Context) {
 	log.Infoln("Startup delay test begin, groups: %d", len(names))
 	reuse := map[string]startupDelayReuseEntry{}
 	for _, name := range names {
-		if ctx.Err() != nil {
+		if ctx.Err() != nil || connectivityProbesSuspended.Load() {
 			return
 		}
 		if !testStartupGroup(ctx, name, reuse) {
@@ -238,7 +238,7 @@ func testStartupGroup(ctx context.Context, name string, reuse map[string]startup
 		go func(proxy C.Proxy) {
 			defer wg.Done()
 			defer func() { <-sem }()
-			if ctx.Err() != nil || coreTunnel.Proxies()[name] != groupProxy {
+			if ctx.Err() != nil || connectivityProbesSuspended.Load() || coreTunnel.Proxies()[name] != groupProxy {
 				return
 			}
 			proxyName := proxy.Name()
@@ -262,7 +262,7 @@ func testStartupGroup(ctx context.Context, name string, reuse map[string]startup
 			probeCtx := C.WithHealthCheckSourceName(ctx, name)
 			probeCtx = C.WithDelayTestTimeoutMs(probeCtx, timeoutMs)
 			delay, testErr := proxy.URLTest(probeCtx, testURL, expectedStatus)
-			if ctx.Err() != nil || coreTunnel.Proxies()[name] != groupProxy {
+			if ctx.Err() != nil || connectivityProbesSuspended.Load() || coreTunnel.Proxies()[name] != groupProxy {
 				return
 			}
 			passed := testErr == nil && startupDelayPassed(delay, timeoutMs)

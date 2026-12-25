@@ -400,8 +400,6 @@ class ClashManager(private val context: Context) : IClashManager,
                         } finally {
                             withContext(NonCancellable) {
                                 c.cancel()
-
-                                Clash.forceGc()
                             }
                         }
                     }

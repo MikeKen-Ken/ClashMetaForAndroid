@@ -64,10 +64,10 @@ func Start(fd int, stack, gateway, portal, dns string) (io.Closer, error) {
 		AutoDetectInterface:    false, // implements by VpnService::protect
 		Inet4Address:           prefix4,
 		Inet6Address:           prefix6,
-		MTU:                    9000, // private const val TUN_MTU = 9000 in TunService.kt
+		MTU:                    4096, // private const val TUN_MTU = 4096 in TunService.kt
 		EndpointIndependentNat: true,
 		FileDescriptor:         fd,
-		ProcessorsPerChannel:   1,
+		ProcessorsPerChannel:   2,
 	}
 
 	tunOptions, _ := json.Marshal(options)

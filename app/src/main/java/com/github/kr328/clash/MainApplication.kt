@@ -129,10 +129,6 @@ class MainApplication : Application() {
         }
     }
 
-    fun finalize() {
-        Global.destroy()
-    }
-
     private companion object {
         const val DIAG_INIT_CRASH_WAIT_MS = 1500L
     }

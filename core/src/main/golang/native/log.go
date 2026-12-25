@@ -187,6 +187,7 @@ var (
 	healthCheckCur *healthCheckRef
 )
 
+//export unsubscribeHealthCheck
 func unsubscribeHealthCheck() {
 	healthCheckMu.Lock()
 	delegate.SetHealthCheckNotifyFunc(nil)

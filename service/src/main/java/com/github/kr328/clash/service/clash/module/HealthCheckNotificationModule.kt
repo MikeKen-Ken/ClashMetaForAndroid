@@ -96,12 +96,16 @@ class HealthCheckNotificationModule(service: Service) : Module<Unit>(service) {
             }
         })
 
-        while (true) {
-            select<Unit> {
-                events.onReceive { notification ->
-                    showNotification(notification)
+        try {
+            while (true) {
+                select<Unit> {
+                    events.onReceive { notification ->
+                        showNotification(notification)
+                    }
                 }
             }
+        } finally {
+            Bridge.nativeUnsubscribeHealthCheck()
         }
     }
 

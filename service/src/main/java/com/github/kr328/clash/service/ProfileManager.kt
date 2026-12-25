@@ -25,11 +25,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import okhttp3.OkHttpClient
-import okhttp3.Request
 import java.io.File
 import java.io.FileNotFoundException
-import java.math.BigDecimal
 import java.util.*
 
 class ProfileManager(private val context: Context) : IProfileManager,
@@ -42,6 +39,7 @@ class ProfileManager(private val context: Context) : IProfileManager,
 
     init {
         launch {
+            Database.awaitMigration()
             Database.database //.init
 
             ProfileReceiver.rescheduleAll(context)
@@ -224,77 +222,6 @@ class ProfileManager(private val context: Context) : IProfileManager,
         scheduleUpdate(uuid, true)
     }
 
-    suspend fun updateFlow(old: Imported) {
-        val client = OkHttpClient()
-        try {
-            val versionName = context.packageManager.getPackageInfo(context.packageName, 0).versionName
-            val request = Request.Builder()
-                .url(old.source)
-                .header("User-Agent", "ClashMetaForAndroid/$versionName")
-                .build()
-
-            client.newCall(request).execute().use { response ->
-                if (!response.isSuccessful || response.headers["subscription-userinfo"] == null) return
-
-                var upload: Long = 0
-                var download: Long = 0
-                var total: Long = 0
-                var expire: Long = 0
-
-                val userinfo = response.headers["subscription-userinfo"]
-                if (response.isSuccessful && userinfo != null) {
-
-                    val flags = userinfo.split(";")
-                    for (flag in flags) {
-                        val info = flag.split("=")
-                        when {
-                            info[0].contains("upload") && info[1].isNotEmpty() -> upload =
-                                BigDecimal(info[1].split('.').first()).longValueExact()
-
-                            info[0].contains("download") && info[1].isNotEmpty() -> download =
-                                BigDecimal(info[1].split('.').first()).longValueExact()
-
-                            info[0].contains("total") && info[1].isNotEmpty() ->  total =
-                                BigDecimal(info[1].split('.').first()).longValueExact()
-
-                            info[0].contains("expire") && info[1].isNotEmpty() -> {
-                                if (info[1].isNotEmpty()) {
-                                    expire = (info[1].toDouble()*1000).toLong()
-                                }
-                            }
-                        }
-                    }
-                }
-
-                val new = Imported(
-                    old.uuid,
-                    old.name,
-                    old.type,
-                    old.source,
-                    old.interval,
-                    upload,
-                    download,
-                    total,
-                    expire,
-                    old?.createdAt ?: System.currentTimeMillis()
-                )
-
-                if (old != null) {
-                    ImportedDao().update(new)
-                } else {
-                    ImportedDao().insert(new)
-                }
-
-                PendingDao().remove(new.uuid)
-                context.sendProfileChanged(new.uuid)
-                // println(response.body!!.string())
-            }
-
-        } catch (e: Exception) {
-            System.out.println(e)
-        }
-    }
-
     override suspend fun commit(uuid: UUID, callback: IFetchObserver?) {
         ProfileProcessor.apply(context, uuid, callback)
 
@@ -318,14 +245,22 @@ class ProfileManager(private val context: Context) : IProfileManager,
     }
 
     override suspend fun queryAll(): List<Profile> {
-        val uuids = withContext(Dispatchers.IO) {
-            (ImportedDao().queryAllUUIDs() + PendingDao().queryAllUUIDs()).distinct()
+        Database.awaitMigration()
+        val (importedList, pendingList) = withContext(Dispatchers.IO) {
+            ImportedDao().queryAll() to PendingDao().queryAll()
         }
+        val importedByUuid = importedList.associateBy { it.uuid }
+        val pendingByUuid = pendingList.associateBy { it.uuid }
+        val active = store.activeProfile
+        val uuids = (importedList.map { it.uuid } + pendingList.map { it.uuid }).distinct()
 
-        return uuids.mapNotNull { resolveProfile(it) }
+        return uuids.mapNotNull { uuid ->
+            buildProfile(uuid, importedByUuid[uuid], pendingByUuid[uuid], active)
+        }
     }
 
     override suspend fun queryActive(): Profile? {
+        Database.awaitMigration()
         val active = store.activeProfile ?: return null
 
         return if (ImportedDao().exists(active)) {
@@ -340,10 +275,19 @@ class ProfileManager(private val context: Context) : IProfileManager,
     }
 
     private suspend fun resolveProfile(uuid: UUID): Profile? {
+        Database.awaitMigration()
         val imported = ImportedDao().queryByUUID(uuid)
         val pending = PendingDao().queryByUUID(uuid)
 
-        val active = store.activeProfile
+        return buildProfile(uuid, imported, pending, store.activeProfile)
+    }
+
+    private fun buildProfile(
+        uuid: UUID,
+        imported: Imported?,
+        pending: Pending?,
+        active: UUID?,
+    ): Profile? {
         val name = pending?.name ?: imported?.name ?: return null
         val type = pending?.type ?: imported?.type ?: return null
         val source = pending?.source ?: imported?.source ?: return null

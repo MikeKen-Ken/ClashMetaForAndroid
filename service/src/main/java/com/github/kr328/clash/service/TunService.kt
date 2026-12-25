@@ -12,7 +12,6 @@ import com.github.kr328.clash.service.clash.clashRuntime
 import com.github.kr328.clash.service.clash.module.*
 import com.github.kr328.clash.service.model.AccessControlMode
 import com.github.kr328.clash.service.store.ServiceStore
-import com.github.kr328.clash.service.util.cancelAndJoinBlocking
 import com.github.kr328.clash.service.util.mainTaskPendingIntent
 import com.github.kr328.clash.service.util.parseCIDR
 import com.github.kr328.clash.service.util.sendClashStarted
@@ -123,7 +122,7 @@ class TunService : VpnService(), CoroutineScope by CoroutineScope(Dispatchers.De
 
             sendClashStopped(reason)
 
-            cancelAndJoinBlocking()
+            cancel()
 
             Log.diag("TunService", "TunService destroyed: ${reason ?: "successfully"}")
         }
@@ -252,7 +251,7 @@ class TunService : VpnService(), CoroutineScope by CoroutineScope(Dispatchers.De
 
     companion object {
         private const val TRIM_GC_COOLDOWN_MS = 60_000L
-        private const val TUN_MTU = 9000
+        private const val TUN_MTU = 4096
         private const val TUN_SUBNET_PREFIX = 30
         private const val TUN_GATEWAY = "172.19.0.1"
         private const val TUN_SUBNET_PREFIX6 = 126

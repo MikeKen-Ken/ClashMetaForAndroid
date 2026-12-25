@@ -19,9 +19,9 @@ import (
 )
 
 const (
-	markSocketConcurrency = 16
-	uidQueryConcurrency   = 8
-	uidQueryTimeout       = 150 * time.Millisecond
+	markSocketConcurrency = 32
+	uidQueryConcurrency   = 16
+	uidQueryTimeout       = 40 * time.Millisecond
 )
 
 var rTunLock sync.Mutex

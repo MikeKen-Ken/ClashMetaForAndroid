@@ -2,8 +2,10 @@ package com.github.kr328.clash.service
 
 import android.content.Context
 import android.net.Uri
+import androidx.room.withTransaction
 import com.github.kr328.clash.common.log.Log
 import com.github.kr328.clash.core.Clash
+import com.github.kr328.clash.service.data.Database
 import com.github.kr328.clash.service.data.Imported
 import com.github.kr328.clash.service.data.ImportedDao
 import com.github.kr328.clash.service.data.Pending
@@ -11,6 +13,7 @@ import com.github.kr328.clash.service.data.PendingDao
 import com.github.kr328.clash.service.model.Profile
 import com.github.kr328.clash.service.remote.IFetchObserver
 import com.github.kr328.clash.service.store.ServiceStore
+import com.github.kr328.clash.service.util.SharedHttpClient
 import com.github.kr328.clash.service.util.importedDir
 import com.github.kr328.clash.service.util.pendingDir
 import com.github.kr328.clash.service.util.processingDir
@@ -20,10 +23,8 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.math.BigDecimal
-import java.net.URL
 import java.util.*
 import java.util.concurrent.TimeUnit
 
@@ -31,7 +32,7 @@ object ProfileProcessor {
     private val profileLock = Mutex()
     private val processLock = Mutex()
     private val userInfoClient by lazy {
-        OkHttpClient.Builder()
+        SharedHttpClient.base.newBuilder()
             .connectTimeout(15, TimeUnit.SECONDS)
             .readTimeout(15, TimeUnit.SECONDS)
             .build()
@@ -201,13 +202,15 @@ object ProfileProcessor {
                         expire,
                         old?.createdAt ?: System.currentTimeMillis()
                     )
-                    if (old != null) {
-                        ImportedDao().update(new)
-                    } else {
-                        ImportedDao().insert(new)
-                    }
+                    Database.database.withTransaction {
+                        if (old != null) {
+                            ImportedDao().update(new)
+                        } else {
+                            ImportedDao().insert(new)
+                        }
 
-                    PendingDao().remove(snapshot.uuid)
+                        PendingDao().remove(snapshot.uuid)
+                    }
 
                     context.pendingDir.resolve(snapshot.uuid.toString())
                         .deleteRecursively()
@@ -282,8 +285,10 @@ object ProfileProcessor {
     suspend fun delete(context: Context, uuid: UUID) {
         withContext(NonCancellable) {
             profileLock.withLock {
-                ImportedDao().remove(uuid)
-                PendingDao().remove(uuid)
+                Database.database.withTransaction {
+                    ImportedDao().remove(uuid)
+                    PendingDao().remove(uuid)
+                }
 
                 val pending = context.pendingDir.resolve(uuid.toString())
                 val imported = context.importedDir.resolve(uuid.toString())
@@ -370,7 +375,9 @@ object ProfileProcessor {
         }
         try {
             destDir.deleteRecursively()
-            srcDir.copyRecursively(destDir, overwrite = true)
+            if (!srcDir.renameTo(destDir)) {
+                srcDir.copyRecursively(destDir, overwrite = true)
+            }
             if (parked && parkedProviders != null) {
                 val restored = destDir.resolve("providers")
                 restored.deleteRecursively()
