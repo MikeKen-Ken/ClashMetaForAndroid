@@ -1,11 +1,14 @@
 name: Build Pre-Release
 on:
   workflow_dispatch:
-  # 推送任意分支时自动构建预发布 APK；与手动运行共用并发组
+  # 仅推送 main 分支或手动触发时构建预发布 APK，防止开发分支覆盖全局 Prerelease-alpha
   push:
+    branches:
+      - main
 
 concurrency:
-  group: "${{ github.workflow }}-${{ github.ref }}"
+  # 全局唯一预发布标签 Prerelease-alpha，所有运行共享同一并发组避免互相覆写
+  group: "${{ github.workflow }}-prerelease-alpha"
   cancel-in-progress: true
 
 permissions:
@@ -50,6 +53,11 @@ jobs:
         with:
           go-version: "1.26"
           check-latest: true # Always check for the latest patch release
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
 
       - uses: actions/cache@v4
         with:
@@ -126,8 +134,27 @@ jobs:
         env:
           CGO_ENABLED: '1'
         run: |
-          (cd core/src/foss/golang/clash && go test -race ./networkrecovery ./adapter ./adapter/outboundgroup ./adapter/provider ./dns ./hub/route ./hub/executor ./component/pool ./listener/sing_tun ./tunnel/statistic ./component/sniffer ./constant ./rules/common ./rules/compiler ./rules/logic_test ./rules/provider ./common/pool ./component/memory ./component/trie ./component/geodata/memconservative ./common/convert ./tunnel ./config ./listener/config)
-          (cd core/src/foss/golang && go test -race cfa/native/platform cfa/native/connectivity cfa/native/tunnel cfa/native/diaglog cfa/native/config)
+          set -euo pipefail
+          (
+            AUDIT_DEPS_DIR="$(mktemp -d "${RUNNER_TEMP:-/tmp}/dns-audit-deps.XXXXXX")"
+            LINK_CREATED=0
+            cleanup_audit_deps() {
+              if [ "$LINK_CREATED" -eq 1 ]; then
+                rm -f "$GITHUB_WORKSPACE/node_modules"
+              fi
+              rm -rf "$AUDIT_DEPS_DIR"
+            }
+            trap cleanup_audit_deps EXIT
+            npm install --no-save --no-package-lock --prefix "$AUDIT_DEPS_DIR" js-yaml@4.1.1
+            if [ ! -e "$GITHUB_WORKSPACE/node_modules" ]; then
+              ln -s "$AUDIT_DEPS_DIR/node_modules" "$GITHUB_WORKSPACE/node_modules"
+              LINK_CREATED=1
+            fi
+            node scripts/audit-dns-config.mjs
+            node --test scripts/test-dns-audit.mjs scripts/test-clash-script.mjs
+          )
+          (cd core/src/foss/golang/clash && go test -race ./networkrecovery ./adapter ./adapter/outboundgroup ./adapter/provider ./dns ./hub/route ./hub/executor ./component/pool ./component/iface ./listener/sing_tun ./tunnel/statistic ./component/sniffer ./constant ./rules/common ./rules/compiler ./rules/logic_test ./rules/provider ./common/pool ./component/memory ./component/trie ./component/geodata/memconservative ./common/convert ./tunnel ./config ./listener/config)
+          (cd core/src/foss/golang && go test -race cfa/native/platform cfa/native/connectivity cfa/native/tunnel cfa/native/diaglog cfa/native/config cfa/native/app)
           ./gradlew --no-daemon :service:testAlphaDebugUnitTest :app:testAlphaDebugUnitTest :app:compileAlphaDebugKotlin
 
       - name: Pre-release Build
@@ -150,32 +177,100 @@ jobs:
             -PappVersionName="$APP_VERSION_NAME" \
             -PappVersionCode="$APP_VERSION_CODE"
 
-      # 删除旧 Prerelease-alpha 的 release 与 tag；后续由 action-gh-release 在当前 commit 重建 tag
-      - uses: dev-drprasad/delete-tag-and-release@v1.1
-        with:
-          tag_name: Prerelease-alpha
-          github_token: ${{ secrets.GITHUB_TOKEN }}
-          delete_release: true
-
-      - name: Check tags
-        id: check-tags
+      # 零断档原地更新 Prerelease-alpha：先传新 APK，再翻新 output-metadata.json，推进 tag，最后清理旧资产
+      - name: Publish Prerelease Alpha (in-place)
+        if: success()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG: Prerelease-alpha
+          RELEASE_DIR: app/build/outputs/apk/alpha/release
         run: |
-          if git tag -l | grep -q .; then
-            echo "has_tags=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "has_tags=false" >> "$GITHUB_OUTPUT"
+          set -euo pipefail
+
+          shopt -s nullglob
+          all_files=("$RELEASE_DIR"/*)
+          manifest_file="$RELEASE_DIR/output-metadata.json"
+          apk_files=("$RELEASE_DIR"/*.apk)
+
+          if [ "${#apk_files[@]}" -eq 0 ] || [ ! -f "$manifest_file" ]; then
+            echo "Missing release artifacts in $RELEASE_DIR (apks=${#apk_files[@]}, manifest=$( [ -f "$manifest_file" ] && echo yes || echo no ))"
+            exit 1
           fi
 
-      - name: Upload Alpha
-        uses: softprops/action-gh-release@v2
-        if: ${{  success() }}
-        with:
-          tag_name: Prerelease-alpha
-          files: app/build/outputs/apk/alpha/release/*
-          prerelease: true
-          generate_release_notes: true
+          non_manifest_files=()
+          keep_names=()
+          for f in "${all_files[@]}"; do
+            [ -f "$f" ] || continue
+            base="$(basename "$f")"
+            keep_names+=("$base")
+            if [ "$base" != "output-metadata.json" ]; then
+              non_manifest_files+=("$f")
+            fi
+          done
 
-      - name: Release Changelog Builder
-        uses: mikepenz/release-changelog-builder-action@v4
-        if: ${{ steps.check-tags.outputs.has_tags == 'true' }}
-        continue-on-error: true
+          prev_tag_sha="$(gh api "repos/${GITHUB_REPOSITORY}/git/ref/tags/${RELEASE_TAG}" --jq '.object.sha' 2>/dev/null || true)"
+
+          build_notes() {
+            local header="Pre-release build \`${GITHUB_SHA:0:8}\` (run #${GITHUB_RUN_NUMBER:-0})"
+            local log_lines=""
+            if [ -n "$prev_tag_sha" ] && [ "$prev_tag_sha" != "$GITHUB_SHA" ] && git cat-file -e "${prev_tag_sha}^{commit}" 2>/dev/null; then
+              log_lines="$(git log -n 50 --no-merges --pretty=format:'- %h %s' "${prev_tag_sha}..${GITHUB_SHA}" || true)"
+            fi
+            if [ -z "$log_lines" ]; then
+              log_lines="$(git log -n 1 --pretty=format:'- %h %s' "$GITHUB_SHA" || true)"
+            fi
+            printf '%s\n\n%s\n' "$header" "$log_lines"
+          }
+
+          release_notes="$(build_notes)"
+
+          update_tag_ref() {
+            if ! gh api -X PATCH "repos/${GITHUB_REPOSITORY}/git/refs/tags/${RELEASE_TAG}" \
+              -f sha="$GITHUB_SHA" \
+              -F force=true >/dev/null 2>&1; then
+              gh api -X POST "repos/${GITHUB_REPOSITORY}/git/refs" \
+                -f ref="refs/tags/${RELEASE_TAG}" \
+                -f sha="$GITHUB_SHA" >/dev/null
+            fi
+          }
+
+          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            echo "Updating existing release $RELEASE_TAG in-place..."
+            # 1) 先传新 APK（此时旧 output-metadata.json 仍指向旧 APK，客户端无断档）
+            if [ "${#non_manifest_files[@]}" -gt 0 ]; then
+              gh release upload "$RELEASE_TAG" "${non_manifest_files[@]}" --clobber
+            fi
+            # 2) 再翻新 output-metadata.json 指向新 APK
+            gh release upload "$RELEASE_TAG" "$manifest_file" --clobber
+            # 3) 通过 GitHub API 推进 tag（用 GITHUB_TOKEN，绕开 submodule 的 git url insteadOf）
+            update_tag_ref
+            # 4) 更新 Release 说明并保持 prerelease 标记
+            gh release edit "$RELEASE_TAG" --prerelease --notes "$release_notes"
+            # 5) 清理旧版本遗留资产，避免堆积及 AppUpdateChecker API 回退误选旧 APK
+            existing_assets="$(gh release view "$RELEASE_TAG" --json assets --jq '.assets[].name')"
+            while IFS= read -r asset; do
+              [ -z "$asset" ] && continue
+              keep=false
+              for expected in "${keep_names[@]}"; do
+                if [ "$asset" = "$expected" ]; then
+                  keep=true
+                  break
+                fi
+              done
+              if [ "$keep" = false ]; then
+                echo "Pruning stale asset: $asset"
+                gh release delete-asset "$RELEASE_TAG" "$asset" --yes
+              fi
+            done <<< "$existing_assets"
+          else
+            echo "Creating initial release $RELEASE_TAG..."
+            if [ -n "$prev_tag_sha" ] && [ "$prev_tag_sha" != "$GITHUB_SHA" ]; then
+              update_tag_ref
+            fi
+            gh release create "$RELEASE_TAG" \
+              "${non_manifest_files[@]}" "$manifest_file" \
+              --target "$GITHUB_SHA" \
+              --prerelease \
+              --title "$RELEASE_TAG" \
+              --notes "$release_notes"
+          fi

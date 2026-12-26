@@ -93,6 +93,26 @@ func TestSelectAndroidMemoryLimit(t *testing.T) {
 	}
 }
 
+func TestSelectAndroidTunProcessors(t *testing.T) {
+	cases := []struct {
+		totalBytes int64
+		want       int
+	}{
+		{0, 2},
+		{-1, 2},
+		{3 << 30, 1},
+		{4 << 30, 1},
+		{(4 << 30) + 1024, 2},
+		{8 << 30, 2},
+		{12 << 30, 2},
+	}
+	for _, tc := range cases {
+		if got := SelectAndroidTunProcessors(tc.totalBytes); got != tc.want {
+			t.Fatalf("SelectAndroidTunProcessors(%d) = %d, want %d", tc.totalBytes, got, tc.want)
+		}
+	}
+}
+
 func TestApplyAndroidMemoryLimitWith(t *testing.T) {
 	var setCalled int64
 	setter := func(limit int64) int64 {

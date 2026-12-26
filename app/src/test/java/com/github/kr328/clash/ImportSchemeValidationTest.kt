@@ -39,6 +39,8 @@ class ImportSchemeValidationTest {
         assertEquals(Profile.Type.File, fileReq!!.type)
         assertNull(fileReq.name)
 
+        assertFalse(validateImportUrl(Profile.Type.File, "file:///etc/passwd"))
+        assertFalse(validateImportUrl(Profile.Type.File, "/data/local/tmp/config.yaml"))
         assertNull(parseImportSchemeRequest("url", "ftp://example.com/a.yaml", "Bad"))
     }
 }

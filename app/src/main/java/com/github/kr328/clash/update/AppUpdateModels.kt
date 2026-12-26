@@ -10,6 +10,7 @@ data class RemoteApk(
     val downloadUrl: String,
     val updatedAtMillis: Long,
     val assetId: Long,
+    val expectedSha256: String? = null,
 )
 
 /**

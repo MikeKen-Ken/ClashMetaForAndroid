@@ -114,6 +114,7 @@ object ProfileProcessor {
     }
 
     suspend fun apply(context: Context, uuid: UUID, callback: IFetchObserver? = null) {
+        Database.awaitMigration()
         withContext(NonCancellable) {
             processLock.withLock {
                 val snapshot = profileLock.withLock {
@@ -222,6 +223,7 @@ object ProfileProcessor {
     }
 
     suspend fun update(context: Context, uuid: UUID, callback: IFetchObserver?) {
+        Database.awaitMigration()
         withContext(NonCancellable) {
             processLock.withLock {
                 val snapshot = profileLock.withLock {
@@ -283,6 +285,7 @@ object ProfileProcessor {
     }
 
     suspend fun delete(context: Context, uuid: UUID) {
+        Database.awaitMigration()
         withContext(NonCancellable) {
             profileLock.withLock {
                 Database.database.withTransaction {
@@ -302,6 +305,7 @@ object ProfileProcessor {
     }
 
     suspend fun release(context: Context, uuid: UUID): Boolean {
+        Database.awaitMigration()
         return withContext(NonCancellable) {
             profileLock.withLock {
                 PendingDao().remove(uuid)
@@ -312,6 +316,7 @@ object ProfileProcessor {
     }
 
     suspend fun active(context: Context, uuid: UUID) {
+        Database.awaitMigration()
         withContext(NonCancellable) {
             profileLock.withLock {
                 if (ImportedDao().exists(uuid)) {
@@ -358,12 +363,17 @@ object ProfileProcessor {
         }
     }
 
-    /** 提交更新目录时用目录 rename 原地保留旧 providers/ 缓存（失败则回退全量复制）。 */
+    /** 提交更新目录时先将旧目录重命名备份再落盘，避免磁盘满或复制失败导致旧配置丢失。 */
     private fun commitProfileDirPreservingProviders(srcDir: java.io.File, destDir: java.io.File) {
         val oldProviders = destDir.resolve("providers")
         val parent = destDir.parentFile
         val parkedProviders = if (parent != null && oldProviders.isDirectory) {
             parent.resolve(".providers_keep_${destDir.name}")
+        } else {
+            null
+        }
+        val backupDir = if (parent != null && destDir.exists()) {
+            parent.resolve(".backup_${destDir.name}")
         } else {
             null
         }
@@ -373,8 +383,17 @@ object ProfileProcessor {
         } else {
             false
         }
+        val backedUp = if (backupDir != null) {
+            backupDir.deleteRecursively()
+            destDir.renameTo(backupDir)
+        } else {
+            false
+        }
+        var committed = false
         try {
-            destDir.deleteRecursively()
+            if (!backedUp && destDir.exists()) {
+                destDir.deleteRecursively()
+            }
             if (!srcDir.renameTo(destDir)) {
                 srcDir.copyRecursively(destDir, overwrite = true)
             }
@@ -386,7 +405,16 @@ object ProfileProcessor {
                     parkedProviders.deleteRecursively()
                 }
             }
+            committed = true
+            backupDir?.deleteRecursively()
         } finally {
+            if (!committed && backedUp && backupDir != null && backupDir.exists()) {
+                destDir.deleteRecursively()
+                if (!backupDir.renameTo(destDir)) {
+                    runCatching { backupDir.copyRecursively(destDir, overwrite = true) }
+                    backupDir.deleteRecursively()
+                }
+            }
             if (parkedProviders != null && parkedProviders.exists()) {
                 val restored = destDir.resolve("providers")
                 if (!restored.exists()) {

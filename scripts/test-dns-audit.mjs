@@ -192,3 +192,47 @@ test("negative 12: type tailscale outbound with dialer-proxy is Error", () => {
     );
     assert.equal(report.ok, false);
 });
+
+test("negative 13: undefined rule-set in nameserver-policy is Error", () => {
+    const cfg = makeCleanRenderedConfig();
+    cfg.dns["nameserver-policy"]["rule-set:nonexistent-set"] = ["https://1.1.1.1/dns-query"];
+    const report = auditConfigObject(cfg);
+    assert.ok(
+        report.findings.some(
+            (f) => f.severity === "Error" && f.code === "policy-undefined-ruleset"
+        )
+    );
+    assert.equal(report.ok, false);
+});
+
+test("negative 14: nameserver-policy violating RULE_PIPELINE precedence is High", () => {
+    const cfg = makeCleanRenderedConfig();
+    cfg["rule-providers"]["c-wl-dir"] = { behavior: "domain" };
+    cfg["rule-providers"]["c-dir"] = { behavior: "domain" };
+    cfg["rule-providers"].container = { behavior: "domain" };
+    cfg.dns["nameserver-policy"] = {
+        "rule-set:c-pxy,google": ["https://1.1.1.1/dns-query"],
+        "rule-set:c-wl-dir,c-dir,cn": ["https://223.5.5.5/dns-query#DIRECT"],
+    };
+    const report = auditConfigObject(cfg);
+    const hits = report.findings.filter(
+        (f) => f.severity === "High" && f.code === "policy-order-mismatch"
+    );
+    assert.ok(hits.length >= 2, JSON.stringify(report.findings));
+    assert.equal(report.ok, false);
+});
+
+test("negative 15: fake-ip-filter-mode rule requires real-ip or fake-ip suffix", () => {
+    const cfg = makeCleanRenderedConfig();
+    cfg.dns["fake-ip-filter-mode"] = "rule";
+    cfg.dns["fake-ip-filter"] = [
+        "DOMAIN-SUFFIX,example.com",
+        "DOMAIN-SUFFIX,ok.example.com,real-ip",
+    ];
+    const report = auditConfigObject(cfg);
+    const hits = report.findings.filter(
+        (f) => f.severity === "Error" && f.code === "fake-ip-filter-invalid-action"
+    );
+    assert.equal(hits.length, 1);
+    assert.equal(report.ok, false);
+});

@@ -14,6 +14,11 @@ import com.github.kr328.clash.design.component.ProxyViewConfig
 import com.github.kr328.clash.design.component.ProxyViewState
 import com.github.kr328.clash.design.component.isAlwaysAvailable
 import com.github.kr328.clash.design.component.isProxyDelayWithinGroupTimeout
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 enum class ProxyNodeTap {
     Select,
@@ -28,6 +33,8 @@ class ProxyAdapter(
     class Holder(val view: ProxyView) : RecyclerView.ViewHolder(view)
 
     private val tapHandler = Handler(Looper.getMainLooper())
+    private val diffScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private var diffVersion = 0L
     private var pendingTapName: String? = null
     private var pendingTapAt = 0L
     private val confirmTap = Runnable {
@@ -89,6 +96,7 @@ class ProxyAdapter(
     }
 
     fun redraw() {
+        diffVersion++
         if (states.isNotEmpty()) {
             visibleSnapshots = states.map(::snapshotOf)
             notifyItemRangeChanged(0, states.size, PAYLOAD_STATE)
@@ -117,7 +125,51 @@ class ProxyAdapter(
         updateVisibleStates()
     }
 
-    private fun snapshotOf(state: ProxyViewState): RowSnapshot = RowSnapshot(
+    private data class CandidateRow(
+        val state: ProxyViewState,
+        val snapshot: RowSnapshot,
+        val alwaysAvailable: Boolean,
+    )
+
+    private fun filterVisibleRows(
+        source: List<CandidateRow>,
+        region: String,
+        query: String,
+        hideDead: Boolean,
+        timeoutMs: Int,
+    ): List<CandidateRow> {
+        var visible = source
+        if (region.isNotEmpty()) {
+            // 地区筛选只约束可探测的叶子节点；组本身没有地区，不能被地区筛选掉
+            visible = visible.filter {
+                it.alwaysAvailable ||
+                    ProxyRegion.resolve(it.snapshot.name) == region
+            }
+        }
+        if (query.isNotEmpty()) {
+            visible = visible.filter {
+                it.snapshot.name.contains(query, ignoreCase = true) ||
+                    it.snapshot.title.contains(query, ignoreCase = true) ||
+                    it.snapshot.subtitle.contains(query, ignoreCase = true)
+            }
+        }
+        if (hideDead) {
+            visible = visible.filter {
+                // 嵌套组与内置出站没有可探测的延迟，永远不会超时，不能按 delay 隐藏
+                it.alwaysAvailable ||
+                    it.snapshot.parentNow == it.snapshot.name ||
+                    isProxyDelayWithinGroupTimeout(it.snapshot.delay, timeoutMs)
+            }
+        }
+        return visible
+    }
+
+    private fun snapshotOf(
+        state: ProxyViewState,
+        isSelectable: Boolean = selectable,
+        showDetail: Boolean = config.showDetail,
+        showScoreBadge: Boolean = config.showScoreBadge,
+    ): RowSnapshot = RowSnapshot(
         name = state.proxy.name,
         isGroup = state.proxy.type.group,
         title = state.proxy.title,
@@ -128,58 +180,95 @@ class ProxyAdapter(
         parentNow = state.currentGroupNow,
         parentNowIsManual = state.isParentManual,
         linkNow = state.linkNowValue,
-        selectable = selectable,
-        showDetail = config.showDetail,
-        showScoreBadge = config.showScoreBadge,
+        selectable = isSelectable,
+        showDetail = showDetail,
+        showScoreBadge = showScoreBadge,
     )
 
-    private fun updateVisibleStates() {
-        var visibleStates = allStates
-        if (regionFilter.isNotEmpty()) {
-            // 地区筛选只约束可探测的叶子节点；组本身没有地区，不能被地区筛选掉
-            visibleStates = visibleStates.filter {
-                it.proxy.isAlwaysAvailable() ||
-                    ProxyRegion.resolve(it.proxy.name) == regionFilter
-            }
-        }
-        if (searchQuery.isNotEmpty()) {
-            visibleStates = visibleStates.filter {
-                it.proxy.name.contains(searchQuery, ignoreCase = true) ||
-                    it.proxy.title.contains(searchQuery, ignoreCase = true) ||
-                    it.proxy.subtitle.contains(searchQuery, ignoreCase = true)
-            }
-        }
-        if (hideUnavailable) {
-            visibleStates = visibleStates.filter {
-                // 嵌套组与内置出站没有可探测的延迟，永远不会超时，不能按 delay 隐藏
-                it.proxy.isAlwaysAvailable() ||
-                    it.currentGroupNow == it.proxy.name ||
-                    isProxyDelayWithinGroupTimeout(it.proxy.delay, delayTimeoutMs)
-            }
-        }
+    private fun computeDiff(
+        oldSnapshots: List<RowSnapshot>,
+        newSnapshots: List<RowSnapshot>,
+    ): DiffUtil.DiffResult = DiffUtil.calculateDiff(
+        object : DiffUtil.Callback() {
+            override fun getOldListSize(): Int = oldSnapshots.size
+            override fun getNewListSize(): Int = newSnapshots.size
+            override fun areItemsTheSame(oldItemPosition: Int, newItemPosition: Int): Boolean =
+                oldSnapshots[oldItemPosition].name == newSnapshots[newItemPosition].name
+            override fun areContentsTheSame(oldItemPosition: Int, newItemPosition: Int): Boolean =
+                oldSnapshots[oldItemPosition] == newSnapshots[newItemPosition]
+            override fun getChangePayload(oldItemPosition: Int, newItemPosition: Int): Any =
+                PAYLOAD_STATE
+        },
+        newSnapshots.size <= DIFF_DETECT_MOVES_LIMIT,
+    )
 
-        val oldStates = states
-        val oldSnapshots = visibleSnapshots
-        val newSnapshots = visibleStates.map(::snapshotOf)
-        states = visibleStates
+    private fun applyVisibleResult(
+        oldStates: List<ProxyViewState>,
+        newStates: List<ProxyViewState>,
+        newSnapshots: List<RowSnapshot>,
+        diff: DiffUtil.DiffResult?,
+    ) {
+        states = newStates
         visibleSnapshots = newSnapshots
-
-        if (oldStates.isEmpty() && visibleStates.isNotEmpty()) {
-            notifyItemRangeInserted(0, visibleStates.size)
-        } else if (visibleStates.isEmpty() && oldStates.isNotEmpty()) {
+        if (oldStates.isEmpty() && newStates.isNotEmpty()) {
+            notifyItemRangeInserted(0, newStates.size)
+        } else if (newStates.isEmpty() && oldStates.isNotEmpty()) {
             notifyItemRangeRemoved(0, oldStates.size)
-        } else if (oldStates.isNotEmpty() || visibleStates.isNotEmpty()) {
-            val diff = DiffUtil.calculateDiff(object : DiffUtil.Callback() {
-                override fun getOldListSize(): Int = oldSnapshots.size
-                override fun getNewListSize(): Int = newSnapshots.size
-                override fun areItemsTheSame(oldItemPosition: Int, newItemPosition: Int): Boolean =
-                    oldSnapshots[oldItemPosition].name == newSnapshots[newItemPosition].name
-                override fun areContentsTheSame(oldItemPosition: Int, newItemPosition: Int): Boolean =
-                    oldSnapshots[oldItemPosition] == newSnapshots[newItemPosition]
-                override fun getChangePayload(oldItemPosition: Int, newItemPosition: Int): Any =
-                    PAYLOAD_STATE
-            }, true)
+        } else if (diff != null) {
             diff.dispatchUpdatesTo(this)
+        }
+    }
+
+    private fun updateVisibleStates() {
+        val version = ++diffVersion
+        val sourceSnap = allStates
+        val oldStatesSnap = states
+        val oldSnapshotsSnap = visibleSnapshots
+        val regionSnap = regionFilter
+        val querySnap = searchQuery
+        val hideSnap = hideUnavailable
+        val timeoutSnap = delayTimeoutMs
+        val selectableSnap = selectable
+        val showDetailSnap = config.showDetail
+        val showScoreBadgeSnap = config.showScoreBadge
+
+        // 在主线程一次性拍取不可变快照，避免后台 Dispatchers.Default 读取可变的 ProxyViewState 字段。
+        val candidates = sourceSnap.map {
+            CandidateRow(
+                state = it,
+                snapshot = snapshotOf(it, selectableSnap, showDetailSnap, showScoreBadgeSnap),
+                alwaysAvailable = it.proxy.isAlwaysAvailable(),
+            )
+        }
+
+        // 空列表或小列表（<= 64）直接在主线程同步更新，避免首帧闪烁与额外协程切换。
+        if (sourceSnap.size <= ASYNC_DIFF_THRESHOLD && oldStatesSnap.size <= ASYNC_DIFF_THRESHOLD) {
+            val filtered = filterVisibleRows(candidates, regionSnap, querySnap, hideSnap, timeoutSnap)
+            val visibleStates = filtered.map { it.state }
+            val newSnapshots = filtered.map { it.snapshot }
+            val diff = if (oldStatesSnap.isNotEmpty() && visibleStates.isNotEmpty()) {
+                computeDiff(oldSnapshotsSnap, newSnapshots)
+            } else {
+                null
+            }
+            applyVisibleResult(oldStatesSnap, visibleStates, newSnapshots, diff)
+            return
+        }
+
+        diffScope.launch {
+            val (visibleStates, newSnapshots, diff) = withContext(Dispatchers.Default) {
+                val filtered = filterVisibleRows(candidates, regionSnap, querySnap, hideSnap, timeoutSnap)
+                val nextStates = filtered.map { it.state }
+                val snapshots = filtered.map { it.snapshot }
+                val result = if (oldStatesSnap.isNotEmpty() && nextStates.isNotEmpty()) {
+                    computeDiff(oldSnapshotsSnap, snapshots)
+                } else {
+                    null
+                }
+                Triple(nextStates, snapshots, result)
+            }
+            if (version != diffVersion) return@launch
+            applyVisibleResult(oldStatesSnap, visibleStates, newSnapshots, diff)
         }
     }
 
@@ -251,6 +340,8 @@ class ProxyAdapter(
     }
 
     private companion object {
+        const val ASYNC_DIFF_THRESHOLD = 64
+        const val DIFF_DETECT_MOVES_LIMIT = 500
         val DOUBLE_TAP_MS: Long by lazy { ViewConfiguration.getDoubleTapTimeout().toLong() }
         val PAYLOAD_STATE = Any()
     }

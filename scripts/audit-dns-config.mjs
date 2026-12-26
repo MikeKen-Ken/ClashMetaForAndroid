@@ -363,6 +363,12 @@ export function auditConfigObject(config, label = "<memory>") {
         return summarizeFindings(label, findings);
     }
 
+    const providers =
+        config["rule-providers"] && typeof config["rule-providers"] === "object" && !Array.isArray(config["rule-providers"])
+            ? config["rule-providers"]
+            : {};
+    const hasProviders = Object.prototype.hasOwnProperty.call(config, "rule-providers");
+
     if (Object.prototype.hasOwnProperty.call(config, "dns-config")) {
         addFinding("Error", "dns-key-typo", 'Top-level key "dns-config" looks like a typo for "dns"');
     }
@@ -431,16 +437,30 @@ export function auditConfigObject(config, label = "<memory>") {
 
         const policy = dns["nameserver-policy"];
         if (policy && typeof policy === "object" && !Array.isArray(policy)) {
-            for (const [selector, value] of Object.entries(policy)) {
+            const firstPolicyIdx = new Map();
+            const entries = Object.entries(policy);
+            for (let i = 0; i < entries.length; i++) {
+                const [selector, value] = entries[i];
                 const lowerSelector = selector.trim().toLowerCase();
                 const matchesProxySet = [];
                 if (lowerSelector.startsWith("rule-set:")) {
-                    const sets = lowerSelector
-                        .slice("rule-set:".length)
+                    const sets = selector
+                        .slice(selector.indexOf(":") + 1)
                         .split(",")
                         .map((s) => s.trim())
                         .filter(Boolean);
-                    for (const s of sets) {
+                    for (const rawName of sets) {
+                        const s = rawName.toLowerCase();
+                        if (!firstPolicyIdx.has(s)) {
+                            firstPolicyIdx.set(s, i);
+                        }
+                        if (hasProviders && !providers[rawName]) {
+                            addFinding(
+                                "Error",
+                                "policy-undefined-ruleset",
+                                `dns.nameserver-policy["${selector}"] references undefined rule-set "${rawName}"`
+                            );
+                        }
                         if (PROXY_POLICY_RULESETS.has(s)) {
                             matchesProxySet.push(s);
                         }
@@ -471,6 +491,49 @@ export function auditConfigObject(config, label = "<memory>") {
                     }
                 }
             }
+
+            const orderedChecks = [
+                [["c-wl-dir"], ["container", "google", "c-dl", "telegram", "c-jp", "ai", "c-pxy"]],
+                [["container", "google"], ["c-dir"]],
+                [["c-dir"], ["c-dl", "telegram", "c-jp", "ai", "c-pxy"]],
+                [["container", "google", "c-dl", "telegram", "c-jp", "ai", "c-pxy"], ["cn", "apple-cn", "microsoft-cn", "games-cn"]],
+            ];
+            for (const [beforeSets, afterSets] of orderedChecks) {
+                for (const before of beforeSets) {
+                    if (!firstPolicyIdx.has(before)) continue;
+                    const bi = firstPolicyIdx.get(before);
+                    for (const after of afterSets) {
+                        if (!firstPolicyIdx.has(after)) continue;
+                        const ai = firstPolicyIdx.get(after);
+                        if (bi > ai) {
+                            addFinding(
+                                "High",
+                                "policy-order-mismatch",
+                                `dns.nameserver-policy places "${after}" (index ${ai}) before "${before}" (index ${bi}), violating RULE_PIPELINE precedence`
+                            );
+                        }
+                    }
+                }
+            }
+        }
+
+        if (
+            String(dns["fake-ip-filter-mode"] || "").trim().toLowerCase() === "rule" &&
+            Array.isArray(dns["fake-ip-filter"])
+        ) {
+            for (const entry of dns["fake-ip-filter"]) {
+                if (typeof entry !== "string") continue;
+                const trimmed = entry.trim();
+                const parts = splitTopLevelCommas(trimmed);
+                const action = parts.length >= 2 ? (parts[parts.length - 1] || "").trim().toLowerCase() : "";
+                if (action !== "real-ip" && action !== "fake-ip") {
+                    addFinding(
+                        "Error",
+                        "fake-ip-filter-invalid-action",
+                        `dns.fake-ip-filter entry "${trimmed}" must end with ",real-ip" or ",fake-ip" when fake-ip-filter-mode is "rule"`
+                    );
+                }
+            }
         }
 
         const fallback = normalizeServerList(dns.fallback);
@@ -482,12 +545,6 @@ export function auditConfigObject(config, label = "<memory>") {
             );
         }
     }
-
-    const providers =
-        config["rule-providers"] && typeof config["rule-providers"] === "object" && !Array.isArray(config["rule-providers"])
-            ? config["rule-providers"]
-            : {};
-    const hasProviders = Object.prototype.hasOwnProperty.call(config, "rule-providers");
 
     if (hasProviders && dns && Array.isArray(dns["fake-ip-filter"])) {
         for (const entry of dns["fake-ip-filter"]) {

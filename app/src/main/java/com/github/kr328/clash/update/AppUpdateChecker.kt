@@ -5,6 +5,8 @@ import android.os.Build
 import android.util.Log
 import com.github.kr328.clash.common.compat.versionCodeCompat
 import com.github.kr328.clash.service.util.SharedHttpClient
+import com.github.kr328.clash.service.util.useCancellable
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
@@ -58,7 +60,14 @@ internal object AppUpdateChecker {
     private val http: OkHttpClient by lazy {
         SharedHttpClient.base.newBuilder()
             .followRedirects(true)
-            .followSslRedirects(true)
+            .followSslRedirects(false)
+            .addNetworkInterceptor { chain ->
+                val req = chain.request()
+                if (!req.url.isHttps) {
+                    throw IllegalStateException("拒绝非 HTTPS 更新检查连接：${req.url}")
+                }
+                chain.proceed(req)
+            }
             .build()
     }
 
@@ -109,7 +118,7 @@ internal object AppUpdateChecker {
     /**
      * 优先读 output-metadata.json；失败再尝试 GitHub API（含代理）。
      */
-    private fun resolveRemoteApk(): RemoteApk? {
+    private suspend fun resolveRemoteApk(): RemoteApk? {
         val metadataErrors = mutableListOf<SourceFailure>()
         for (url in METADATA_URLS) {
             try {
@@ -121,6 +130,8 @@ internal object AppUpdateChecker {
                     return remote
                 }
                 metadataErrors.add(SourceFailure("$url → 元数据中无可用 APK"))
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: AppUpdateCheckException) {
                 metadataErrors.add(sourceFailureFrom(e))
                 Log.i(TAG, "Metadata source failed; trying next source: ${e.message}")
@@ -145,6 +156,8 @@ internal object AppUpdateChecker {
                     return remote
                 }
                 apiErrors.add(SourceFailure("$url → API 响应中无可用 APK"))
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: AppUpdateCheckException) {
                 apiErrors.add(sourceFailureFrom(e))
                 Log.i(TAG, "API source failed; trying next source: ${e.message}")
@@ -209,7 +222,7 @@ internal object AppUpdateChecker {
     }
 
     /** 通过 HEAD 获取远端 APK 的 Last-Modified，用于同 versionCode 重建包检测。 */
-    private fun probeAssetUpdatedAt(fileName: String): Long {
+    private suspend fun probeAssetUpdatedAt(fileName: String): Long {
         for (url in mirrorDownloadUrls(fileName)) {
             val updatedAt = headLastModified(url)
             if (updatedAt > 0L) {
@@ -220,7 +233,7 @@ internal object AppUpdateChecker {
         return 0L
     }
 
-    private fun headLastModified(url: String): Long {
+    private suspend fun headLastModified(url: String): Long {
         val request = Request.Builder()
             .url(url)
             .header("User-Agent", USER_AGENT)
@@ -229,16 +242,18 @@ internal object AppUpdateChecker {
             .build()
 
         return try {
-            http.newCall(request).execute().use { response ->
-                if (!response.isSuccessful) return 0L
+            http.newCall(request).useCancellable { response ->
+                if (!response.isSuccessful) return@useCancellable 0L
                 parseHttpLastModified(response.header("Last-Modified").orEmpty())
             }
+        } catch (e: CancellationException) {
+            throw e
         } catch (_: Exception) {
             0L
         }
     }
 
-    private fun pickApkFromApiAssets(release: GitHubRelease): RemoteApk? {
+    private suspend fun pickApkFromApiAssets(release: GitHubRelease): RemoteApk? {
         val apkAssets = release.assets.filter { it.name.endsWith(".apk", ignoreCase = true) }
         if (apkAssets.isEmpty()) return null
 
@@ -284,7 +299,7 @@ internal object AppUpdateChecker {
         ).distinct()
     }
 
-    private fun fetchOutputMetadataWithHeaders(url: String): FetchedMetadata {
+    private suspend fun fetchOutputMetadataWithHeaders(url: String): FetchedMetadata {
         val request = Request.Builder()
             .url(url)
             .header("User-Agent", USER_AGENT)
@@ -293,7 +308,7 @@ internal object AppUpdateChecker {
             .build()
 
         try {
-            http.newCall(request).execute().use { response ->
+            return http.newCall(request).useCancellable { response ->
                 val code = response.code
                 if (!response.isSuccessful) {
                     throwHttpFailure(code, url, isManifest = true)
@@ -302,11 +317,13 @@ internal object AppUpdateChecker {
                 if (body.isBlank()) {
                     throw AppUpdateCheckException.HttpError("Update check failed: empty response ($url)", code)
                 }
-                return FetchedMetadata(
+                return@useCancellable FetchedMetadata(
                     metadata = json.decodeFromString(OutputMetadata.serializer(), body),
                     lastModifiedMillis = parseHttpLastModified(response.header("Last-Modified").orEmpty()),
                 )
             }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: AppUpdateCheckException) {
             throw e
         } catch (e: IOException) {
@@ -319,7 +336,7 @@ internal object AppUpdateChecker {
         }
     }
 
-    private fun fetchOutputMetadataOptional(primaryUrl: String): OutputMetadata? {
+    private suspend fun fetchOutputMetadataOptional(primaryUrl: String): OutputMetadata? {
         val candidates = buildList {
             add(primaryUrl)
             if (primaryUrl.startsWith("https://github.com/")) {
@@ -329,6 +346,8 @@ internal object AppUpdateChecker {
         for (url in candidates) {
             try {
                 return fetchJson(url, OutputMetadata.serializer())
+            } catch (e: CancellationException) {
+                throw e
             } catch (_: Exception) {
                 // 可选增强，失败则继续
             }
@@ -336,7 +355,7 @@ internal object AppUpdateChecker {
         return null
     }
 
-    private fun fetchReleaseApi(url: String): GitHubRelease {
+    private suspend fun fetchReleaseApi(url: String): GitHubRelease {
         return fetchJson(
             url,
             GitHubRelease.serializer(),
@@ -344,7 +363,7 @@ internal object AppUpdateChecker {
         )
     }
 
-    private fun <T> fetchJson(
+    private suspend fun <T> fetchJson(
         url: String,
         deserializer: kotlinx.serialization.DeserializationStrategy<T>,
         extraHeaders: Map<String, String> = emptyMap(),
@@ -357,7 +376,7 @@ internal object AppUpdateChecker {
             .build()
 
         try {
-            http.newCall(request).execute().use { response ->
+            return http.newCall(request).useCancellable { response ->
                 val code = response.code
                 if (!response.isSuccessful) {
                     throwHttpFailure(code, url, isManifest = false)
@@ -366,8 +385,10 @@ internal object AppUpdateChecker {
                 if (body.isBlank()) {
                     throw AppUpdateCheckException.HttpError("检查更新失败：空响应（$url）", code)
                 }
-                return json.decodeFromString(deserializer, body)
+                return@useCancellable json.decodeFromString(deserializer, body)
             }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: AppUpdateCheckException) {
             throw e
         } catch (e: IOException) {

@@ -3,6 +3,7 @@ package connectivity
 import (
 	"encoding/json"
 	"os"
+	"reflect"
 	"strconv"
 	"testing"
 	"time"
@@ -1355,5 +1356,72 @@ func TestAutoAndGoogleOutrankThrottledNodeOverFastNodeWithSingleFailure(t *testi
 			t.Fatalf("expected fast-1500 (%v) > slow-160 (%v) in %s",
 				ctx.ScoreForGroup("fast-1500", group), ctx.ScoreForGroup("slow-160", group), group)
 		}
+	}
+}
+
+func TestBuildScoreContextReusesDailyCacheAcrossSecondsAndNormalizesStaleThroughput(t *testing.T) {
+	statsMu.Lock()
+	prevLoaded := statsLoaded
+	prevCache := statsCache
+	prevSeq := statsMutationSeq
+	prevByProxy := cachedByProxy
+	prevMapPtr := cachedWeightedMapPtr
+	prevMapLen := cachedWeightedMapLen
+	prevCachedSeq := cachedWeightedSeq
+	prevDayKey := cachedWeightedDayKey
+	prevPrior := cachedPriorDelayMs
+	t.Cleanup(func() {
+		statsMu.Lock()
+		statsLoaded = prevLoaded
+		statsCache = prevCache
+		statsMutationSeq = prevSeq
+		cachedByProxy = prevByProxy
+		cachedWeightedMapPtr = prevMapPtr
+		cachedWeightedMapLen = prevMapLen
+		cachedWeightedSeq = prevCachedSeq
+		cachedWeightedDayKey = prevDayKey
+		cachedPriorDelayMs = prevPrior
+		statsMu.Unlock()
+	})
+
+	now := time.Now()
+	nowSec := now.Unix()
+	today := todayKey(now)
+	statsLoaded = true
+	statsCache = map[string]proxyConnectivityEntry{
+		"node-stale-tp": {
+			Days: map[string]dayCounts{
+				today: {Success: 2, DelaySum: 200},
+			},
+			LastSuccessAt:       nowSec + maxFutureTimestampSkew + 120,
+			LastFailureAt:       nowSec + maxFutureTimestampSkew + 60,
+			ConsecutiveFailures: 5,
+			ThroughputKbps:      50000,
+			ThroughputSamples:   10,
+			ThroughputUpdatedAt: nowSec - throughputRetentionSecs - 1,
+		},
+	}
+	bumpStatsMutationLocked()
+	statsMu.Unlock()
+
+	ctx1 := BuildScoreContext()
+	ptr1 := reflect.ValueOf(ctx1.byProxy).Pointer()
+	ctx2 := BuildScoreContext()
+	ptr2 := reflect.ValueOf(ctx2.byProxy).Pointer()
+	if ptr1 != ptr2 {
+		t.Fatalf("expected cached daily map reused across calls: %x != %x", ptr1, ptr2)
+	}
+	// Simulate next second without mutating statsCache: daily aggregate map must still be reused.
+	ctx3 := ScoreContext{
+		byProxy:      ctx1.byProxy,
+		priorDelayMs: ctx1.priorDelayMs,
+		nowSec:       nowSec + 5,
+	}
+	norm := normalizeWeightedStatsAt(ctx3.byProxy["node-stale-tp"], ctx3.nowSec)
+	if norm.ThroughputKbps != 0 || norm.ThroughputSamples != 0 || norm.ThroughputUpdatedAt != 0 {
+		t.Fatalf("expected stale throughput zeroed by normalizeWeightedStatsAt, got %+v", norm)
+	}
+	if norm.LastSuccessAt != ctx3.nowSec || norm.LastFailureAt != ctx3.nowSec {
+		t.Fatalf("expected future timestamps clamped to nowSec=%d, got ls=%d lf=%d", ctx3.nowSec, norm.LastSuccessAt, norm.LastFailureAt)
 	}
 }

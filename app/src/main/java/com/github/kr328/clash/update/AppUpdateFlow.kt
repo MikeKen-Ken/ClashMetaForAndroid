@@ -134,8 +134,9 @@ object AppUpdateFlow {
         onUpdateBadgeChanged: (Boolean) -> Unit = {},
         showToast: suspend (text: CharSequence, duration: ToastDuration) -> Unit,
     ): Boolean {
+        val appContext = activity.applicationContext
         val staged = withContext(Dispatchers.IO) {
-            AppUpdate.findAnyNewerStagedApk(activity)
+            AppUpdate.findAnyNewerStagedApk(appContext)
         } ?: return false
         val (meta, apkFile) = staged
         val key = AppUpdatePolicy.versionKey(meta.versionCode, meta.versionName)
@@ -146,15 +147,19 @@ object AppUpdateFlow {
         onUpdateBadgeChanged(true)
         cachedAvailableKey = key
 
-        if (!AppUpdate.canInstall(activity)) {
+        if (!AppUpdate.canInstall(appContext)) {
             showToast(
                 activity.getText(R.string.app_update_need_permission),
                 ToastDuration.Long,
             )
-            activity.startActivity(AppUpdate.unknownSourcesSettingsIntent(activity))
+            if (!activity.isFinishing && !activity.isDestroyed) {
+                activity.startActivity(AppUpdate.unknownSourcesSettingsIntent(appContext))
+            }
             return true
         }
-        activity.startActivity(AppUpdate.installIntent(activity, apkFile))
+        if (!activity.isFinishing && !activity.isDestroyed) {
+            activity.startActivity(AppUpdate.installIntent(appContext, apkFile))
+        }
         return true
     }
 
@@ -164,6 +169,7 @@ object AppUpdateFlow {
         onUpdateBadgeChanged: (Boolean) -> Unit = {},
         showToast: suspend (text: CharSequence, duration: ToastDuration) -> Unit,
     ) {
+        val appContext = activity.applicationContext
         manualPendingCount.incrementAndGet()
         try {
             silentJob?.let { activeSilent ->
@@ -176,8 +182,8 @@ object AppUpdateFlow {
                     showToast(activity.getText(R.string.app_update_checking), ToastDuration.Short)
 
                     val result = withContext(Dispatchers.IO) {
-                        AppUpdate.cleanupObsoleteStagedApks(activity)
-                        AppUpdate.check(activity)
+                        AppUpdate.cleanupObsoleteStagedApks(appContext)
+                        AppUpdate.check(appContext)
                     }
                     uiStore.lastAppUpdateCheckAt = System.currentTimeMillis()
                     lastFailedAttemptAtMs = 0L
@@ -193,7 +199,7 @@ object AppUpdateFlow {
                             cachedAvailableKey = key
                             onUpdateBadgeChanged(true)
                             val stagedApk = withContext(Dispatchers.IO) {
-                                AppUpdate.findStagedApk(activity, result.remote)
+                                AppUpdate.findStagedApk(appContext, result.remote)
                             }
                             promptAndInstall(activity, uiStore, result, key, stagedApk, onUpdateBadgeChanged, showToast)
                         }
@@ -222,17 +228,18 @@ object AppUpdateFlow {
         showToast: suspend (text: CharSequence, duration: ToastDuration) -> Unit,
     ) {
         if (manualPendingCount.get() > 0 || !flowMutex.tryLock()) return
+        val appContext = activity.applicationContext
         try {
             if (manualPendingCount.get() > 0) return
 
             // Clean any obsolete APK caches left over from an earlier upgrade.
             withContext(Dispatchers.IO) {
-                AppUpdate.cleanupObsoleteStagedApks(activity)
+                AppUpdate.cleanupObsoleteStagedApks(appContext)
             }
 
             // Re-light badge if a valid newer APK is already staged on disk.
             val existingStaged = withContext(Dispatchers.IO) {
-                AppUpdate.findAnyNewerStagedApk(activity)
+                AppUpdate.findAnyNewerStagedApk(appContext)
             }
             if (existingStaged != null) {
                 val (meta, _) = existingStaged
@@ -256,7 +263,7 @@ object AppUpdateFlow {
             coroutineScope {
                 silentJob = coroutineContext[Job]
                 val result = withContext(Dispatchers.IO) {
-                    AppUpdate.check(activity)
+                    AppUpdate.check(appContext)
                 }
                 uiStore.lastAppUpdateCheckAt = System.currentTimeMillis()
                 lastFailedAttemptAtMs = 0L
@@ -281,7 +288,7 @@ object AppUpdateFlow {
                         val canPrefetch = AppUpdatePolicy.shouldAutoPrefetch(
                             autoCheckEnabled = uiStore.autoCheckAppUpdate,
                             autoDownloadEnabled = uiStore.autoDownloadAppUpdate,
-                            isMeteredNetwork = isMeteredNetwork(activity),
+                            isMeteredNetwork = isMeteredNetwork(appContext),
                             ignoredKey = ignoredKey,
                             remoteVersionCode = result.remote.versionCode,
                             remoteVersionName = result.remote.versionName,
@@ -291,12 +298,12 @@ object AppUpdateFlow {
                         }
 
                         val stagedApk = withContext(Dispatchers.IO) {
-                            AppUpdate.findStagedApk(activity, result.remote)
-                                ?: AppUpdate.download(activity, result.remote)
+                            AppUpdate.findStagedApk(appContext, result.remote)
+                                ?: AppUpdate.download(appContext, result.remote)
                         }
                         if (stagedApk.exists() && uiStore.promptedReadyAppUpdateVersion != key) {
                             uiStore.promptedReadyAppUpdateVersion = key
-                            notifyStagedUpdateReady(activity.applicationContext, result.remote.versionName)
+                            notifyStagedUpdateReady(appContext, result.remote.versionName)
                         }
                     }
                 }
@@ -340,6 +347,7 @@ object AppUpdateFlow {
             return
         }
 
+        val appContext = activity.applicationContext
         try {
             val apk = if (stagedApk != null && stagedApk.exists()) {
                 stagedApk
@@ -349,10 +357,12 @@ object AppUpdateFlow {
                     ToastDuration.Long,
                 )
                 withContext(Dispatchers.IO) {
-                    AppUpdate.download(activity, result.remote)
+                    AppUpdate.download(appContext, result.remote)
                 }
             }
-            activity.startActivity(AppUpdate.installIntent(activity, apk))
+            if (!activity.isFinishing && !activity.isDestroyed) {
+                activity.startActivity(AppUpdate.installIntent(appContext, apk))
+            }
         } catch (e: Exception) {
             if (e is CancellationException) throw e
             showToast(

@@ -155,4 +155,38 @@ class ConnectivityStatsSyncFixTest {
         assertEquals(0L, pruned["pipe"]!!.tpn)
         assertEquals(0L, pruned["pipe"]!!.tpt)
     }
+
+    @Test
+    fun parsePropfindSnapshotsExtractsEtagsWithMixedNamespacesAndSkipsNonSnapshots() {
+        val xml = """
+            <?xml version="1.0" encoding="utf-8"?>
+            <d:multistatus xmlns:d="DAV:" xmlns:lp1="DAV:">
+              <d:response>
+                <d:href>/dav/clash-connectivity-sync/v2/devices/</d:href>
+                <d:propstat><d:prop><d:resourcetype><d:collection/></d:resourcetype></d:prop></d:propstat>
+              </d:response>
+              <d:response>
+                <d:href>/dav/clash-connectivity-sync/v2/devices/dev-a-0.json</d:href>
+                <d:propstat><d:prop><d:getetag>"abc-123"</d:getetag></d:prop></d:propstat>
+              </d:response>
+              <lp1:response>
+                <lp1:href>/dav/clash-connectivity-sync/v2/devices/dev-b-1.json?v=1</lp1:href>
+                <lp1:propstat><lp1:prop><lp1:getetag> "xyz-789" </lp1:getetag></lp1:prop></lp1:propstat>
+              </lp1:response>
+              <d:response>
+                <d:href>/dav/clash-connectivity-sync/v2/devices/dev-c-0.json</d:href>
+                <d:propstat><d:prop><d:resourcetype/></d:prop></d:propstat>
+              </d:response>
+            </d:multistatus>
+        """.trimIndent()
+        val parsed = ConnectivityStatsWebDav.parsePropfindSnapshots(xml)
+        assertEquals(
+            listOf(
+                ListedRemoteSnapshot(RemoteSnapshotRef("dev-a", 0), "\"abc-123\""),
+                ListedRemoteSnapshot(RemoteSnapshotRef("dev-b", 1), "\"xyz-789\""),
+                ListedRemoteSnapshot(RemoteSnapshotRef("dev-c", 0), ""),
+            ),
+            parsed,
+        )
+    }
 }

@@ -1,5 +1,9 @@
 package com.github.kr328.clash.service.util
 
+import kotlinx.coroutines.InternalCoroutinesApi
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.suspendCancellableCoroutine
 import okhttp3.Call
 import okhttp3.Callback
@@ -22,7 +26,7 @@ object SharedHttpClient {
     }
 }
 
-internal suspend fun Call.awaitResponse(): Response =
+suspend fun Call.awaitResponse(): Response =
     suspendCancellableCoroutine { continuation ->
         continuation.invokeOnCancellation {
             cancel()
@@ -45,3 +49,25 @@ internal suspend fun Call.awaitResponse(): Response =
             }
         })
     }
+
+@OptIn(InternalCoroutinesApi::class)
+suspend fun <T> Call.useCancellable(block: suspend (Response) -> T): T {
+    val cancelHandle = currentCoroutineContext()[Job]?.invokeOnCompletion(
+        onCancelling = true,
+        invokeImmediately = true,
+    ) { cause ->
+        if (cause != null) {
+            cancel()
+        }
+    }
+    return try {
+        awaitResponse().use { response ->
+            block(response)
+        }
+    } catch (e: IOException) {
+        currentCoroutineContext().ensureActive()
+        throw e
+    } finally {
+        cancelHandle?.dispose()
+    }
+}

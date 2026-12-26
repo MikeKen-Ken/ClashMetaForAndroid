@@ -13,6 +13,7 @@ import com.github.kr328.clash.core.model.ConfigurationOverride
 import com.github.kr328.clash.design.NetworkSettingsDesign
 import com.github.kr328.clash.design.R
 import com.github.kr328.clash.design.ui.ToastDuration
+import com.github.kr328.clash.service.remote.IClashManager
 import com.github.kr328.clash.service.store.ServiceStore
 import com.github.kr328.clash.service.util.sendOverrideChanged
 import com.github.kr328.clash.util.LanPort
@@ -34,7 +35,14 @@ class NetworkSettingsActivity : BaseActivity<NetworkSettingsDesign>() {
         if (allowLanEffective && persistOverride.tun.strictRoute != false) {
             persistOverride.tun.strictRoute = false
             scheduleClashMutation("网络设置-严格路由与局域网互斥校正") {
-                patchOverride(Clash.OverrideSlot.Persist, persistOverride)
+                patchPersistField { latest ->
+                    if (latest.allowLan == true && latest.tun.strictRoute != false) {
+                        latest.tun.strictRoute = false
+                        true
+                    } else {
+                        false
+                    }
+                }
             }
         }
         val strictRouteForUi =
@@ -48,12 +56,6 @@ class NetworkSettingsActivity : BaseActivity<NetworkSettingsDesign>() {
             strictRouteForUi,
             resolveLanAddresses(serviceStore, sessionOverride, persistOverride),
         )
-
-        defer {
-            scheduleClashMutation("网络设置-退出保存") {
-                patchOverride(Clash.OverrideSlot.Persist, persistOverride)
-            }
-        }
 
         setContentDesign(design)
 
@@ -73,24 +75,28 @@ class NetworkSettingsActivity : BaseActivity<NetworkSettingsDesign>() {
                         NetworkSettingsDesign.Request.StartLanDevices ->
                             startActivity(ConnectionsActivity::class.intent)
                         is NetworkSettingsDesign.Request.UpdateAllowLan -> {
-                            val turningOff = persistOverride.allowLan == true && !it.enabled
-                            applyAllowLanOverride(persistOverride, it.enabled)
+                            val enabled = it.enabled
+                            val turningOff = persistOverride.allowLan == true && !enabled
+                            applyAllowLanOverride(persistOverride, enabled)
                             if (turningOff) {
                                 withClash { closeLanConnections() }
                             }
-                            // 立即持久化，避免依赖 defer 退出时保存导致设置丢失
+                            // 立即持久化，基于最新 Persist 槽位就地更新，避免覆盖其他页面的并发写入
                             scheduleClashMutation("网络设置-局域网") {
-                                patchOverride(Clash.OverrideSlot.Persist, persistOverride)
+                                patchPersistField { latest ->
+                                    applyAllowLanOverride(latest, enabled)
+                                    true
+                                }
                             }
                         }
                         is NetworkSettingsDesign.Request.UpdateStrictRoute -> {
-                            if (persistOverride.allowLan == true && it.enabled) {
-                                // 与允许局域网互斥：保持关闭
-                            } else {
-                                persistOverride.tun.strictRoute = it.enabled
-                                // 立即持久化，避免依赖 defer 退出时保存导致设置丢失
+                            val enabled = it.enabled
+                            if (applyStrictRouteOverride(persistOverride, enabled)) {
+                                // 立即持久化，基于最新 Persist 槽位就地更新，避免覆盖其他页面的并发写入
                                 scheduleClashMutation("网络设置-严格路由") {
-                                    patchOverride(Clash.OverrideSlot.Persist, persistOverride)
+                                    patchPersistField { latest ->
+                                        applyStrictRouteOverride(latest, enabled)
+                                    }
                                 }
                             }
                         }
@@ -142,10 +148,21 @@ class NetworkSettingsActivity : BaseActivity<NetworkSettingsDesign>() {
         persistOverride.cfaLanPort = next
         design.replaceLanPort(next)
         scheduleClashMutation("网络设置-刷新局域网端口") {
-            patchOverride(Clash.OverrideSlot.Persist, persistOverride)
+            patchPersistField { latest ->
+                latest.cfaLanPort = next
+                true
+            }
         }
         design.showToast(R.string.lan_port_refreshed, ToastDuration.Short)
     }
+
+    private fun IClashManager.patchPersistField(
+        mutate: (ConfigurationOverride) -> Boolean,
+    ): Boolean = mutatePersistOverrideInPlace(
+        query = { queryOverride(Clash.OverrideSlot.Persist) },
+        patch = { patchOverride(Clash.OverrideSlot.Persist, it) },
+        mutate = mutate,
+    )
 
     private fun explicitLanPort(port: Int?): Int? = port?.takeIf { it in 1..65535 }
 
@@ -293,4 +310,26 @@ internal fun applyAllowLanOverride(persistOverride: ConfigurationOverride, enabl
     persistOverride.tun.strictRoute = !enabled
     // 始终绑定 "*"，避免覆盖 127.0.0.1 本机监听、换网后绑定失效或关闭开关后滞留旧网卡 IP。
     persistOverride.bindAddress = "*"
+}
+
+internal fun applyStrictRouteOverride(
+    persistOverride: ConfigurationOverride,
+    enabled: Boolean,
+): Boolean {
+    if (persistOverride.allowLan == true && enabled) {
+        return false
+    }
+    persistOverride.tun.strictRoute = enabled
+    return true
+}
+
+internal fun mutatePersistOverrideInPlace(
+    query: () -> ConfigurationOverride,
+    patch: (ConfigurationOverride) -> Unit,
+    mutate: (ConfigurationOverride) -> Boolean,
+): Boolean {
+    val latest = query()
+    if (!mutate(latest)) return false
+    patch(latest)
+    return true
 }

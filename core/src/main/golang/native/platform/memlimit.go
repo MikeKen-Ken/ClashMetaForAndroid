@@ -73,6 +73,22 @@ func SelectAndroidMemoryLimit(totalBytes int64) int64 {
 	}
 }
 
+// SelectAndroidTunProcessors scales gVisor TUN ProcessorsPerChannel by device RAM:
+// low-RAM devices (<= 4 GiB) use 1 worker to curb memory/GC pressure; higher-RAM
+// devices and unknown RAM keep 2 workers for throughput.
+func SelectAndroidTunProcessors(totalBytes int64) int {
+	if totalBytes > 0 && totalBytes <= androidMemTierLowMaxBytes {
+		return 1
+	}
+	return 2
+}
+
+// AndroidTunProcessors returns the RAM-tiered gVisor TUN worker count for this device.
+func AndroidTunProcessors() int {
+	totalBytes, _ := readProcMemTotalBytes()
+	return SelectAndroidTunProcessors(totalBytes)
+}
+
 func readProcMemTotalBytes() (int64, bool) {
 	f, err := os.Open("/proc/meminfo")
 	if err != nil {

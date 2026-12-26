@@ -27,8 +27,16 @@ object ConnectivityStatsSync {
     private const val PROTOCOL_VERSION = ConnectivityStatsProtocol.PROTOCOL_VERSION
     private const val STORE_VERSION = 2
     private const val STATE_FILE = "connectivity-sync-state.json"
+    private const val MAX_ETAG_CACHE_ENTRIES = 64
     private val mutex = Mutex()
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
+    private val etagCacheLock = Any()
+    private val etagSnapshotCache =
+        object : LinkedHashMap<RemoteSnapshotRef, Pair<String, DeviceSnapshot>>(MAX_ETAG_CACHE_ENTRIES, 0.75f, true) {
+            override fun removeEldestEntry(
+                eldest: MutableMap.MutableEntry<RemoteSnapshotRef, Pair<String, DeviceSnapshot>>?,
+            ): Boolean = size > MAX_ETAG_CACHE_ENTRIES
+        }
     private val lastSyncCacheLock = Any()
     private var cachedLastSyncPath: String? = null
     private var cachedLastSyncMtime: Long = -1L
@@ -110,7 +118,8 @@ object ConnectivityStatsSync {
         ConnectivitySyncStatus.progress(context, 10)
 
         val state = loadState(context)
-        val listed = webDav.listSnapshotRefs()
+        val listedSnapshots = webDav.listSnapshots()
+        val listed = listedSnapshots.map { it.ref }
         check(!ConnectivityStatsWebDav.tooManyDevices(listed, state.deviceId)) {
             "Too many connectivity sync devices"
         }
@@ -118,26 +127,49 @@ object ConnectivityStatsSync {
 
         val snapshots = linkedMapOf<String, DeviceSnapshot>()
         val skipped = mutableListOf<String>()
-        val devices = listed.groupBy { it.deviceId }.entries.toList()
+        val devices = listedSnapshots.groupBy { it.ref.deviceId }.entries.toList()
         if (devices.isNotEmpty()) {
             val completed = AtomicInteger(0)
             val semaphore = Semaphore(4)
             val outcomes = coroutineScope {
-                devices.map { (deviceId, refs) ->
+                devices.map { (deviceId, entries) ->
                     async {
                         semaphore.withPermit {
                             var skipReason: String? = null
-                            val candidates = refs.map { ref ->
-                                val decoded = runCatching {
-                                    json.decodeFromString(
-                                        DeviceSnapshot.serializer(),
-                                        webDav.download(ref).decodeToString(),
-                                    )
-                                }.onFailure {
-                                    skipReason = "unreadable snapshot: ${it.message ?: it.javaClass.simpleName}"
-                                }.getOrNull()
-                                decoded?.takeIf { ConnectivityStatsProtocol.snapshotMatches(it, ref) }.also {
-                                    if (decoded != null && it == null) skipReason = "invalid snapshot"
+                            val candidates = entries.map { item ->
+                                val ref = item.ref
+                                val etag = item.etag
+                                val cached = if (etag.isNotBlank()) {
+                                    synchronized(etagCacheLock) {
+                                        etagSnapshotCache[ref]
+                                            ?.takeIf { (savedEtag, snap) ->
+                                                savedEtag == etag && ConnectivityStatsProtocol.snapshotMatches(snap, ref)
+                                            }
+                                            ?.second
+                                    }
+                                } else {
+                                    null
+                                }
+                                if (cached != null) {
+                                    cached
+                                } else {
+                                    val decoded = runCatching {
+                                        json.decodeFromString(
+                                            DeviceSnapshot.serializer(),
+                                            webDav.download(ref).decodeToString(),
+                                        )
+                                    }.onFailure {
+                                        synchronized(etagCacheLock) { etagSnapshotCache.remove(ref) }
+                                        skipReason = "unreadable snapshot: ${it.message ?: it.javaClass.simpleName}"
+                                    }.getOrNull()
+                                    decoded?.takeIf { ConnectivityStatsProtocol.snapshotMatches(it, ref) }.also { valid ->
+                                        if (valid != null && etag.isNotBlank()) {
+                                            synchronized(etagCacheLock) { etagSnapshotCache[ref] = etag to valid }
+                                        } else {
+                                            synchronized(etagCacheLock) { etagSnapshotCache.remove(ref) }
+                                            if (decoded != null && valid == null) skipReason = "invalid snapshot"
+                                        }
+                                    }
                                 }
                             }
                             val done = completed.incrementAndGet()

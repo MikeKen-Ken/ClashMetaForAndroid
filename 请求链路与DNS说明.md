@@ -131,7 +131,7 @@ fake-ip-filter:
 ## 6. 规则集上游与刷新机制
 
 - **30 条活跃 `rule-providers`**，基础刷新间隔：每日上游集 `86400s`（24h），自建 `c-*` / `games-cn` `28800s`（8h），统一叠加 `index * 120s` 错峰，**30 项刷新间隔全部互不相同**。
-- **`custome-rule` 自建发布链路**：每日 cron `30 22 * * *` + push 触发；鉴权拉取最新 `MetaCubeX/mihomo` Linux amd64 compatible 构建工具，同步 5 个一手源后经 `diff -rq` 门禁推送至 `release` 分支（已停用每日新建 GitHub Release/Tag 堆积）。
+- **`custome-rule` 自建发布链路**：每日 cron `30 22 * * *` + push 触发；鉴权拉取最新 `MikeKen-Ken/mihomo` Linux amd64 compatible 构建工具，同步 5 个一手源后经 `diff -rq` 门禁推送至 `release` 分支（已停用每日新建 GitHub Release/Tag 堆积）。
 - **双端「代理广告拦截」开关**：桌面端 `enhance/mod.rs` 与 Android `process.go` 均对齐为优先插在 `RULE-SET,c-wl-dir,` 之后、`RULE-SET,google` 之前；桌面端新增 `rule-providers.ads` 存在性校验防止普通订阅报错。
 
 ---

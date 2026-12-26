@@ -95,14 +95,30 @@ dns:
       - https://223.5.5.5/dns-query#DIRECT
       - https://120.53.53.53/dns-query#DIRECT
       - tls://223.5.5.5:853#DIRECT
-    # 代理覆盖集优先于 cn / apple-cn，防止 c-pxy / c-jp / google / ai 中的交叉域名泄露给国内 DNS
-    "rule-set:c-pxy,c-jp,google,ai":
+    # 1) 直连白名单最高优先（对齐 RULE_PIPELINE: c-wl-dir 先于 google / container）
+    "rule-set:c-wl-dir,private":
+      - https://223.5.5.5/dns-query#DIRECT
+      - https://120.53.53.53/dns-query#DIRECT
+      - tls://223.5.5.5:853#DIRECT
+    # 2) 容器与 Google 代理集优先于 c-dir（对齐 RULE_PIPELINE: container / google 先于 c-dir）
+    "rule-set:container,google":
       - https://1.1.1.1/dns-query
       - https://8.8.8.8/dns-query
       - https://9.9.9.9/dns-query
       - tls://1.0.0.1:853
-    # 仅国内规则集走国内 #DIRECT DNS（不含 ntp / stun，避免海外 STUN/NTP 被国内 DNS 污染）
-    "rule-set:cn,private,c-wl-dir,c-dir,c-real-ip,trackerslist,games-cn,microsoft-cn,apple-cn":
+    # 3) 自定义直连优先于 c-dl / telegram / c-jp / ai / c-pxy
+    "rule-set:c-dir":
+      - https://223.5.5.5/dns-query#DIRECT
+      - https://120.53.53.53/dns-query#DIRECT
+      - tls://223.5.5.5:853#DIRECT
+    # 4) 其余代理覆盖集优先于 cn / apple-cn，防止交叉域名泄露给国内 DNS
+    "rule-set:c-dl,telegram,c-jp,ai,c-pxy":
+      - https://1.1.1.1/dns-query
+      - https://8.8.8.8/dns-query
+      - https://9.9.9.9/dns-query
+      - tls://1.0.0.1:853
+    # 5) 常规国内规则集走国内 #DIRECT DNS（不含 ntp / stun，避免海外 STUN/NTP 被国内 DNS 污染）
+    "rule-set:cn,c-real-ip,trackerslist,games-cn,microsoft-cn,apple-cn":
       - https://223.5.5.5/dns-query#DIRECT
       - https://120.53.53.53/dns-query#DIRECT
       - tls://223.5.5.5:853#DIRECT

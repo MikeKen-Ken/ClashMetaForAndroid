@@ -293,3 +293,20 @@ test("all ipcidr rule-providers are referenced with no-resolve in every rule", a
         }
     }
 });
+
+test("ENABLE_TAILSCALE_COEXIST builtin mode warns and skips injecting rules when TAILSCALE target is missing", async () => {
+    const { config, logs } = await renderWithOverrides({
+        ENABLE_TAILSCALE_COEXIST: true,
+    });
+    assert.ok(
+        !config.rules.some((r) => r.includes(",TAILSCALE,")),
+        "must not inject dangling TAILSCALE rules when proxy/group is absent"
+    );
+    assert.ok(
+        logs.some((l) => l.level === "warn" && String(l.args[0]).includes("已跳过 Tailscale 规则注入")),
+        "expected warning log when TAILSCALE target is missing"
+    );
+    const report = auditConfigObject(config, "tailscale-missing-target");
+    assert.equal(report.counts.Error, 0, JSON.stringify(report.findings));
+    assert.equal(report.counts.High, 0, JSON.stringify(report.findings));
+});

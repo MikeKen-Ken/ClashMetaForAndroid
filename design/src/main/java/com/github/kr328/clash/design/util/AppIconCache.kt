@@ -11,7 +11,7 @@ import java.util.concurrent.ConcurrentHashMap
 
 /**
  * 共享应用图标缓存（供连接页与日志页共用）：
- * - 有界 LruCache(128)，含负缓存（CachedIcon(null)）；
+ * - 有界 LruCache(256)，含负缓存（CachedIcon(null)）；
  * - 命中时主线程同步返回，未命中时在模块级 ioScope 异步加载并对同包名在途请求去重；
  * - 仅捕获 applicationContext，取消单个 Activity scope 不会卡死 inFlight 或影响其他页面。
  */
@@ -19,7 +19,7 @@ object AppIconCache {
     data class CachedIcon(val drawable: Drawable?)
 
     private val ioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private val cache = LruCache<String, CachedIcon>(128)
+    private val cache = LruCache<String, CachedIcon>(256)
     private val inFlight =
         ConcurrentHashMap<String, MutableList<Pair<CoroutineScope, (Drawable?) -> Unit>>>()
 

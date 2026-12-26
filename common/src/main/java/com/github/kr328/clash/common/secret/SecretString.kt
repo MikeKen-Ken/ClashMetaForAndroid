@@ -18,11 +18,13 @@ object SecretString {
     private const val TRANSFORMATION = "AES/GCM/NoPadding"
     private const val GCM_TAG_BITS = 128
     private const val IV_SIZE = 12
+    private const val MAX_CACHE_ENTRIES = 8
 
-    private class CacheEntry(val cipher: String, val plain: String)
-
-    @Volatile
-    private var cache: CacheEntry? = null
+    private val cacheLock = Any()
+    private val cache = object : LinkedHashMap<String, String>(16, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, String>?): Boolean =
+            size > MAX_CACHE_ENTRIES
+    }
 
     fun canWrap(): Boolean = Build.VERSION.SDK_INT >= Build.VERSION_CODES.M
 
@@ -43,7 +45,9 @@ object SecretString {
         }
         return runCatching {
             val wrapped = PREFIX + encrypt(plain)
-            cache = CacheEntry(wrapped, plain)
+            synchronized(cacheLock) {
+                cache[wrapped] = plain
+            }
             wrapped
         }.getOrDefault(plain)
     }
@@ -58,12 +62,14 @@ object SecretString {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) {
             return stored
         }
-        cache?.let { hit ->
-            if (hit.cipher == stored) return hit.plain
+        synchronized(cacheLock) {
+            cache[stored]?.let { return it }
         }
         return runCatching {
             decrypt(stored.substring(PREFIX.length)).also { plain ->
-                cache = CacheEntry(stored, plain)
+                synchronized(cacheLock) {
+                    cache[stored] = plain
+                }
             }
         }.getOrDefault(stored)
     }

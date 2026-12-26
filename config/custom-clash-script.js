@@ -1041,27 +1041,28 @@ function main(config) {
                         config["proxy-groups"].some((g) => g && g.name === TAILSCALE_PROXY_NAME));
                 if (!hasTailscaleTarget) {
                     console.warn(
-                        `ENABLE_TAILSCALE_COEXIST 已开启，但未在 proxies 或 proxy-groups 中找到 "${TAILSCALE_PROXY_NAME}"，请参考 config/tailscale-coexist.example.yaml 添加`
+                        `ENABLE_TAILSCALE_COEXIST 已开启，但未在 proxies 或 proxy-groups 中找到 "${TAILSCALE_PROXY_NAME}"，已跳过 Tailscale 规则注入；请参考 config/tailscale-coexist.example.yaml 添加`
                     );
+                } else {
+                    const conflictTailscaleDirectRe =
+                        /^IP-CIDR6?\s*,\s*(?:100\.64\.0\.0\/10|fd7a:115c:a1e0::\/48)\s*,\s*(?:DIRECT|Direct|🎯\s*全球直连)(?:\s*,.*)?$/i;
+                    const builtinTailscaleRules = [
+                        `IP-CIDR,${TAILSCALE_V4_CIDR},${TAILSCALE_PROXY_NAME},no-resolve`,
+                        `IP-CIDR6,${TAILSCALE_V6_CIDR},${TAILSCALE_PROXY_NAME},no-resolve`,
+                    ];
+                    const builtinRuleSet = new Set(builtinTailscaleRules.map((r) => r.toLowerCase()));
+                    finalRules = finalRules.filter((r) => {
+                        if (typeof r !== "string") {
+                            return true;
+                        }
+                        const trimmed = r.trim();
+                        return (
+                            !conflictTailscaleDirectRe.test(trimmed) &&
+                            !builtinRuleSet.has(trimmed.toLowerCase())
+                        );
+                    });
+                    finalRules.unshift(...builtinTailscaleRules);
                 }
-                const conflictTailscaleDirectRe =
-                    /^IP-CIDR6?\s*,\s*(?:100\.64\.0\.0\/10|fd7a:115c:a1e0::\/48)\s*,\s*(?:DIRECT|Direct|🎯\s*全球直连)(?:\s*,.*)?$/i;
-                const builtinTailscaleRules = [
-                    `IP-CIDR,${TAILSCALE_V4_CIDR},${TAILSCALE_PROXY_NAME},no-resolve`,
-                    `IP-CIDR6,${TAILSCALE_V6_CIDR},${TAILSCALE_PROXY_NAME},no-resolve`,
-                ];
-                const builtinRuleSet = new Set(builtinTailscaleRules.map((r) => r.toLowerCase()));
-                finalRules = finalRules.filter((r) => {
-                    if (typeof r !== "string") {
-                        return true;
-                    }
-                    const trimmed = r.trim();
-                    return (
-                        !conflictTailscaleDirectRe.test(trimmed) &&
-                        !builtinRuleSet.has(trimmed.toLowerCase())
-                    );
-                });
-                finalRules.unshift(...builtinTailscaleRules);
             } else {
                 console.warn(
                     `未知的 TAILSCALE_MODE "${TAILSCALE_MODE}"，请使用 "builtin"（Android）或 "desktop-official"（Windows 桌面端）；已跳过 Tailscale 规则注入`

@@ -76,21 +76,21 @@ class NetworkSettingsDesign(
                 .setTitle(R.string.tailscale_auth_key)
                 .setView(input)
                 .setPositiveButton(R.string.ok) { _, _ ->
-                    if (!ctx.isCompleted) ctx.resume(input.text?.toString()?.trim().orEmpty())
+                    if (ctx.isActive) ctx.resume(input.text?.toString()?.trim().orEmpty())
                 }
                 .setNeutralButton(R.string.tailscale_auth_key_clear) { _, _ ->
-                    if (!ctx.isCompleted) ctx.resume("")
+                    if (ctx.isActive) ctx.resume("")
                 }
                 .setNegativeButton(R.string.cancel) { _, _ ->
-                    if (!ctx.isCompleted) ctx.resume(null)
+                    if (ctx.isActive) ctx.resume(null)
                 }
                 .show()
 
             dialog.setOnDismissListener {
-                if (!ctx.isCompleted) ctx.resume(null)
+                if (ctx.isActive) ctx.resume(null)
             }
             ctx.invokeOnCancellation {
-                dialog.dismiss()
+                runCatching { dialog.dismiss() }
             }
         }
     }
@@ -109,18 +109,18 @@ class NetworkSettingsDesign(
                 .setView(input)
                 .setPositiveButton(R.string.ok) { _, _ ->
                     val next = input.text?.toString()?.trim().orEmpty().ifEmpty { "mihomo-client" }
-                    if (!ctx.isCompleted) ctx.resume(next)
+                    if (ctx.isActive) ctx.resume(next)
                 }
                 .setNegativeButton(R.string.cancel) { _, _ ->
-                    if (!ctx.isCompleted) ctx.resume(null)
+                    if (ctx.isActive) ctx.resume(null)
                 }
                 .show()
 
             dialog.setOnDismissListener {
-                if (!ctx.isCompleted) ctx.resume(null)
+                if (ctx.isActive) ctx.resume(null)
             }
             ctx.invokeOnCancellation {
-                dialog.dismiss()
+                runCatching { dialog.dismiss() }
             }
         }
     }

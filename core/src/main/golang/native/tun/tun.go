@@ -8,6 +8,8 @@ import (
 	"os"
 	"strings"
 
+	"cfa/native/platform"
+
 	C "github.com/metacubex/mihomo/constant"
 	LC "github.com/metacubex/mihomo/listener/config"
 	"github.com/metacubex/mihomo/listener/sing_tun"
@@ -67,7 +69,7 @@ func Start(fd int, stack, gateway, portal, dns string) (io.Closer, error) {
 		MTU:                    4096, // private const val TUN_MTU = 4096 in TunService.kt
 		EndpointIndependentNat: true,
 		FileDescriptor:         fd,
-		ProcessorsPerChannel:   2,
+		ProcessorsPerChannel:   platform.AndroidTunProcessors(),
 	}
 
 	tunOptions, _ := json.Marshal(options)

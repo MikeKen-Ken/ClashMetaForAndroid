@@ -1,7 +1,6 @@
 package com.github.kr328.clash.service.connectivitysync
 
 import android.net.Uri
-import android.util.Xml
 import com.github.kr328.clash.service.util.SharedHttpClient
 import com.github.kr328.clash.service.util.awaitResponse
 import okhttp3.Credentials
@@ -9,9 +8,17 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
-import org.xmlpull.v1.XmlPullParser
+import org.xml.sax.Attributes
+import org.xml.sax.InputSource
+import org.xml.sax.helpers.DefaultHandler
 import java.io.ByteArrayOutputStream
 import java.io.StringReader
+import javax.xml.parsers.SAXParserFactory
+
+internal data class ListedRemoteSnapshot(
+    val ref: RemoteSnapshotRef,
+    val etag: String = "",
+)
 
 internal class ConnectivityStatsWebDav(private val settings: ConnectivitySyncSettings) {
     private val http: OkHttpClient
@@ -36,7 +43,10 @@ internal class ConnectivityStatsWebDav(private val settings: ConnectivitySyncSet
         }
     }
 
-    suspend fun listSnapshotRefs(): List<RemoteSnapshotRef> {
+    suspend fun listSnapshotRefs(): List<RemoteSnapshotRef> =
+        listSnapshots().map { it.ref }
+
+    suspend fun listSnapshots(): List<ListedRemoteSnapshot> {
         val body = """
             <?xml version="1.0" encoding="utf-8" ?>
             <d:propfind xmlns:d="DAV:"><d:prop><d:resourcetype /><d:getetag /></d:prop></d:propfind>
@@ -64,28 +74,7 @@ internal class ConnectivityStatsWebDav(private val settings: ConnectivitySyncSet
                 output.toByteArray().decodeToString()
             }
         }
-        val refs = linkedSetOf<RemoteSnapshotRef>()
-        val deviceIds = linkedSetOf<String>()
-        val parser = Xml.newPullParser().apply { setInput(StringReader(xml)) }
-        while (parser.eventType != XmlPullParser.END_DOCUMENT) {
-            if (parser.eventType == XmlPullParser.START_TAG && parser.name.equals("href", true)) {
-                val href = parser.nextText()
-                val name = Uri.parse(href).lastPathSegment
-                val ref = name?.let(::parseSnapshotFilename)
-                if (ref != null) {
-                    refs += ref
-                    deviceIds += ref.deviceId
-                    check(refs.size <= ConnectivityStatsProtocol.MAX_REMOTE_FILES) {
-                        "Too many connectivity snapshot files"
-                    }
-                    check(deviceIds.size <= ConnectivityStatsProtocol.MAX_REMOTE_DEVICES) {
-                        "Too many connectivity sync devices"
-                    }
-                }
-            }
-            parser.next()
-        }
-        return refs.toList()
+        return parsePropfindSnapshots(xml)
     }
 
     suspend fun download(ref: RemoteSnapshotRef): ByteArray {
@@ -210,6 +199,93 @@ internal class ConnectivityStatsWebDav(private val settings: ConnectivitySyncSet
                 deviceIds.size > ConnectivityStatsProtocol.MAX_REMOTE_DEVICES ||
                 (ownDeviceId !in deviceIds &&
                     deviceIds.size >= ConnectivityStatsProtocol.MAX_REMOTE_DEVICES)
+        }
+
+        internal fun parsePropfindSnapshots(xml: String): List<ListedRemoteSnapshot> {
+            if (xml.isBlank()) return emptyList()
+            val factory = SAXParserFactory.newInstance().apply {
+                isNamespaceAware = true
+                runCatching { setFeature("http://apache.org/xml/features/disallow-doctype-decl", true) }
+                runCatching { setFeature("http://xml.org/sax/features/external-general-entities", false) }
+                runCatching { setFeature("http://xml.org/sax/features/external-parameter-entities", false) }
+            }
+            val byRef = linkedMapOf<RemoteSnapshotRef, String>()
+            val deviceIds = linkedSetOf<String>()
+            val handler = object : DefaultHandler() {
+                private var inResponse = false
+                private var currentTag = ""
+                private val textBuf = StringBuilder()
+                private var currentHref = ""
+                private var currentEtag = ""
+
+                private fun localTag(localName: String?, qName: String?): String {
+                    val local = localName.orEmpty()
+                    if (local.isNotEmpty()) return local.lowercase()
+                    return qName.orEmpty().substringAfter(':').lowercase()
+                }
+
+                override fun startElement(
+                    uri: String?,
+                    localName: String?,
+                    qName: String?,
+                    attributes: Attributes?,
+                ) {
+                    when (val tag = localTag(localName, qName)) {
+                        "response" -> {
+                            inResponse = true
+                            currentHref = ""
+                            currentEtag = ""
+                            currentTag = ""
+                            textBuf.setLength(0)
+                        }
+                        "href", "getetag" -> if (inResponse) {
+                            currentTag = tag
+                            textBuf.setLength(0)
+                        }
+                    }
+                }
+
+                override fun characters(ch: CharArray, start: Int, length: Int) {
+                    if (inResponse && currentTag.isNotEmpty()) {
+                        textBuf.append(ch, start, length)
+                    }
+                }
+
+                override fun endElement(uri: String?, localName: String?, qName: String?) {
+                    val tag = localTag(localName, qName)
+                    if (inResponse && tag == currentTag) {
+                        val value = textBuf.toString().trim()
+                        when (tag) {
+                            "href" -> currentHref = value
+                            "getetag" -> currentEtag = value
+                        }
+                        currentTag = ""
+                        textBuf.setLength(0)
+                    } else if (tag == "response" && inResponse) {
+                        val filename = currentHref
+                            .substringBefore('?')
+                            .substringBefore('#')
+                            .trimEnd('/')
+                            .substringAfterLast('/')
+                        val ref = parseSnapshotFilename(filename)
+                        if (ref != null) {
+                            byRef[ref] = currentEtag
+                            deviceIds += ref.deviceId
+                            check(byRef.size <= ConnectivityStatsProtocol.MAX_REMOTE_FILES) {
+                                "Too many connectivity snapshot files"
+                            }
+                            check(deviceIds.size <= ConnectivityStatsProtocol.MAX_REMOTE_DEVICES) {
+                                "Too many connectivity sync devices"
+                            }
+                        }
+                        inResponse = false
+                        currentTag = ""
+                        textBuf.setLength(0)
+                    }
+                }
+            }
+            factory.newSAXParser().parse(InputSource(StringReader(xml)), handler)
+            return byRef.entries.map { (ref, etag) -> ListedRemoteSnapshot(ref, etag) }
         }
     }
 }

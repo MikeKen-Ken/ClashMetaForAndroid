@@ -189,7 +189,6 @@ var (
 	cachedWeightedMapLen int
 	cachedWeightedSeq    uint64
 	cachedWeightedDayKey string
-	cachedWeightedSec    int64
 	cachedByProxy        map[string]WeightedStats
 	cachedPriorDelayMs   float64
 
@@ -608,6 +607,21 @@ func penalizedDelayScoreForGroup(stats WeightedStats, priorDelayMs float64, nowS
 	return connectivityScoreFromAvgDelay(avg)
 }
 
+func normalizeWeightedStatsAt(stats WeightedStats, nowSec int64) WeightedStats {
+	stats.LastSuccessAt = clampTimestamp(stats.LastSuccessAt, nowSec)
+	stats.LastFailureAt = clampTimestamp(stats.LastFailureAt, nowSec)
+	if stats.LastSuccessAt > stats.LastFailureAt {
+		stats.ConsecutiveFailures = 0
+	} else {
+		stats.ConsecutiveFailures = clampConsecutiveFailures(stats.ConsecutiveFailures)
+	}
+	tp, tpn, tpt := sanitizeThroughput(stats.ThroughputKbps, stats.ThroughputSamples, stats.ThroughputUpdatedAt, nowSec)
+	stats.ThroughputKbps = tp
+	stats.ThroughputSamples = tpn
+	stats.ThroughputUpdatedAt = tpt
+	return stats
+}
+
 func BuildScoreContext() ScoreContext {
 	pricing := loadPricingConfig()
 	now := time.Now()
@@ -625,8 +639,7 @@ func BuildScoreContext() ScoreContext {
 		mapPtr == cachedWeightedMapPtr &&
 		mapLen == cachedWeightedMapLen &&
 		statsMutationSeq == cachedWeightedSeq &&
-		dayKey == cachedWeightedDayKey &&
-		nowSec == cachedWeightedSec {
+		dayKey == cachedWeightedDayKey {
 		byProxy := cachedByProxy
 		prior := cachedPriorDelayMs
 		statsMu.Unlock()
@@ -642,20 +655,29 @@ func BuildScoreContext() ScoreContext {
 	byProxy := make(map[string]WeightedStats, mapLen)
 	for name, entry := range statsCache {
 		weighted := sumWeightedDaysWithTable(entry.Days, dayWeights)
-		tp, tpn, tpt := sanitizeThroughput(entry.ThroughputKbps, entry.ThroughputSamples, entry.ThroughputUpdatedAt, nowSec)
 		hasDays := weighted.Success > 0 || weighted.Failure > 0
-		if !hasDays && tp <= 0 {
+		hasThroughput := entry.ThroughputKbps > 0 && entry.ThroughputSamples > 0 && entry.ThroughputUpdatedAt > 0
+		if !hasDays && !hasThroughput {
 			continue
 		}
-		ls := lastSuccessAtOfWithNow(entry, nowSec)
-		lf := lastFailureAtOfWithNow(entry, nowSec)
-		cf := consecutiveFailuresOf(entry, ls, lf)
+		ls := entry.LastSuccessAt
+		if ls < 0 {
+			ls = 0
+		}
+		lf := entry.LastFailureAt
+		if lf < 0 {
+			lf = 0
+		}
+		cf := clampConsecutiveFailures(entry.ConsecutiveFailures)
+		if ls > lf {
+			cf = 0
+		}
 		weighted.LastSuccessAt = ls
 		weighted.LastFailureAt = lf
 		weighted.ConsecutiveFailures = cf
-		weighted.ThroughputKbps = tp
-		weighted.ThroughputSamples = tpn
-		weighted.ThroughputUpdatedAt = tpt
+		weighted.ThroughputKbps = entry.ThroughputKbps
+		weighted.ThroughputSamples = entry.ThroughputSamples
+		weighted.ThroughputUpdatedAt = entry.ThroughputUpdatedAt
 		byProxy[name] = weighted
 	}
 	prior := computePriorEffectiveDelayMsFromProxies(byProxy)
@@ -663,7 +685,6 @@ func BuildScoreContext() ScoreContext {
 	cachedWeightedMapLen = mapLen
 	cachedWeightedSeq = statsMutationSeq
 	cachedWeightedDayKey = dayKey
-	cachedWeightedSec = nowSec
 	cachedByProxy = byProxy
 	cachedPriorDelayMs = prior
 	statsMu.Unlock()
@@ -702,7 +723,9 @@ func (ctx ScoreContext) EffectiveDelayFor(proxyName string) float64 {
 
 // QualityEffectiveDelayForGroup computes pure connectivity effective delay without price bias.
 func (ctx ScoreContext) QualityEffectiveDelayForGroup(proxyName, groupName string) float64 {
-	return smoothedEffectiveAvgDelayForProfile(ctx.byProxy[proxyName], ctx.priorDelayMs, ctx.nowUnix(), ScoreProfileForGroup(groupName))
+	nowSec := ctx.nowUnix()
+	stats := normalizeWeightedStatsAt(ctx.byProxy[proxyName], nowSec)
+	return smoothedEffectiveAvgDelayForProfile(stats, ctx.priorDelayMs, nowSec, ScoreProfileForGroup(groupName))
 }
 
 func (ctx ScoreContext) EffectiveDelayForGroup(proxyName, groupName string) float64 {
@@ -710,9 +733,13 @@ func (ctx ScoreContext) EffectiveDelayForGroup(proxyName, groupName string) floa
 }
 
 func (ctx ScoreContext) EffectiveDelayForProfile(proxyName string, profile ScoreProfile) float64 {
+	nowSec := ctx.nowUnix()
 	stats, ok := ctx.byProxy[proxyName]
+	if ok {
+		stats = normalizeWeightedStatsAt(stats, nowSec)
+	}
 	hasSamples := ok && (stats.Success > 0 || stats.Failure > 0)
-	quality := smoothedEffectiveAvgDelayForProfile(stats, ctx.priorDelayMs, ctx.nowUnix(), profile)
+	quality := smoothedEffectiveAvgDelayForProfile(stats, ctx.priorDelayMs, nowSec, profile)
 	if !ctx.pricing.IsEffective() {
 		return quality
 	}
@@ -723,9 +750,13 @@ func (ctx ScoreContext) EffectiveDelayForProfile(proxyName string, profile Score
 // EvaluateForProfile computes displayed quality delay, displayed 0-100 score,
 // and sort rank score in a single map lookup and formula pass.
 func (ctx ScoreContext) EvaluateForProfile(proxyName string, profile ScoreProfile) (effectiveDelayMs int, displayScore int, rankScore float64) {
+	nowSec := ctx.nowUnix()
 	stats, ok := ctx.byProxy[proxyName]
+	if ok {
+		stats = normalizeWeightedStatsAt(stats, nowSec)
+	}
 	hasSamples := ok && (stats.Success > 0 || stats.Failure > 0)
-	quality := smoothedEffectiveAvgDelayForProfile(stats, ctx.priorDelayMs, ctx.nowUnix(), profile)
+	quality := smoothedEffectiveAvgDelayForProfile(stats, ctx.priorDelayMs, nowSec, profile)
 	adjusted := quality
 	if ctx.pricing.IsEffective() {
 		costFactor := ctx.pricing.ResolveCostFactor(proxyName)

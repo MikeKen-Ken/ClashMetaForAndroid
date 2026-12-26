@@ -1,6 +1,7 @@
 package com.github.kr328.clash.service
 
 import android.content.Context
+import androidx.room.withTransaction
 import com.github.kr328.clash.service.data.Database
 import com.github.kr328.clash.service.data.Imported
 import com.github.kr328.clash.service.data.ImportedDao
@@ -47,6 +48,7 @@ class ProfileManager(private val context: Context) : IProfileManager,
     }
 
     override suspend fun create(type: Profile.Type, name: String, source: String): UUID {
+        Database.awaitMigration()
         val uuid = generateProfileUUID()
         createPending(uuid, type, name, source)
         return uuid
@@ -157,6 +159,7 @@ class ProfileManager(private val context: Context) : IProfileManager,
         }
 
     override suspend fun clone(uuid: UUID): UUID {
+        Database.awaitMigration()
         val newUUID = generateProfileUUID()
 
         val imported = ImportedDao().queryByUUID(uuid)
@@ -182,6 +185,7 @@ class ProfileManager(private val context: Context) : IProfileManager,
     }
 
     override suspend fun patch(uuid: UUID, name: String, source: String, interval: Long) {
+        Database.awaitMigration()
         val pending = PendingDao().queryByUUID(uuid)
 
         if (pending == null) {
@@ -219,20 +223,24 @@ class ProfileManager(private val context: Context) : IProfileManager,
     }
 
     override suspend fun update(uuid: UUID) {
+        Database.awaitMigration()
         scheduleUpdate(uuid, true)
     }
 
     override suspend fun commit(uuid: UUID, callback: IFetchObserver?) {
+        Database.awaitMigration()
         ProfileProcessor.apply(context, uuid, callback)
 
         scheduleUpdate(uuid, false)
     }
 
     override suspend fun release(uuid: UUID) {
+        Database.awaitMigration()
         ProfileProcessor.release(context, uuid)
     }
 
     override suspend fun delete(uuid: UUID) {
+        Database.awaitMigration()
         ImportedDao().queryByUUID(uuid)?.also {
             ProfileReceiver.cancelNext(context, it)
         }
@@ -246,16 +254,18 @@ class ProfileManager(private val context: Context) : IProfileManager,
 
     override suspend fun queryAll(): List<Profile> {
         Database.awaitMigration()
-        val (importedList, pendingList) = withContext(Dispatchers.IO) {
-            ImportedDao().queryAll() to PendingDao().queryAll()
-        }
-        val importedByUuid = importedList.associateBy { it.uuid }
-        val pendingByUuid = pendingList.associateBy { it.uuid }
-        val active = store.activeProfile
-        val uuids = (importedList.map { it.uuid } + pendingList.map { it.uuid }).distinct()
+        return withContext(Dispatchers.IO) {
+            val (importedList, pendingList) = Database.database.withTransaction {
+                ImportedDao().queryAll() to PendingDao().queryAll()
+            }
+            val importedByUuid = importedList.associateBy { it.uuid }
+            val pendingByUuid = pendingList.associateBy { it.uuid }
+            val active = store.activeProfile
+            val uuids = (importedList.map { it.uuid } + pendingList.map { it.uuid }).distinct()
 
-        return uuids.mapNotNull { uuid ->
-            buildProfile(uuid, importedByUuid[uuid], pendingByUuid[uuid], active)
+            uuids.mapNotNull { uuid ->
+                buildProfile(uuid, importedByUuid[uuid], pendingByUuid[uuid], active)
+            }
         }
     }
 
@@ -271,15 +281,18 @@ class ProfileManager(private val context: Context) : IProfileManager,
     }
 
     override suspend fun setActive(profile: Profile) {
+        Database.awaitMigration()
         ProfileProcessor.active(context, profile.uuid)
     }
 
     private suspend fun resolveProfile(uuid: UUID): Profile? {
         Database.awaitMigration()
-        val imported = ImportedDao().queryByUUID(uuid)
-        val pending = PendingDao().queryByUUID(uuid)
-
-        return buildProfile(uuid, imported, pending, store.activeProfile)
+        return withContext(Dispatchers.IO) {
+            val (imported, pending) = Database.database.withTransaction {
+                ImportedDao().queryByUUID(uuid) to PendingDao().queryByUUID(uuid)
+            }
+            buildProfile(uuid, imported, pending, store.activeProfile)
+        }
     }
 
     private fun buildProfile(

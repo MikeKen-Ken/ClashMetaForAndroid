@@ -7,15 +7,11 @@ import (
 	"sync/atomic"
 	"syscall"
 	"time"
-
-	"cfa/native/platform"
 )
 
 const (
 	udpUidCacheTTL = 2 * time.Second
 	udpUidCacheCap = 256
-	tcpUidCacheTTL = 500 * time.Millisecond
-	tcpUidCacheCap = 512
 )
 
 type udpAddrKey struct {
@@ -23,11 +19,6 @@ type udpAddrKey struct {
 	lo   uint64
 	port uint16
 	isV6 bool
-}
-
-type tcpTupleKey struct {
-	src udpAddrKey
-	dst udpAddrKey
 }
 
 type udpUidEntry struct {
@@ -49,9 +40,6 @@ var (
 
 	udpUidMu    sync.RWMutex
 	udpUidCache = make(map[udpAddrKey]udpUidEntry)
-
-	tcpUidMu    sync.RWMutex
-	tcpUidCache = make(map[tcpTupleKey]udpUidEntry)
 )
 
 func packNetAddr(addr net.Addr) (udpAddrKey, bool) {
@@ -104,10 +92,6 @@ func clearUdpUidCache() {
 	udpUidMu.Lock()
 	clear(udpUidCache)
 	udpUidMu.Unlock()
-
-	tcpUidMu.Lock()
-	clear(tcpUidCache)
-	tcpUidMu.Unlock()
 }
 
 func MarkSocket(fd int) {
@@ -123,7 +107,6 @@ func QuerySocketUid(source, target net.Addr) int {
 
 	var protocol int
 	isUDP := false
-	isTCP := false
 
 	switch source.Network() {
 	case "udp", "udp4", "udp6":
@@ -131,7 +114,6 @@ func QuerySocketUid(source, target net.Addr) int {
 		isUDP = true
 	case "tcp", "tcp4", "tcp6":
 		protocol = syscall.IPPROTO_TCP
-		isTCP = true
 	default:
 		return -1
 	}
@@ -147,30 +129,16 @@ func QuerySocketUid(source, target net.Addr) int {
 		if ok && ent.exp > now {
 			return ent.uid
 		}
-	} else if isTCP && srcOk {
-		dstKey, dstOk = packNetAddr(target)
-		if dstOk {
-			key := tcpTupleKey{src: srcKey, dst: dstKey}
-			now := time.Now().UnixNano()
-			tcpUidMu.RLock()
-			ent, ok := tcpUidCache[key]
-			tcpUidMu.RUnlock()
-			if ok && ent.exp > now {
-				return ent.uid
-			}
-		}
 	}
 
 	var uid int
 	if PlatformVersion() < 29 {
-		uid = platform.QuerySocketUidFromProcFs(source, target)
+		uid = querySocketUidFromProcFs(source, target)
 	} else if hooks := currentTunHooks.Load(); hooks != nil && hooks.querySocketUid != nil {
 		if !srcOk {
 			return -1
 		}
-		if !dstOk {
-			dstKey, dstOk = packNetAddr(target)
-		}
+		dstKey, dstOk = packNetAddr(target)
 		if !dstOk {
 			return -1
 		}
@@ -198,22 +166,6 @@ func QuerySocketUid(source, target net.Addr) int {
 		}
 		udpUidCache[srcKey] = udpUidEntry{uid: uid, exp: now + int64(udpUidCacheTTL)}
 		udpUidMu.Unlock()
-	} else if isTCP && srcOk && dstOk && uid >= 0 {
-		key := tcpTupleKey{src: srcKey, dst: dstKey}
-		now := time.Now().UnixNano()
-		tcpUidMu.Lock()
-		if len(tcpUidCache) >= tcpUidCacheCap {
-			for k, v := range tcpUidCache {
-				if v.exp <= now {
-					delete(tcpUidCache, k)
-				}
-			}
-			if len(tcpUidCache) >= tcpUidCacheCap {
-				clear(tcpUidCache)
-			}
-		}
-		tcpUidCache[key] = udpUidEntry{uid: uid, exp: now + int64(tcpUidCacheTTL)}
-		tcpUidMu.Unlock()
 	}
 	return uid
 }

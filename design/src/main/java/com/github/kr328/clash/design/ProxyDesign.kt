@@ -353,7 +353,11 @@ class ProxyDesign(
     fun onScrollToCurrentClick() {
         val position = binding.pagesView.currentItem
         val proxyAdapter = adapter.getProxyAdapter(position)
-        val currentNow = proxyAdapter.states.firstOrNull()?.currentGroupNow ?: return
+        val currentNow = proxyAdapter.states.firstOrNull()?.currentGroupNow
+        if (currentNow == null) {
+            Toast.makeText(context, R.string.connections_empty_search, Toast.LENGTH_SHORT).show()
+            return
+        }
         val index = proxyAdapter.states.indexOfFirst { it.proxy.name == currentNow }
         if (index < 0) {
             Toast.makeText(context, R.string.connections_empty_search, Toast.LENGTH_SHORT).show()

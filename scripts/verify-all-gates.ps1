@@ -51,7 +51,7 @@ try {
 Write-Host '[3/7] Running parent Go native regression tests & benchmarks...' -ForegroundColor Cyan
 Push-Location (Join-Path $root 'core/src/foss/golang')
 try {
-    & go test -count=1 cfa/native/connectivity cfa/native/tunnel cfa/native/diaglog
+    & go test -count=1 cfa/native/platform cfa/native/connectivity cfa/native/tunnel cfa/native/diaglog cfa/native/config cfa/native/app
     if ($LASTEXITCODE -ne 0) { throw 'Parent Go native tests failed.' }
     if ($RunBenchmarks) {
         & go test '-run=^$' '-bench=.' -benchmem '-benchtime=500ms' cfa/native/connectivity cfa/native/diaglog cfa/native/tunnel
