@@ -68,3 +68,10 @@ google-services.json
 # Local secret / personal overlay configs
 config/*.local.yaml
 config/*.local.yml
+keystore.local.properties
+.env
+
+# Local agent / analysis / personal scripts
+.scratch/
+.code-review-graph/
+CustomKey.ahk
