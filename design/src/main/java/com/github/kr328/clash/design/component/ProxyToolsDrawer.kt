@@ -1,5 +1,6 @@
 package com.github.kr328.clash.design.component
 
+import com.github.kr328.clash.core.model.ProxySort
 import com.github.kr328.clash.core.model.TunnelState
 import com.github.kr328.clash.design.ProxyDesign
 import com.github.kr328.clash.design.R
@@ -11,21 +12,25 @@ import com.google.android.material.button.MaterialButton
 import com.google.android.material.button.MaterialButtonToggleGroup
 
 /**
- * One button for mode, delay timeout, ad blocking, and concurrency.
- * The choices open in a bottom drawer so the proxy list keeps the space.
+ * Mode pill and tools button open the same bottom drawer so the proxy list keeps the space.
+ * Only the mode pill text reflects the current mode; the tools button always reads "工具".
  */
 class ProxyToolsDrawer(
-    private val button: MaterialButton,
+    private val modeButton: MaterialButton,
+    private val toolsButton: MaterialButton,
     private val uiStore: UiStore,
     initialMode: TunnelState.Mode?,
     initialAdsBlock: Boolean,
     private val onBadgeModeChanged: (Boolean) -> Unit,
+    private val onLineChanged: (Int) -> Unit,
+    private val onSortChanged: (ProxySort) -> Unit,
     private val onRequest: (ProxyDesign.Request) -> Unit,
 ) {
     private var mode: TunnelState.Mode? = initialMode
     private var adsBlock: Boolean = initialAdsBlock
     private var suppressMode = false
     private var modeGroup: MaterialButtonToggleGroup? = null
+    private var activeDialog: AppBottomSheetDialog? = null
 
     init {
         val normalizedTimeout = normalizeTimeout(uiStore.proxyDelayTestTimeoutMs)
@@ -36,8 +41,22 @@ class ProxyToolsDrawer(
         if (normalized != uiStore.proxyDelayTestConcurrency) {
             uiStore.proxyDelayTestConcurrency = normalized
         }
-        button.setOnClickListener { open() }
+        val normalizedLine = uiStore.proxyLine.coerceIn(1, 3)
+        if (normalizedLine != uiStore.proxyLine) {
+            uiStore.proxyLine = normalizedLine
+        }
+        modeButton.setOnClickListener { open() }
+        toolsButton.setOnClickListener { open() }
         refreshButton()
+    }
+
+    fun dismiss() {
+        val dialog = activeDialog
+        activeDialog = null
+        modeGroup = null
+        if (dialog != null && dialog.isShowing) {
+            runCatching { dialog.dismiss() }
+        }
     }
 
     fun syncMode(mode: TunnelState.Mode) {
@@ -53,11 +72,18 @@ class ProxyToolsDrawer(
     }
 
     private fun open() {
-        val context = button.context
+        dismiss()
+        val context = toolsButton.context
         val dialog = AppBottomSheetDialog(context)
         val binding = DialogProxyToolsBinding.inflate(context.layoutInflater)
         bind(binding, dialog)
-        dialog.setOnDismissListener { modeGroup = null }
+        activeDialog = dialog
+        dialog.setOnDismissListener {
+            if (activeDialog === dialog) {
+                activeDialog = null
+                modeGroup = null
+            }
+        }
         dialog.setContentView(binding.root)
         dialog.show()
         dialog.behavior.isDraggable = false
@@ -76,6 +102,17 @@ class ProxyToolsDrawer(
         binding.badgeModeToggleGroup.check(
             if (uiStore.proxyBadgeShowScore) R.id.badge_score_btn else R.id.badge_delay_btn
         )
+        when (uiStore.proxyLine.coerceIn(1, 3)) {
+            1 -> binding.linesToggleGroup.check(R.id.line_1_btn)
+            2 -> binding.linesToggleGroup.check(R.id.line_2_btn)
+            else -> binding.linesToggleGroup.check(R.id.line_3_btn)
+        }
+        when (uiStore.proxySort) {
+            ProxySort.Delay -> binding.sortToggleGroup.check(R.id.sort_delay_btn)
+            ProxySort.Score -> binding.sortToggleGroup.check(R.id.sort_score_btn)
+            ProxySort.Title -> binding.sortToggleGroup.check(R.id.sort_title_btn)
+            ProxySort.Default -> binding.sortToggleGroup.check(R.id.sort_default_btn)
+        }
         when (normalizeConcurrency(uiStore.proxyDelayTestConcurrency)) {
             10 -> binding.concurrencyToggleGroup.check(R.id.concurrency_10_btn)
             20 -> binding.concurrencyToggleGroup.check(R.id.concurrency_20_btn)
@@ -141,6 +178,33 @@ class ProxyToolsDrawer(
                 onBadgeModeChanged(showScore)
             }
         }
+        binding.linesToggleGroup.addOnButtonCheckedListener { _, checkedId, isChecked ->
+            if (!isChecked) return@addOnButtonCheckedListener
+            val line = when (checkedId) {
+                R.id.line_1_btn -> 1
+                R.id.line_2_btn -> 2
+                R.id.line_3_btn -> 3
+                else -> return@addOnButtonCheckedListener
+            }
+            if (uiStore.proxyLine != line) {
+                uiStore.proxyLine = line
+                onLineChanged(line)
+            }
+        }
+        binding.sortToggleGroup.addOnButtonCheckedListener { _, checkedId, isChecked ->
+            if (!isChecked) return@addOnButtonCheckedListener
+            val sort = when (checkedId) {
+                R.id.sort_delay_btn -> ProxySort.Delay
+                R.id.sort_score_btn -> ProxySort.Score
+                R.id.sort_title_btn -> ProxySort.Title
+                R.id.sort_default_btn -> ProxySort.Default
+                else -> return@addOnButtonCheckedListener
+            }
+            if (uiStore.proxySort != sort) {
+                uiStore.proxySort = sort
+                onSortChanged(sort)
+            }
+        }
         binding.concurrencyToggleGroup.addOnButtonCheckedListener { _, checkedId, isChecked ->
             if (!isChecked) return@addOnButtonCheckedListener
             val concurrency = when (checkedId) {
@@ -175,7 +239,7 @@ class ProxyToolsDrawer(
     }
 
     private fun refreshButton() {
-        button.text = button.context.getString(
+        modeButton.text = modeButton.context.getString(
             when (mode) {
                 TunnelState.Mode.Global -> R.string.proxy_global
                 TunnelState.Mode.Direct -> R.string.proxy_direct

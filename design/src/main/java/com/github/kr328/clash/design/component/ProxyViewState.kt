@@ -1,9 +1,6 @@
 package com.github.kr328.clash.design.component
 
 import android.graphics.Color
-import android.graphics.Paint
-import android.graphics.Path
-import android.graphics.Rect
 import android.os.SystemClock
 import com.github.kr328.clash.core.model.Proxy
 import com.github.kr328.clash.design.model.ProxyState
@@ -34,10 +31,6 @@ class ProxyViewState(
             this.linkNow = null
         }
     }
-    val paint = Paint()
-    val rect = Rect()
-    val path = Path()
-
     var title: String = ""
     var subtitle: String = ""
     var delayText: String = ""

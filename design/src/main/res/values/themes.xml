@@ -16,11 +16,16 @@
         <item name="colorPrimary">@color/color_clash_light</item>
         <item name="colorOnPrimary">@android:color/white</item>
         <item name="colorSurface">@color/color_light_surface</item>
-        <item name="colorOnSurface">#0F172A</item>
-        <item name="colorControlNormal">#0F172A</item>
+        <item name="colorOnSurface">@color/color_on_surface_light</item>
+        <item name="colorControlNormal">@color/color_on_surface_light</item>
         <item name="colorClashStopped">@color/color_light_clash_stopped</item>
         <item name="colorControlDisabled">@color/color_light_control_disabled</item>
         <item name="colorCardStroke">@color/color_card_stroke_light</item>
+        <item name="colorError">@color/color_error</item>
+        <item name="colorWarning">@color/color_warn</item>
+        <item name="colorLogHighlight">@color/color_log_highlight</item>
+        <item name="colorProxySelectedBg">@color/color_proxy_selected_bg_light</item>
+        <item name="colorProxySelectedStroke">@android:color/transparent</item>
         <item name="colorDelayTimeout">@color/color_delay_timeout_light</item>
         <item name="colorDelayFast">@color/color_delay_fast_light</item>
         <item name="colorDelayMedium">@color/color_delay_medium_light</item>
@@ -46,10 +51,15 @@
         <item name="colorPrimary">@color/color_clash_dark</item>
         <item name="colorOnPrimary">@android:color/white</item>
         <item name="colorSurface">@color/color_dark_surface</item>
-        <item name="colorOnSurface">#F1F5F9</item>
-        <item name="colorControlNormal">#F1F5F9</item>
+        <item name="colorOnSurface">@color/color_on_surface_dark</item>
+        <item name="colorControlNormal">@color/color_on_surface_dark</item>
         <item name="colorControlDisabled">@color/color_dark_control_disabled</item>
         <item name="colorCardStroke">@color/color_card_stroke_dark</item>
+        <item name="colorError">@color/color_error_dark</item>
+        <item name="colorWarning">@color/color_warn_dark</item>
+        <item name="colorLogHighlight">@color/color_log_highlight_dark</item>
+        <item name="colorProxySelectedBg">@color/color_proxy_selected_bg_dark</item>
+        <item name="colorProxySelectedStroke">@color/color_proxy_selected_stroke_dark</item>
         <item name="colorDelayTimeout">@color/color_delay_timeout_dark</item>
         <item name="colorDelayFast">@color/color_delay_fast_dark</item>
         <item name="colorDelayMedium">@color/color_delay_medium_dark</item>
@@ -60,7 +70,7 @@
         <item name="colorSecondary">?attr/colorPrimary</item>
         <item name="colorOnSecondary">?attr/colorOnPrimary</item>
         <item name="colorControlActivated">?attr/colorPrimary</item>
-        <item name="colorClashStopped">?attr/colorSurface</item>
+        <item name="colorClashStopped">@color/color_dark_clash_stopped</item>
         <item name="android:textColor">?attr/colorControlNormal</item>
     </style>
 
@@ -83,11 +93,16 @@
         <item name="colorPrimary">@color/color_clash_light</item>
         <item name="colorOnPrimary">@android:color/white</item>
         <item name="colorSurface">@color/color_light_surface</item>
-        <item name="colorOnSurface">#0F172A</item>
-        <item name="colorControlNormal">#0F172A</item>
+        <item name="colorOnSurface">@color/color_on_surface_light</item>
+        <item name="colorControlNormal">@color/color_on_surface_light</item>
         <item name="colorClashStopped">@color/color_light_clash_stopped</item>
         <item name="colorControlDisabled">@color/color_light_control_disabled</item>
         <item name="colorCardStroke">@color/color_card_stroke_light</item>
+        <item name="colorError">@color/color_error</item>
+        <item name="colorWarning">@color/color_warn</item>
+        <item name="colorLogHighlight">@color/color_log_highlight</item>
+        <item name="colorProxySelectedBg">@color/color_proxy_selected_bg_light</item>
+        <item name="colorProxySelectedStroke">@android:color/transparent</item>
         <item name="colorDelayTimeout">@color/color_delay_timeout_light</item>
         <item name="colorDelayFast">@color/color_delay_fast_light</item>
         <item name="colorDelayMedium">@color/color_delay_medium_light</item>
@@ -111,10 +126,15 @@
         <item name="colorPrimary">@color/color_clash_dark</item>
         <item name="colorOnPrimary">@android:color/white</item>
         <item name="colorSurface">@color/color_dark_surface</item>
-        <item name="colorOnSurface">#F1F5F9</item>
-        <item name="colorControlNormal">#F1F5F9</item>
+        <item name="colorOnSurface">@color/color_on_surface_dark</item>
+        <item name="colorControlNormal">@color/color_on_surface_dark</item>
         <item name="colorControlDisabled">@color/color_dark_control_disabled</item>
         <item name="colorCardStroke">@color/color_card_stroke_dark</item>
+        <item name="colorError">@color/color_error_dark</item>
+        <item name="colorWarning">@color/color_warn_dark</item>
+        <item name="colorLogHighlight">@color/color_log_highlight_dark</item>
+        <item name="colorProxySelectedBg">@color/color_proxy_selected_bg_dark</item>
+        <item name="colorProxySelectedStroke">@color/color_proxy_selected_stroke_dark</item>
         <item name="colorDelayTimeout">@color/color_delay_timeout_dark</item>
         <item name="colorDelayFast">@color/color_delay_fast_dark</item>
         <item name="colorDelayMedium">@color/color_delay_medium_dark</item>
@@ -124,7 +144,7 @@
         <item name="colorSecondary">?attr/colorPrimary</item>
         <item name="colorOnSecondary">?attr/colorOnPrimary</item>
         <item name="colorControlActivated">?attr/colorPrimary</item>
-        <item name="colorClashStopped">?attr/colorSurface</item>
+        <item name="colorClashStopped">@color/color_dark_clash_stopped</item>
         <item name="android:textColor">?attr/colorControlNormal</item>
 
         <item name="bottomSheetStyle">@style/AppBottomSheetStyle</item>
@@ -148,11 +168,16 @@
         <item name="colorPrimary">@color/color_clash_light</item>
         <item name="colorOnPrimary">@android:color/white</item>
         <item name="colorSurface">@color/color_light_surface</item>
-        <item name="colorOnSurface">#0F172A</item>
-        <item name="colorControlNormal">#0F172A</item>
+        <item name="colorOnSurface">@color/color_on_surface_light</item>
+        <item name="colorControlNormal">@color/color_on_surface_light</item>
         <item name="colorClashStopped">@color/color_light_clash_stopped</item>
         <item name="colorControlDisabled">@color/color_light_control_disabled</item>
         <item name="colorCardStroke">@color/color_card_stroke_light</item>
+        <item name="colorError">@color/color_error</item>
+        <item name="colorWarning">@color/color_warn</item>
+        <item name="colorLogHighlight">@color/color_log_highlight</item>
+        <item name="colorProxySelectedBg">@color/color_proxy_selected_bg_light</item>
+        <item name="colorProxySelectedStroke">@android:color/transparent</item>
         <item name="colorDelayTimeout">@color/color_delay_timeout_light</item>
         <item name="colorDelayFast">@color/color_delay_fast_light</item>
         <item name="colorDelayMedium">@color/color_delay_medium_light</item>
@@ -177,10 +202,15 @@
         <item name="colorPrimary">@color/color_clash_dark</item>
         <item name="colorOnPrimary">@android:color/white</item>
         <item name="colorSurface">@color/color_dark_surface</item>
-        <item name="colorOnSurface">#F1F5F9</item>
-        <item name="colorControlNormal">#F1F5F9</item>
+        <item name="colorOnSurface">@color/color_on_surface_dark</item>
+        <item name="colorControlNormal">@color/color_on_surface_dark</item>
         <item name="colorControlDisabled">@color/color_dark_control_disabled</item>
         <item name="colorCardStroke">@color/color_card_stroke_dark</item>
+        <item name="colorError">@color/color_error_dark</item>
+        <item name="colorWarning">@color/color_warn_dark</item>
+        <item name="colorLogHighlight">@color/color_log_highlight_dark</item>
+        <item name="colorProxySelectedBg">@color/color_proxy_selected_bg_dark</item>
+        <item name="colorProxySelectedStroke">@color/color_proxy_selected_stroke_dark</item>
         <item name="colorDelayTimeout">@color/color_delay_timeout_dark</item>
         <item name="colorDelayFast">@color/color_delay_fast_dark</item>
         <item name="colorDelayMedium">@color/color_delay_medium_dark</item>
@@ -190,7 +220,7 @@
         <item name="colorSecondary">?attr/colorPrimary</item>
         <item name="colorOnSecondary">?attr/colorOnPrimary</item>
         <item name="colorControlActivated">?attr/colorPrimary</item>
-        <item name="colorClashStopped">?attr/colorSurface</item>
+        <item name="colorClashStopped">@color/color_dark_clash_stopped</item>
         <item name="colorLogo">?attr/colorControlNormal</item>
         <item name="android:textColor">?attr/colorControlNormal</item>
 

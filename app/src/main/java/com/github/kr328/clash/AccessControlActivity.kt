@@ -10,11 +10,14 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.getSystemService
 import com.github.kr328.clash.common.log.Log
 import com.github.kr328.clash.design.AccessControlDesign
+import com.github.kr328.clash.design.R
 import com.github.kr328.clash.design.model.AppInfo
 import com.github.kr328.clash.design.util.toAppInfo
+import com.github.kr328.clash.service.model.AccessControlMode
 import com.github.kr328.clash.service.store.ServiceStore
 import com.github.kr328.clash.util.startClashService
 import com.github.kr328.clash.util.stopClashService
+import android.widget.Toast
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
@@ -25,15 +28,30 @@ class AccessControlActivity : BaseActivity<AccessControlDesign>() {
     override suspend fun main() {
         val service = ServiceStore(this)
 
-        val selected = withContext(Dispatchers.IO) {
-            service.accessControlPackages.toMutableSet()
+        val (initialMode, initialSelected) = withContext(Dispatchers.IO) {
+            service.accessControlMode to service.accessControlPackages.toSet()
         }
+        val selected = initialSelected.toMutableSet()
+        var currentMode = initialMode
 
         defer {
+            val shouldRestart = clashRunning && (
+                currentMode != initialMode ||
+                    (selected != initialSelected && currentMode != AccessControlMode.AcceptAll)
+                )
             withContext(Dispatchers.IO) {
-                val changed = selected != service.accessControlPackages
+                service.accessControlMode = currentMode
                 service.accessControlPackages = selected
-                if (clashRunning && changed) {
+            }
+            if (shouldRestart) {
+                withContext(Dispatchers.Main) {
+                    Toast.makeText(
+                        this@AccessControlActivity,
+                        R.string.access_control_restarting_vpn,
+                        Toast.LENGTH_SHORT,
+                    ).show()
+                }
+                withContext(Dispatchers.IO) {
                     stopClashService()
                     // 最多等待 10 秒（50 * 200ms），防止 NonCancellable 上下文下服务未停止时死循环
                     var waitCount = 0
@@ -64,7 +82,7 @@ class AccessControlActivity : BaseActivity<AccessControlDesign>() {
             }
         }
 
-        val design = AccessControlDesign(this, uiStore, selected)
+        val design = AccessControlDesign(this, uiStore, selected, initialMode)
 
         setContentDesign(design)
 
@@ -77,7 +95,15 @@ class AccessControlActivity : BaseActivity<AccessControlDesign>() {
                 }
                 design.requests.onReceive {
                     when (it) {
+                        is AccessControlDesign.Request.UpdateMode -> {
+                            currentMode = it.mode
+                            withContext(Dispatchers.IO) {
+                                service.accessControlMode = it.mode
+                            }
+                        }
+
                         AccessControlDesign.Request.ReloadApps -> {
+                            design.setLoading(true)
                             design.patchApps(loadApps(selected))
                         }
 

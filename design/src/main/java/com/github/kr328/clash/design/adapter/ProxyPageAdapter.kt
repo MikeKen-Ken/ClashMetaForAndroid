@@ -174,6 +174,21 @@ class ProxyPageAdapter(
         adapters.forEach { it.redraw() }
     }
 
+    fun updateProxyLine(line: Int) {
+        if (config.proxyLine == line) return
+        config.proxyLine = line
+        factory.clearPool()
+        holders.forEach { holder ->
+            holder.recyclerView.recycledViewPool.clear()
+            holder.recyclerView.layoutManager?.requestLayout()
+            holder.recyclerView.adapter?.notifyDataSetChanged()
+        }
+    }
+
+    fun releaseAll() {
+        adapters.forEach { it.release() }
+    }
+
     override fun onAttachedToRecyclerView(recyclerView: RecyclerView) {
         this.parent = recyclerView
         surface.addOnPropertyChangedCallback(surfaceInsetsCallback)

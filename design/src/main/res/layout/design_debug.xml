@@ -29,7 +29,7 @@
             <RelativeLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:paddingEnd="@dimen/item_tailing_margin">
+                android:paddingEnd="@dimen/space_sm">
 
                 <include
                     layout="@layout/common_activity_bar"
@@ -41,9 +41,9 @@
 
                 <ImageView
                     android:id="@+id/copy_view"
-                    android:layout_width="@dimen/item_tailing_component_size"
-                    android:layout_height="@dimen/item_tailing_component_size"
-                    android:layout_marginStart="@dimen/item_tailing_margin"
+                    android:layout_width="@dimen/toolbar_action_size"
+                    android:layout_height="@dimen/toolbar_action_size"
+                    android:layout_marginStart="@dimen/toolbar_action_margin"
                     android:layout_toStartOf="@id/clear_view"
                     android:layout_centerVertical="true"
                     android:background="?attr/selectableItemBackgroundBorderless"
@@ -51,13 +51,13 @@
                     android:contentDescription="@string/copy"
                     android:focusable="true"
                     android:onClick="@{() -> self.requestCopy()}"
-                    android:padding="@dimen/toolbar_image_action_padding"
+                    android:padding="@dimen/toolbar_action_padding"
                     android:src="@drawable/ic_baseline_content_copy" />
 
                 <ImageView
                     android:id="@+id/clear_view"
-                    android:layout_width="@dimen/item_tailing_component_size"
-                    android:layout_height="@dimen/item_tailing_component_size"
+                    android:layout_width="@dimen/toolbar_action_size"
+                    android:layout_height="@dimen/toolbar_action_size"
                     android:layout_alignParentEnd="true"
                     android:layout_centerVertical="true"
                     android:background="?attr/selectableItemBackgroundBorderless"
@@ -65,7 +65,7 @@
                     android:contentDescription="@string/delete"
                     android:focusable="true"
                     android:onClick="@{() -> self.requestClear()}"
-                    android:padding="@dimen/toolbar_image_action_padding"
+                    android:padding="@dimen/toolbar_action_padding"
                     android:src="@drawable/ic_baseline_clear_all" />
             </RelativeLayout>
         </com.github.kr328.clash.design.view.ActivityBarLayout>

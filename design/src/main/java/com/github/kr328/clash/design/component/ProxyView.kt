@@ -5,6 +5,7 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Path
+import android.graphics.Rect
 import android.view.View
 import androidx.core.graphics.drawable.DrawableCompat
 import com.github.kr328.clash.common.compat.getDrawableCompat
@@ -33,10 +34,37 @@ class ProxyView(
     }
 
     var state: ProxyViewState? = null
+    private val paint = Paint()
+    private val rect = Rect()
+    private val path = Path()
     private val pinIconDrawable by lazy {
         context.getDrawableCompat(R.drawable.ic_outline_label)?.mutate()
     }
     constructor(context: Context) : this(context, ProxyViewConfig(context, 2))
+
+    fun updateContentDescription() {
+        val current = state ?: run {
+            contentDescription = null
+            return
+        }
+        val statusText = when {
+            current.delayTimeout -> context.getString(R.string.proxy_a11y_timeout)
+            current.delayText.isNotEmpty() -> context.getString(R.string.proxy_a11y_delay_ms, current.delayText)
+            else -> ""
+        }
+        val parts = buildList {
+            if (current.title.isNotEmpty()) add(current.title)
+            if (statusText.isNotEmpty()) add(statusText)
+            if (current.effectiveDelayText.isNotEmpty()) add(current.effectiveDelayText)
+            if (current.isManualSelection) {
+                add(context.getString(R.string.proxy_a11y_manual_selected))
+            } else if (current.isSelected) {
+                add(context.getString(R.string.proxy_a11y_selected))
+            }
+        }
+        contentDescription = parts.joinToString(separator = "，")
+    }
+
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         val state = state ?: return super.onMeasure(widthMeasureSpec, heightMeasureSpec)
 
@@ -49,15 +77,15 @@ class ProxyView(
                 throw IllegalArgumentException("invalid measure spec")
         }
 
-        state.paint.apply {
+        paint.apply {
             reset()
 
             textSize = state.config.textSize
 
-            getTextBounds("Stub!", 0, 1, state.rect)
+            getTextBounds("Stub!", 0, 1, rect)
         }
 
-        val textHeight = state.rect.height()
+        val textHeight = rect.height()
         val exceptHeight = (state.config.layoutPadding * 2 +
                 state.config.contentPadding * 2 +
                 textHeight * 2 +
@@ -84,8 +112,6 @@ class ProxyView(
         val width = width.toFloat()
         val height = height.toFloat()
 
-        val paint = state.paint
-
         paint.reset()
         paint.isAntiAlias = true
         paint.color = state.background
@@ -96,8 +122,6 @@ class ProxyView(
             if (state.config.proxyLine==1) {
                 drawRect(0f, 0f, width, height, paint)
             } else {
-                val path = state.path
-
                 path.reset()
 
                 path.addRoundRect(
@@ -118,6 +142,12 @@ class ProxyView(
                     paint.color = state.config.cardStrokeColor
                     drawPath(path, paint)
                     paint.style = Paint.Style.FILL
+                } else if (state.config.selectedStrokeColor != Color.TRANSPARENT) {
+                    paint.style = Paint.Style.STROKE
+                    paint.strokeWidth = 2f * resources.displayMetrics.density
+                    paint.color = state.config.selectedStrokeColor
+                    drawPath(path, paint)
+                    paint.style = Paint.Style.FILL
                 }
 
                 clipPath(path)
@@ -131,8 +161,6 @@ class ProxyView(
         super.onDraw(canvas)
 
         val state = state ?: return
-
-        val paint = state.paint
 
         val width = width.toFloat()
         val height = height.toFloat()
@@ -153,11 +181,14 @@ class ProxyView(
             )
         )
 
-        state.paint.getTextBounds(state.delayText, 0, delayCount, state.rect)
+        paint.getTextBounds(state.delayText, 0, delayCount, rect)
 
-        val delayWidth = state.rect.width().toFloat()
+        val delayWidth = rect.width().toFloat()
         val effectiveText = state.effectiveDelayText
-        val effectiveSize = state.config.textSize * 0.72f
+        val effectiveSize = max(
+            state.config.textSize * 0.80f,
+            10.5f * resources.displayMetrics.scaledDensity,
+        )
         var effectiveCount = 0
         var effectiveWidth = 0f
         if (effectiveText.isNotEmpty()) {
@@ -166,8 +197,8 @@ class ProxyView(
                 effectiveText,
                 paint.breakText(effectiveText, false, delayMaxWidth, null),
             )
-            state.paint.getTextBounds(effectiveText, 0, effectiveCount, state.rect)
-            effectiveWidth = state.rect.width().toFloat()
+            paint.getTextBounds(effectiveText, 0, effectiveCount, rect)
+            effectiveWidth = rect.width().toFloat()
             paint.textSize = state.config.textSize
         }
         val delayColumnWidth = max(delayWidth, effectiveWidth)
@@ -243,7 +274,7 @@ class ProxyView(
         if (hasEffective) {
             paint.textSize = effectiveSize
             paint.color = Color.argb(
-                (Color.alpha(state.controls) * 0.72f).toInt(),
+                (Color.alpha(state.controls) * 0.88f).toInt(),
                 Color.red(state.controls),
                 Color.green(state.controls),
                 Color.blue(state.controls),

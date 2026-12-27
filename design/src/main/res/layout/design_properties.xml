@@ -118,7 +118,7 @@
             <RelativeLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:paddingEnd="@dimen/item_tailing_margin">
+                android:paddingEnd="@dimen/space_sm">
 
                 <include
                     layout="@layout/common_activity_bar"
@@ -134,24 +134,25 @@
                     android:layout_height="wrap_content"
                     android:layout_alignParentEnd="true"
                     android:layout_centerVertical="true"
-                    android:layout_marginStart="@dimen/item_tailing_margin">
+                    android:layout_marginStart="@dimen/toolbar_action_margin">
 
                     <ProgressBar
-                        android:layout_width="@dimen/item_tailing_component_size"
-                        android:layout_height="@dimen/item_tailing_component_size"
+                        android:layout_width="@dimen/toolbar_action_size"
+                        android:layout_height="@dimen/toolbar_action_size"
                         android:indeterminate="true"
+                        android:padding="@dimen/toolbar_action_padding"
                         android:visibility="@{processing ? View.VISIBLE : View.GONE}" />
 
                     <ImageView
-                        android:layout_width="@dimen/item_tailing_component_size"
-                        android:layout_height="@dimen/item_tailing_component_size"
+                        android:layout_width="@dimen/toolbar_action_size"
+                        android:layout_height="@dimen/toolbar_action_size"
                         android:layout_gravity="end|center_vertical"
                         android:background="?attr/selectableItemBackgroundBorderless"
                         android:clickable="true"
                         android:contentDescription="@string/save"
                         android:focusable="true"
                         android:onClick="@{() -> self.requestCommit()}"
-                        android:padding="@dimen/toolbar_image_action_padding"
+                        android:padding="@dimen/toolbar_action_padding"
                         android:src="@drawable/ic_baseline_save"
                         android:visibility="@{processing ? View.GONE : View.VISIBLE}" />
                 </FrameLayout>

@@ -6,7 +6,6 @@ import android.text.style.ForegroundColorSpan
 import android.text.style.StyleSpan
 import android.view.View
 import android.widget.TextView
-import androidx.core.content.ContextCompat
 import androidx.databinding.BindingAdapter
 import com.github.kr328.clash.core.model.LogMessage
 import com.github.kr328.clash.design.R
@@ -28,9 +27,9 @@ fun setLogMessage(textView: TextView, logMessage: LogMessage?) {
     val level = logMessage.level
     val context = textView.context
 
-    val colorError = ContextCompat.getColor(context, R.color.color_error)
-    val colorWarn = ContextCompat.getColor(context, R.color.color_warn)
-    val colorHighlight = ContextCompat.getColor(context, R.color.color_log_highlight)
+    val colorError = context.resolveThemedColor(R.attr.colorError)
+    val colorWarn = context.resolveThemedColor(R.attr.colorWarning)
+    val colorHighlight = context.resolveThemedColor(R.attr.colorLogHighlight)
 
     val spannable = SpannableString(message)
 

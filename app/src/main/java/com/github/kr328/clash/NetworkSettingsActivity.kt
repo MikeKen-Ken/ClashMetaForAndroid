@@ -47,6 +47,9 @@ class NetworkSettingsActivity : BaseActivity<NetworkSettingsDesign>() {
         }
         val strictRouteForUi =
             if (allowLanEffective) false else (persistOverride.tun.strictRoute ?: true)
+        val lanAddresses = withContext(Dispatchers.IO) {
+            resolveLanAddresses(serviceStore, sessionOverride, persistOverride)
+        }
         val design = NetworkSettingsDesign(
             this,
             uiStore,
@@ -54,7 +57,7 @@ class NetworkSettingsActivity : BaseActivity<NetworkSettingsDesign>() {
             clashRunning,
             allowLanEffective,
             strictRouteForUi,
-            resolveLanAddresses(serviceStore, sessionOverride, persistOverride),
+            lanAddresses,
         )
 
         setContentDesign(design)
@@ -73,7 +76,12 @@ class NetworkSettingsActivity : BaseActivity<NetworkSettingsDesign>() {
                         NetworkSettingsDesign.Request.StartAccessControlList ->
                             startActivity(AccessControlActivity::class.intent)
                         NetworkSettingsDesign.Request.StartLanDevices ->
-                            startActivity(ConnectionsActivity::class.intent)
+                            startActivity(
+                                ConnectionsActivity::class.intent.putExtra(
+                                    ConnectionsActivity.EXTRA_INITIAL_TAB,
+                                    ConnectionsActivity.TAB_DEVICES,
+                                )
+                            )
                         is NetworkSettingsDesign.Request.UpdateAllowLan -> {
                             val enabled = it.enabled
                             val turningOff = persistOverride.allowLan == true && !enabled

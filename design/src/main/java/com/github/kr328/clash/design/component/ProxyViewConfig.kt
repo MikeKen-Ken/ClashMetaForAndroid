@@ -18,7 +18,8 @@ class ProxyViewConfig(val context: Context, proxyLine: Int) {
         context.resolveThemedResourceId(android.R.attr.selectableItemBackground)
 
     val selectedControl = context.resolveThemedColor(com.google.android.material.R.attr.colorOnPrimary)
-    val selectedBackground = context.resolveThemedColor(com.google.android.material.R.attr.colorPrimary)
+    val selectedBackground = context.resolveThemedColor(R.attr.colorProxySelectedBg)
+    val selectedStrokeColor = context.resolveThemedColor(R.attr.colorProxySelectedStroke)
 
     val unselectedControl = context.resolveThemedColor(com.google.android.material.R.attr.colorOnSurface)
     val delayTimeoutColor = context.resolveThemedColor(R.attr.colorDelayTimeout)

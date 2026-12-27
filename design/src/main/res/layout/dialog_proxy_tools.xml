@@ -147,6 +147,81 @@
                     android:text="@string/proxy_badge_delay" />
             </com.google.android.material.button.MaterialButtonToggleGroup>
 
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:paddingStart="4dp"
+                android:paddingTop="10dp"
+                android:paddingBottom="4dp"
+                android:text="@string/proxy_tools_lines"
+                android:textSize="11sp" />
+
+            <com.google.android.material.button.MaterialButtonToggleGroup
+                android:id="@+id/lines_toggle_group"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                app:selectionRequired="true"
+                app:singleSelection="true">
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/line_1_btn"
+                    style="@style/ProxyToolChip"
+                    android:text="@string/proxy_line_1" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/line_2_btn"
+                    style="@style/ProxyToolChip"
+                    android:text="@string/proxy_line_2" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/line_3_btn"
+                    style="@style/ProxyToolChip"
+                    android:text="@string/proxy_line_3" />
+            </com.google.android.material.button.MaterialButtonToggleGroup>
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:paddingStart="4dp"
+                android:paddingTop="10dp"
+                android:paddingBottom="4dp"
+                android:text="@string/proxy_tools_sort"
+                android:textSize="11sp" />
+
+            <HorizontalScrollView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:scrollbars="none">
+
+                <com.google.android.material.button.MaterialButtonToggleGroup
+                    android:id="@+id/sort_toggle_group"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    app:selectionRequired="true"
+                    app:singleSelection="true">
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/sort_default_btn"
+                        style="@style/ProxyToolChip"
+                        android:text="@string/proxy_sort_default" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/sort_delay_btn"
+                        style="@style/ProxyToolChip"
+                        android:text="@string/proxy_sort_delay" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/sort_score_btn"
+                        style="@style/ProxyToolChip"
+                        android:text="@string/proxy_sort_score" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/sort_title_btn"
+                        style="@style/ProxyToolChip"
+                        android:text="@string/proxy_sort_title" />
+                </com.google.android.material.button.MaterialButtonToggleGroup>
+            </HorizontalScrollView>
+
             <View
                 android:layout_width="match_parent"
                 android:layout_height="1dp"

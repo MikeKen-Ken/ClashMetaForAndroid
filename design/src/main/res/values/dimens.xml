@@ -12,10 +12,20 @@
     <!-- Surface -->
     <dimen name="surface_landscape_min_width">500dp</dimen>
 
+    <!--  Common Space & Touch Targets  -->
+    <dimen name="touch_target_min">48dp</dimen>
+    <dimen name="space_xs">4dp</dimen>
+    <dimen name="space_sm">8dp</dimen>
+    <dimen name="space_md">12dp</dimen>
+    <dimen name="space_lg">16dp</dimen>
+
     <!--  Toolbar  -->
     <dimen name="toolbar_height">56dp</dimen>
     <dimen name="toolbar_elevation">5dp</dimen>
     <dimen name="toolbar_image_action_padding">5dp</dimen>
+    <dimen name="toolbar_action_size">48dp</dimen>
+    <dimen name="toolbar_action_padding">12dp</dimen>
+    <dimen name="toolbar_action_margin">4dp</dimen>
 
     <!--  Tab Layout  -->
     <dimen name="tab_layout_height">48dp</dimen>

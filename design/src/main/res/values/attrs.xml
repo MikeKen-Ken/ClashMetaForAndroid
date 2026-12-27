@@ -10,6 +10,11 @@
     <attr name="colorDelayFast" format="color" />
     <attr name="colorDelayMedium" format="color" />
     <attr name="colorDelaySlow" format="color" />
+    <attr name="colorError" format="color" />
+    <attr name="colorWarning" format="color" />
+    <attr name="colorLogHighlight" format="color" />
+    <attr name="colorProxySelectedBg" format="color" />
+    <attr name="colorProxySelectedStroke" format="color" />
 
     <attr name="enabled" format="boolean" />
     <attr name="text" format="string" />

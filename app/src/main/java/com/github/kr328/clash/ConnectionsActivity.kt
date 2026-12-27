@@ -22,6 +22,8 @@ class ConnectionsActivity : BaseActivity<ConnectionsDesign>() {
     private var lastRecentClosedSeq: Long = 0L
 
     companion object {
+        const val EXTRA_INITIAL_TAB = "extra_initial_tab"
+        const val TAB_DEVICES = "devices"
         private val persistScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     }
 
@@ -46,6 +48,9 @@ class ConnectionsActivity : BaseActivity<ConnectionsDesign>() {
     override suspend fun main() {
         val design = ConnectionsDesign(this, uiStore)
         setContentDesign(design)
+        if (intent?.getStringExtra(EXTRA_INITIAL_TAB) == TAB_DEVICES) {
+            design.onTabDeviceClick()
+        }
         design.loadPersistedClosedEntries()
         design.setTemporaryRuleTargets(
             withClash { queryProxyGroupNames(excludeNotSelectable = false) }

@@ -36,7 +36,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:paddingTop="@{self.surface.insets.top}"
-            android:paddingEnd="@dimen/item_tailing_margin">
+            android:paddingEnd="@dimen/space_sm">
 
             <LinearLayout
                 android:layout_width="match_parent"
@@ -52,14 +52,14 @@
 
                 <ImageView
                     android:id="@+id/activity_bar_share_view"
-                    android:layout_width="@dimen/item_tailing_component_size"
-                    android:layout_height="@dimen/item_tailing_component_size"
+                    android:layout_width="@dimen/toolbar_action_size"
+                    android:layout_height="@dimen/toolbar_action_size"
                     android:layout_marginStart="@dimen/item_midden_margin"
                     android:background="?attr/selectableItemBackgroundBorderless"
                     android:clickable="true"
                     android:contentDescription="@string/share_qr_code"
                     android:focusable="true"
-                    android:padding="@dimen/toolbar_image_action_padding"
+                    android:padding="@dimen/toolbar_action_padding"
                     android:src="@drawable/ic_outline_qr_code_scanner" />
             </LinearLayout>
         </com.github.kr328.clash.design.view.ActivityBarLayout>

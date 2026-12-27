@@ -17,6 +17,7 @@ import com.github.kr328.clash.design.component.isProxyDelayWithinGroupTimeout
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -285,6 +286,19 @@ class ProxyAdapter(
         return Holder(view)
     }
 
+    fun release() {
+        diffVersion++
+        diffScope.cancel()
+        tapHandler.removeCallbacksAndMessages(null)
+        pendingTapName = null
+    }
+
+    override fun onDetachedFromRecyclerView(recyclerView: RecyclerView) {
+        tapHandler.removeCallbacks(confirmTap)
+        pendingTapName = null
+        super.onDetachedFromRecyclerView(recyclerView)
+    }
+
     override fun onBindViewHolder(holder: Holder, position: Int, payloads: MutableList<Any>) {
         if (payloads.isNotEmpty()) {
             val current = states[position]
@@ -294,6 +308,7 @@ class ProxyAdapter(
                 view.isFocusable = isSelector
                 view.isClickable = isSelector
                 current.update(true)
+                view.updateContentDescription()
                 view.invalidate()
                 return
             }
@@ -313,6 +328,7 @@ class ProxyAdapter(
             setOnTouchListener(null)
 
             current.update(true)
+            updateContentDescription()
             invalidate()
         }
     }

@@ -83,6 +83,7 @@ class ProxyDesign(
         }
 
     private val toolsDrawer = ProxyToolsDrawer(
+        binding.modeButton,
         binding.toolsButton,
         uiStore,
         overrideMode,
@@ -90,6 +91,13 @@ class ProxyDesign(
         onBadgeModeChanged = { showScore ->
             config.showScoreBadge = showScore
             adapter.redrawAllProxies()
+        },
+        onLineChanged = { line ->
+            if (groupNames.isNotEmpty()) adapter.updateProxyLine(line)
+            else config.proxyLine = line
+        },
+        onSortChanged = {
+            if (groupNames.isNotEmpty()) requests.trySend(Request.ReloadAll)
         },
     ) { requests.trySend(it) }
 
@@ -150,6 +158,15 @@ class ProxyDesign(
 
     init {
         binding.self = this
+
+        coroutineContext[Job]?.invokeOnCompletion {
+            binding.root.post {
+                toolsDrawer.dismiss()
+                if (binding.pagesView.adapter != null) {
+                    adapter.releaseAll()
+                }
+            }
+        }
 
         applyHideUnavailableButton()
         applyShowDetailButton()
@@ -355,12 +372,12 @@ class ProxyDesign(
         val proxyAdapter = adapter.getProxyAdapter(position)
         val currentNow = proxyAdapter.states.firstOrNull()?.currentGroupNow
         if (currentNow == null) {
-            Toast.makeText(context, R.string.connections_empty_search, Toast.LENGTH_SHORT).show()
+            Toast.makeText(context, R.string.proxy_current_node_hidden, Toast.LENGTH_SHORT).show()
             return
         }
         val index = proxyAdapter.states.indexOfFirst { it.proxy.name == currentNow }
         if (index < 0) {
-            Toast.makeText(context, R.string.connections_empty_search, Toast.LENGTH_SHORT).show()
+            Toast.makeText(context, R.string.proxy_current_node_hidden, Toast.LENGTH_SHORT).show()
             return
         }
         val innerRv = binding.pagesView.getChildAt(0) as? RecyclerView ?: return

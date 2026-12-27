@@ -33,7 +33,7 @@
             <RelativeLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:paddingEnd="@dimen/item_tailing_margin">
+                android:paddingEnd="@dimen/space_sm">
 
                 <include
                     layout="@layout/common_activity_bar"
@@ -54,52 +54,52 @@
 
                     <ImageView
                         android:id="@+id/delete_view"
-                        android:layout_width="@dimen/item_tailing_component_size"
-                        android:layout_height="@dimen/item_tailing_component_size"
-                        android:layout_marginStart="@dimen/item_tailing_margin"
+                        android:layout_width="@dimen/toolbar_action_size"
+                        android:layout_height="@dimen/toolbar_action_size"
+                        android:layout_marginStart="@dimen/toolbar_action_margin"
                         android:background="?selectableItemBackgroundBorderless"
                         android:clickable="true"
                         android:contentDescription="@string/delete"
                         android:focusable="true"
-                        android:padding="@dimen/toolbar_image_action_padding"
+                        android:padding="@dimen/toolbar_action_padding"
                         android:src="@drawable/ic_baseline_delete"
                         android:visibility="@{streaming ? View.GONE : View.VISIBLE}" />
 
                     <ImageView
                         android:id="@+id/export_view"
-                        android:layout_width="@dimen/item_tailing_component_size"
-                        android:layout_height="@dimen/item_tailing_component_size"
-                        android:layout_marginStart="@dimen/item_tailing_margin"
+                        android:layout_width="@dimen/toolbar_action_size"
+                        android:layout_height="@dimen/toolbar_action_size"
+                        android:layout_marginStart="@dimen/toolbar_action_margin"
                         android:background="?selectableItemBackgroundBorderless"
                         android:clickable="true"
                         android:contentDescription="@string/export"
                         android:focusable="true"
-                        android:padding="@dimen/toolbar_image_action_padding"
+                        android:padding="@dimen/toolbar_action_padding"
                         android:src="@drawable/ic_baseline_publish"
                         android:visibility="@{streaming ? View.GONE : View.VISIBLE}" />
 
                     <ImageView
                         android:id="@+id/sort_order_view"
-                        android:layout_width="@dimen/item_tailing_component_size"
-                        android:layout_height="@dimen/item_tailing_component_size"
-                        android:layout_marginStart="@dimen/item_tailing_margin"
+                        android:layout_width="@dimen/toolbar_action_size"
+                        android:layout_height="@dimen/toolbar_action_size"
+                        android:layout_marginStart="@dimen/toolbar_action_margin"
                         android:background="?selectableItemBackgroundBorderless"
                         android:clickable="true"
                         android:contentDescription="@string/log_reverse_order"
                         android:focusable="true"
-                        android:padding="@dimen/toolbar_image_action_padding"
+                        android:padding="@dimen/toolbar_action_padding"
                         android:src="@drawable/ic_baseline_swap_vert" />
 
                     <ImageView
                         android:id="@+id/close_view"
-                        android:layout_width="@dimen/item_tailing_component_size"
-                        android:layout_height="@dimen/item_tailing_component_size"
-                        android:layout_marginStart="@dimen/item_tailing_margin"
+                        android:layout_width="@dimen/toolbar_action_size"
+                        android:layout_height="@dimen/toolbar_action_size"
+                        android:layout_marginStart="@dimen/toolbar_action_margin"
                         android:background="?selectableItemBackgroundBorderless"
                         android:clickable="true"
                         android:contentDescription="@string/close"
                         android:focusable="true"
-                        android:padding="@dimen/toolbar_image_action_padding"
+                        android:padding="@dimen/toolbar_action_padding"
                         android:src="@drawable/ic_baseline_stop"
                         android:visibility="@{streaming ? View.VISIBLE : View.GONE}" />
                 </LinearLayout>

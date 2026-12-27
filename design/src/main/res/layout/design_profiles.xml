@@ -29,7 +29,7 @@
             <RelativeLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:paddingEnd="@dimen/item_tailing_margin">
+                android:paddingEnd="@dimen/space_sm">
 
                 <include
                     layout="@layout/common_activity_bar"
@@ -41,8 +41,8 @@
 
                 <ImageView
                     android:id="@+id/runtime_yaml_view"
-                    android:layout_width="@dimen/item_tailing_component_size"
-                    android:layout_height="@dimen/item_tailing_component_size"
+                    android:layout_width="@dimen/toolbar_action_size"
+                    android:layout_height="@dimen/toolbar_action_size"
                     android:layout_centerVertical="true"
                     android:layout_toStartOf="@id/update_layout"
                     android:background="?attr/selectableItemBackgroundBorderless"
@@ -50,7 +50,7 @@
                     android:contentDescription="@string/runtime_yaml_actions"
                     android:focusable="true"
                     android:onClick="@{() -> self.showRuntimeYamlMenu()}"
-                    android:padding="@dimen/toolbar_image_action_padding"
+                    android:padding="@dimen/toolbar_action_padding"
                     android:src="@drawable/ic_baseline_swap_vertical_circle" />
 
                 <FrameLayout
@@ -62,34 +62,34 @@
 
                     <ImageView
                         android:id="@+id/update_view"
-                        android:layout_width="@dimen/item_tailing_component_size"
-                        android:layout_height="@dimen/item_tailing_component_size"
+                        android:layout_width="@dimen/toolbar_action_size"
+                        android:layout_height="@dimen/toolbar_action_size"
                         android:layout_gravity="end|center_vertical"
-                        android:layout_marginStart="@dimen/item_tailing_margin"
+                        android:layout_marginStart="@dimen/toolbar_action_margin"
                         android:background="?attr/selectableItemBackgroundBorderless"
                         android:clickable="true"
                         android:contentDescription="@string/update_all"
                         android:focusable="true"
                         android:onClick="@{() -> self.requestUpdateAll()}"
-                        android:padding="@dimen/toolbar_image_action_padding"
+                        android:padding="@dimen/toolbar_action_padding"
                         android:src="@drawable/ic_baseline_sync"
                         android:visibility="gone" />
                 </FrameLayout>
 
                 <ImageView
                     android:id="@+id/add_view"
-                    android:layout_width="@dimen/item_tailing_component_size"
-                    android:layout_height="@dimen/item_tailing_component_size"
+                    android:layout_width="@dimen/toolbar_action_size"
+                    android:layout_height="@dimen/toolbar_action_size"
                     android:layout_alignParentEnd="true"
                     android:layout_centerVertical="true"
                     android:layout_gravity="end|center_vertical"
-                    android:layout_marginStart="@dimen/item_tailing_margin"
+                    android:layout_marginStart="@dimen/toolbar_action_margin"
                     android:background="?attr/selectableItemBackgroundBorderless"
                     android:clickable="true"
                     android:contentDescription="@string/_new"
                     android:focusable="true"
                     android:onClick="@{() -> self.requestCreate()}"
-                    android:padding="@dimen/toolbar_image_action_padding"
+                    android:padding="@dimen/toolbar_action_padding"
                     android:src="@drawable/ic_baseline_add" />
 
             </RelativeLayout>

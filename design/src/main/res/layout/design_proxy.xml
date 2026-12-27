@@ -70,29 +70,29 @@
 
                             <ImageView
                                 android:id="@+id/url_test_view"
-                                android:layout_width="44dp"
-                                android:layout_height="44dp"
+                                android:layout_width="@dimen/toolbar_action_size"
+                                android:layout_height="@dimen/toolbar_action_size"
                                 android:layout_gravity="center"
                                 android:background="?attr/selectableItemBackgroundBorderless"
                                 android:clickable="true"
                                 android:contentDescription="@string/delay_test"
                                 android:focusable="true"
                                 android:onClick="@{() -> self.requestUrlTesting()}"
-                                android:padding="10dp"
+                                android:padding="@dimen/toolbar_action_padding"
                                 android:src="@drawable/ic_baseline_flash_on" />
 
                             <ProgressBar
                                 android:id="@+id/url_test_progress_view"
-                                android:layout_width="44dp"
-                                android:layout_height="44dp"
-                                android:padding="10dp"
+                                android:layout_width="@dimen/toolbar_action_size"
+                                android:layout_height="@dimen/toolbar_action_size"
+                                android:padding="@dimen/toolbar_action_padding"
                                 android:visibility="gone" />
                         </FrameLayout>
 
                         <ImageView
                             android:id="@+id/search_view"
-                            android:layout_width="44dp"
-                            android:layout_height="44dp"
+                            android:layout_width="@dimen/toolbar_action_size"
+                            android:layout_height="@dimen/toolbar_action_size"
                             android:layout_marginStart="2dp"
                             android:alpha="0.72"
                             android:background="?attr/selectableItemBackgroundBorderless"
@@ -100,13 +100,13 @@
                             android:contentDescription="@string/search"
                             android:focusable="true"
                             android:onClick="@{() -> self.toggleSearch()}"
-                            android:padding="10dp"
+                            android:padding="@dimen/toolbar_action_padding"
                             android:src="@drawable/ic_baseline_search" />
 
                         <ImageView
                             android:id="@+id/hide_unavailable_view"
-                            android:layout_width="44dp"
-                            android:layout_height="44dp"
+                            android:layout_width="@dimen/toolbar_action_size"
+                            android:layout_height="@dimen/toolbar_action_size"
                             android:layout_marginStart="2dp"
                             android:alpha="0.55"
                             android:background="?attr/selectableItemBackgroundBorderless"
@@ -114,20 +114,20 @@
                             android:contentDescription="@string/hide_unavailable_proxies"
                             android:focusable="true"
                             android:onClick="@{() -> self.toggleHideUnavailable()}"
-                            android:padding="10dp"
+                            android:padding="@dimen/toolbar_action_padding"
                             android:src="@drawable/ic_baseline_filter_alt" />
 
                         <ImageView
                             android:id="@+id/show_detail_view"
-                            android:layout_width="44dp"
-                            android:layout_height="44dp"
+                            android:layout_width="@dimen/toolbar_action_size"
+                            android:layout_height="@dimen/toolbar_action_size"
                             android:layout_marginStart="2dp"
                             android:background="?attr/selectableItemBackgroundBorderless"
                             android:clickable="true"
                             android:contentDescription="@string/hide_proxy_detail"
                             android:focusable="true"
                             android:onClick="@{() -> self.toggleShowDetail()}"
-                            android:padding="10dp"
+                            android:padding="@dimen/toolbar_action_padding"
                             android:src="@drawable/ic_baseline_visibility" />
                     </LinearLayout>
 
@@ -183,13 +183,13 @@
 
                         <ImageView
                             android:id="@+id/search_clear_view"
-                            android:layout_width="36dp"
-                            android:layout_height="36dp"
+                            android:layout_width="@dimen/toolbar_action_size"
+                            android:layout_height="@dimen/toolbar_action_size"
                             android:background="?attr/selectableItemBackgroundBorderless"
                             android:clickable="true"
                             android:contentDescription="@string/delete"
                             android:focusable="true"
-                            android:padding="8dp"
+                            android:padding="@dimen/toolbar_action_padding"
                             android:src="@drawable/ic_baseline_close"
                             android:visibility="gone" />
                     </LinearLayout>
@@ -211,6 +211,17 @@
                     android:layout_height="wrap_content"
                     android:gravity="center_vertical"
                     android:orientation="horizontal">
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/mode_button"
+                        style="@style/ProxyToolChip"
+                        android:layout_marginEnd="8dp"
+                        android:contentDescription="@string/mode"
+                        android:text="@string/proxy_rule"
+                        app:icon="@drawable/ic_baseline_wifi"
+                        app:iconGravity="textStart"
+                        app:iconPadding="6dp"
+                        app:iconSize="16dp" />
 
                     <com.google.android.material.button.MaterialButton
                         android:id="@+id/tools_button"

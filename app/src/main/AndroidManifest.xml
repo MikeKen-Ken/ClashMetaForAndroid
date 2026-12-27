@@ -75,7 +75,7 @@
             android:name=".ImportSchemeActivity"
             android:exported="true"
             android:label="@string/external_control_activity"
-            android:theme="@style/AppThemeLight">
+            android:theme="@style/BootstrapTheme">
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
 

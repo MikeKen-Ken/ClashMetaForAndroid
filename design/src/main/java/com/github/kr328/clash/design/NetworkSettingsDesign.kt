@@ -219,10 +219,21 @@ class NetworkSettingsDesign(
                 configure = vpnDependencies::add,
             )
 
+            val modeLabel = context.getString(
+                when (srvStore.accessControlMode) {
+                    AccessControlMode.AcceptSelected -> R.string.access_control_mode_allow
+                    AccessControlMode.DenySelected -> R.string.access_control_mode_deny
+                    AccessControlMode.AcceptAll -> R.string.access_control_mode_all
+                }
+            )
             clickable(
                 title = R.string.access_control_packages,
-                summary = R.string.access_control_packages_summary,
             ) {
+                summary = context.getString(
+                    R.string.access_control_packages_summary_with_mode,
+                    modeLabel,
+                    srvStore.accessControlPackages.size,
+                )
                 clicked {
                     requests.trySend(Request.StartAccessControlList)
                 }

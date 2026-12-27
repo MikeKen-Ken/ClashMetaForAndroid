@@ -20,18 +20,18 @@
             android:layout_height="wrap_content"
             android:gravity="center_vertical"
             android:orientation="horizontal"
-            android:paddingEnd="@dimen/item_tailing_margin">
+            android:paddingEnd="@dimen/space_sm">
 
             <ImageView
                 android:id="@+id/close_view"
-                android:layout_width="@dimen/item_header_component_size"
-                android:layout_height="@dimen/item_header_component_size"
+                android:layout_width="@dimen/toolbar_action_size"
+                android:layout_height="@dimen/toolbar_action_size"
                 android:layout_margin="@dimen/item_header_margin"
                 android:background="?attr/selectableItemBackgroundBorderless"
                 android:clickable="true"
                 android:contentDescription="@string/close"
                 android:focusable="true"
-                android:padding="@dimen/toolbar_image_action_padding"
+                android:padding="@dimen/toolbar_action_padding"
                 android:src="@drawable/ic_baseline_close" />
 
             <androidx.appcompat.widget.AppCompatEditText

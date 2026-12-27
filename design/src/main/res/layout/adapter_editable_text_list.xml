@@ -18,15 +18,15 @@
 
         <ImageView
             android:id="@+id/delete_view"
-            android:layout_width="@dimen/item_tailing_component_size"
-            android:layout_height="@dimen/item_tailing_component_size"
+            android:layout_width="@dimen/toolbar_action_size"
+            android:layout_height="@dimen/toolbar_action_size"
             android:layout_alignParentEnd="true"
             android:layout_centerVertical="true"
             android:background="?attr/selectableItemBackgroundBorderless"
             android:clickable="true"
             android:contentDescription="@string/delete"
             android:focusable="true"
-            android:padding="@dimen/toolbar_image_action_padding"
+            android:padding="@dimen/toolbar_action_padding"
             android:src="@drawable/ic_baseline_close" />
     </RelativeLayout>
 </layout>
