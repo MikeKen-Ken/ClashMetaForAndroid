@@ -1,5 +1,6 @@
 package com.github.kr328.clash.service.remote
 
+import android.os.ParcelFileDescriptor
 import com.github.kr328.clash.core.Clash
 import com.github.kr328.clash.core.model.*
 import com.github.kr328.kaidl.BinderInterface
@@ -39,6 +40,7 @@ interface IClashManager {
     fun queryActiveConnectionCount(): Int
     fun queryConnections(): ConnectionsSnapshot
     fun queryConnectionsSince(sinceRecentSeq: Long, includeActive: Boolean): ConnectionsSnapshot
+    fun queryConnectionsJsonFd(sinceRecentSeq: Long, includeActive: Boolean): ParcelFileDescriptor?
     fun closeConnection(id: String): Boolean
     fun closeAllConnections()
     fun closeConnectionsExcludingDirect()

@@ -374,8 +374,12 @@ object Clash {
     fun queryConnectionsSince(sinceRecentSeq: Long, includeActive: Boolean): ConnectionsSnapshot {
         return BridgeJson.decodeFromString(
             ConnectionsSnapshot.serializer(),
-            Bridge.nativeQueryConnectionsSince(sinceRecentSeq, includeActive)
+            queryConnectionsSinceRawJson(sinceRecentSeq, includeActive)
         )
+    }
+
+    fun queryConnectionsSinceRawJson(sinceRecentSeq: Long, includeActive: Boolean): String {
+        return Bridge.nativeQueryConnectionsSince(sinceRecentSeq, includeActive)
     }
 
     fun closeConnection(id: String): Boolean {

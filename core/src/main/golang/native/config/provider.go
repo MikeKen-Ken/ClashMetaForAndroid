@@ -40,4 +40,13 @@ func destroyProviders(cfg *config.Config) {
 			_ = p.Close()
 		}
 	}
+
+	if cfg.DNS != nil {
+		if closer, ok := any(cfg.DNS.FakeIPPool).(io.Closer); ok {
+			_ = closer.Close()
+		}
+		if closer, ok := any(cfg.DNS.FakeIPPool6).(io.Closer); ok {
+			_ = closer.Close()
+		}
+	}
 }

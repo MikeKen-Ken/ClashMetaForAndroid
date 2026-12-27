@@ -1,6 +1,7 @@
 package com.github.kr328.clash.service
 
 import android.content.Context
+import android.os.ParcelFileDescriptor
 import com.github.kr328.clash.common.log.Log
 import com.github.kr328.clash.core.Clash
 import com.github.kr328.clash.core.model.*
@@ -271,6 +272,27 @@ class ClashManager(private val context: Context) : IClashManager,
 
     override fun queryConnectionsSince(sinceRecentSeq: Long, includeActive: Boolean): ConnectionsSnapshot {
         return Clash.queryConnectionsSince(sinceRecentSeq, includeActive)
+    }
+
+    override fun queryConnectionsJsonFd(sinceRecentSeq: Long, includeActive: Boolean): ParcelFileDescriptor? {
+        val rawJson = Clash.queryConnectionsSinceRawJson(sinceRecentSeq, includeActive)
+        val pipe = runCatching { ParcelFileDescriptor.createPipe() }.getOrElse { err ->
+            Log.w("Failed to create connections pipe: ${err.message}", err)
+            return null
+        }
+        val readEnd = pipe[0]
+        val writeEnd = pipe[1]
+        launch(Dispatchers.IO) {
+            runCatching {
+                ParcelFileDescriptor.AutoCloseOutputStream(writeEnd).use { out ->
+                    out.write(rawJson.toByteArray(Charsets.UTF_8))
+                }
+            }.onFailure { err ->
+                Log.w("Failed to stream connections JSON over pipe: ${err.message}", err)
+                runCatching { writeEnd.close() }
+            }
+        }
+        return readEnd
     }
 
     override fun closeConnection(id: String): Boolean {

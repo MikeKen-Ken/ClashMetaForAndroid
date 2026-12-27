@@ -310,3 +310,18 @@ test("ENABLE_TAILSCALE_COEXIST builtin mode warns and skips injecting rules when
     assert.equal(report.counts.Error, 0, JSON.stringify(report.findings));
     assert.equal(report.counts.High, 0, JSON.stringify(report.findings));
 });
+
+test("TARGET_PLATFORM reorders c-proc-rej after ads and trims platform-irrelevant process rule sets", async () => {
+    const { config: defaultCfg } = await renderWithOverrides({});
+    const adsIdx = defaultCfg.rules.indexOf("RULE-SET,ads,REJECT");
+    const procRejIdx = defaultCfg.rules.indexOf("RULE-SET,c-proc-rej,REJECT");
+    assert.ok(adsIdx >= 0 && procRejIdx > adsIdx, "c-proc-rej must follow high-hit domain ads rule");
+
+    const { config: androidCfg } = await renderWithOverrides({ TARGET_PLATFORM: "android" });
+    assert.ok(!androidCfg.rules.some((r) => r.includes("RULE-SET,c-proc-rej")));
+    assert.ok(androidCfg.rules.some((r) => r.includes("RULE-SET,c-proc-wl-dir")));
+
+    const { config: desktopCfg } = await renderWithOverrides({ TARGET_PLATFORM: "desktop" });
+    assert.ok(!desktopCfg.rules.some((r) => r.includes("RULE-SET,c-proc-wl-dir")));
+    assert.ok(desktopCfg.rules.some((r) => r.includes("RULE-SET,c-proc-rej")));
+});

@@ -24,6 +24,13 @@ function main(config) {
     const ALLOW_PROXY_QUIC_RULESETS = [];
     /** 可选：配合 REJECT_PROXY_QUIC = true，在拦截前通过 NOT 排除保留原始策略组路由的放行域名后缀列表（默认空数组 100% 零回归） */
     const ALLOW_PROXY_QUIC_DOMAINS = [];
+    /**
+     * 可选：目标平台裁剪模式（默认 "all" 保持全平台兼容零回归）。
+     * - "all"：全平台规则集（c-proc-rej 已后移至域名 MRS 之后，大幅减少无谓进程/UID 查询）
+     * - "android"：跳过纯 Windows 进程拒绝规则 c-proc-rej，避免 Android 触发无效 system_server UID IPC
+     * - "desktop"：跳过纯 Android 进程白名单规则 c-proc-wl-dir，避免桌面端扫描包名规则
+     */
+    const TARGET_PLATFORM = "all"; // "all" | "android" | "desktop"
     /** 收录所有支持 Google（含 Gemini / AI Studio / Antigravity）的地区节点：Google 系 + AI / Unity / DeepSeek 统一走这里 */
     const GOOGLE = "Google";
     /** 下载/大流量入口（select）：默认 Download-Auto，可手动秒切 Auto 作为逃生口 */
@@ -871,19 +878,23 @@ function main(config) {
          * - proxy：走代理（单集 name 或批量 names）
          * - footer：漏网 MATCH
          */
+        const isAndroidTarget = TARGET_PLATFORM === "android";
+        const isDesktopTarget = TARGET_PLATFORM === "desktop";
         const RULE_PIPELINE = [
             { kind: "reject", name: "c-reject" },
 
             // 私网优先于进程规则，避免 LAN 流量及 Android 端触发无谓的进程/UID 查询
             { kind: "direct", names: ["private", "privateip"] },
-            { kind: "reject", name: "c-proc-rej" },
-            { kind: "direct", names: ["c-proc-wl-dir", "c-wl-dir"] },
+            { kind: "direct", names: isDesktopTarget ? ["c-wl-dir"] : ["c-proc-wl-dir", "c-wl-dir"] },
 
             // c-wl-pxy.yaml 当前为空，与上方 ruleProvidersList 保持同步注释
             // { kind: "proxy", name: "c-wl-pxy", target: AUTO },
 
             // 广告拦截优先于 Google 组：doubleclick 等 Google 广告域名仍走 REJECT
             { kind: "reject", name: "ads" },
+
+            // 将仅含桌面 .exe 的 c-proc-rej 后移至高频域名 MRS 之后，恢复 find-process-mode: strict 惰性收益
+            ...(isAndroidTarget ? [] : [{ kind: "reject", name: "c-proc-rej" }]),
 
             // 容器镜像仓库（含 +.gcr.io）前移至 google 之前，避免 GCR 大流量被 Google 高价值节点截胡
             { kind: "proxy", name: "container", target: DOWNLOAD },

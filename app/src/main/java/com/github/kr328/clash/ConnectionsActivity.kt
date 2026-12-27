@@ -1,8 +1,13 @@
 package com.github.kr328.clash
 
+import android.os.ParcelFileDescriptor
+import com.github.kr328.clash.common.log.Log
+import com.github.kr328.clash.core.model.ConnectionsSnapshot
 import com.github.kr328.clash.design.ConnectionsDesign
+import com.github.kr328.clash.design.R
 import com.github.kr328.clash.design.store.ClosedConnectionsStorage
 import com.github.kr328.clash.design.store.LastConnectionsSnapshotStorage
+import com.github.kr328.clash.design.ui.ToastDuration
 import com.github.kr328.clash.util.scheduleClashMutation
 import com.github.kr328.clash.util.withClash
 import kotlinx.coroutines.CancellationException
@@ -14,6 +19,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.selects.select
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.Json
 import java.util.concurrent.TimeUnit
 
 class ConnectionsActivity : BaseActivity<ConnectionsDesign>() {
@@ -25,7 +32,13 @@ class ConnectionsActivity : BaseActivity<ConnectionsDesign>() {
         const val EXTRA_INITIAL_TAB = "extra_initial_tab"
         const val TAB_DEVICES = "devices"
         private val persistScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        private val connectionsJson = Json {
+            ignoreUnknownKeys = true
+            isLenient = true
+        }
     }
+
+    private var lastErrorToastAtMs: Long = 0L
 
     override fun onStop() {
         (design as? ConnectionsDesign)?.capturePersistSnapshot()?.let { snap ->
@@ -221,7 +234,7 @@ class ConnectionsActivity : BaseActivity<ConnectionsDesign>() {
     private suspend fun refreshConnections(design: ConnectionsDesign) {
         try {
             val includeActive = design.needsActiveConnections()
-            val snapshot = withClash { queryConnectionsSince(lastRecentClosedSeq, includeActive) }
+            val snapshot = fetchConnectionsSnapshot(lastRecentClosedSeq, includeActive)
             if (snapshot.recentClosedSeq > lastRecentClosedSeq) {
                 lastRecentClosedSeq = snapshot.recentClosedSeq
             }
@@ -251,14 +264,46 @@ class ConnectionsActivity : BaseActivity<ConnectionsDesign>() {
             design.patchConnections(filtered, activeIncluded = true)
         } catch (cancelled: CancellationException) {
             throw cancelled
-        } catch (_: Exception) {
+        } catch (err: Exception) {
             if (!clashRunning) {
                 lastRecentClosedSeq = 0L
                 design.patchConnections(
-                    com.github.kr328.clash.core.model.ConnectionsSnapshot(connections = emptyList()),
+                    ConnectionsSnapshot(connections = emptyList()),
                     activeIncluded = true,
                 )
+            } else {
+                Log.w("Failed to refresh connections: ${err.message}", err)
+                val now = System.currentTimeMillis()
+                if (now - lastErrorToastAtMs >= 10_000L) {
+                    lastErrorToastAtMs = now
+                    design.showToast(
+                        err.message?.takeIf { it.isNotBlank() } ?: "连接列表读取失败，请重试",
+                        ToastDuration.Short,
+                    )
+                }
             }
         }
+    }
+
+    private suspend fun fetchConnectionsSnapshot(
+        sinceRecentSeq: Long,
+        includeActive: Boolean,
+    ): ConnectionsSnapshot {
+        val pfd = runCatching {
+            withClash { queryConnectionsJsonFd(sinceRecentSeq, includeActive) }
+        }.onFailure { err ->
+            Log.w("queryConnectionsJsonFd failed, falling back to Binder snapshot: ${err.message}")
+        }.getOrNull()
+        if (pfd != null) {
+            val raw = withContext(Dispatchers.IO) {
+                ParcelFileDescriptor.AutoCloseInputStream(pfd).bufferedReader(Charsets.UTF_8).use {
+                    it.readText()
+                }
+            }
+            return withContext(Dispatchers.Default) {
+                connectionsJson.decodeFromString(ConnectionsSnapshot.serializer(), raw)
+            }
+        }
+        return withClash { queryConnectionsSince(sinceRecentSeq, includeActive) }
     }
 }
