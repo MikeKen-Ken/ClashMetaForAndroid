@@ -14,10 +14,11 @@ class DebugEntryAdapter : RecyclerView.Adapter<DebugEntryAdapter.Holder>() {
     private val timeFormat = SimpleDateFormat("HH:mm:ss.SSS", Locale.getDefault())
 
     var entries: List<DebugLog.Entry> = emptyList()
-        set(value) {
-            field = value
-            notifyDataSetChanged()
-        }
+
+    fun replaceEntries(newEntries: List<DebugLog.Entry>) {
+        entries = newEntries
+        notifyDataSetChanged()
+    }
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): Holder {
         val view = LayoutInflater.from(parent.context).inflate(R.layout.adapter_debug_entry, parent, false)

@@ -17,6 +17,7 @@ import com.github.kr328.clash.design.adapter.ConnectionDisplayItem
 import com.github.kr328.clash.design.connections.ActiveConnectionRows
 import com.github.kr328.clash.design.connections.compactRejectClosedEntries
 import com.github.kr328.clash.design.connections.rebuildClosedIndexes
+import com.github.kr328.clash.design.connections.trimClosedEntriesToMax
 import com.github.kr328.clash.design.connections.upsertClosedEntry
 import com.github.kr328.clash.design.databinding.DesignConnectionsBinding
 import com.github.kr328.clash.design.store.ClosedConnectionsStorage
@@ -31,6 +32,7 @@ import com.github.kr328.clash.design.util.formatConnectionStartTime
 import com.github.kr328.clash.design.util.toBytesString
 import com.github.kr328.clash.design.ui.ToastDuration
 import com.github.kr328.clash.design.landevices.LanRemoteDeviceFilter
+import androidx.recyclerview.widget.SimpleItemAnimator
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -99,6 +101,9 @@ class ConnectionsDesign(
             } else {
                 requests.trySend(Request.CloseConnection(conn))
             }
+        },
+        onClick = { item ->
+            launch { showConnectionDetailDialog(item) }
         },
         onCopy = { displayText ->
             launch {
@@ -218,7 +223,23 @@ class ConnectionsDesign(
             }
 
             val beforePrune = closedEntries.size
-            trimClosedEntriesToLimit()
+            val limit = closedLimit
+            if (beforePrune > limit) {
+                val snapshotToPrune = closedEntries.toList()
+                val versionBeforePrune = closedVersion
+                val pruned = withContext(Dispatchers.Default) {
+                    trimClosedEntriesToMax(snapshotToPrune, limit)
+                }
+                if (pruned != null) {
+                    if (closedVersion == versionBeforePrune && closedEntries.size == snapshotToPrune.size) {
+                        closedEntries.clear()
+                        closedEntries.addAll(pruned)
+                        closedEntries.rebuildClosedIndexes(closedRejectIndexByKey, closedIds)
+                    } else {
+                        trimClosedEntriesToLimit()
+                    }
+                }
+            }
             if (closedEntries.size != beforePrune) closedPersistChanged = true
             if (closedPersistChanged) {
                 closedVersion++
@@ -290,6 +311,19 @@ class ConnectionsDesign(
                 adapter::displayItems,
                 items,
                 detectMove = items.size <= 1500,
+                getChangePayload = { oldItem, newItem ->
+                    if (oldItem.isClosed == newItem.isClosed &&
+                        oldItem.startTimeDisplayText == newItem.startTimeDisplayText &&
+                        oldItem.connection.copy(
+                            upload = newItem.connection.upload,
+                            download = newItem.connection.download,
+                        ) == newItem.connection
+                    ) {
+                        ConnectionAdapter.PAYLOAD_TRAFFIC
+                    } else {
+                        null
+                    }
+                },
             ) { it.connection.id }
             if (items.isEmpty()) {
                 binding.emptyView.setText(
@@ -526,7 +560,7 @@ class ConnectionsDesign(
         if (closedCount <= 0) return
         MaterialAlertDialogBuilder(context)
             .setTitle(R.string.connections_clear_closed)
-            .setMessage(R.string.connections_clear_closed)
+            .setMessage(R.string.connections_clear_closed_confirm)
             .setPositiveButton(R.string.ok) { _, _ ->
                 requests.trySend(Request.ClearClosedConnections)
             }
@@ -710,6 +744,7 @@ class ConnectionsDesign(
         binding.self = this
         binding.activityBarLayout.applyFrom(context)
         binding.recyclerList.applyLinearAdapter(context, adapter)
+        (binding.recyclerList.itemAnimator as? SimpleItemAnimator)?.supportsChangeAnimations = false
         binding.sortOrderView.setOnClickListener { toggleSortOrder() }
         TooltipCompat.setTooltipText(
             binding.temporaryRulesView,
@@ -812,6 +847,69 @@ class ConnectionsDesign(
         )
         binding.sortOrderView.contentDescription = label
         TooltipCompat.setTooltipText(binding.sortOrderView, label)
+    }
+
+    private suspend fun showConnectionDetailDialog(item: ConnectionDisplayItem) {
+        val conn = item.connection
+        val meta = conn.metadata
+        val isDeviceItem = conn.id.startsWith("device:") || conn.id.startsWith("blocked-device:")
+        val ruleText = buildString {
+            if (conn.rule.isNotEmpty()) {
+                append(conn.rule)
+                if (conn.rulePayload.isNotEmpty()) append(", ").append(conn.rulePayload)
+                if (conn.ruleDetail.isNotEmpty()) append(" [").append(conn.ruleDetail).append("]")
+            }
+        }
+        val hostLine = buildString {
+            append(meta?.host.orEmpty())
+            val port = meta?.destinationPort.orEmpty()
+            if (isNotEmpty() && port.isNotEmpty()) append(':').append(port)
+            else if (isEmpty() && port.isNotEmpty()) append(':').append(port)
+        }
+        val srcLine = meta?.sourceIP.orEmpty()
+        val detailLines = buildList {
+            fun addField(labelRes: Int, value: String?) {
+                val clean = value?.trim().orEmpty()
+                if (clean.isNotEmpty()) add("${context.getString(labelRes)}: $clean")
+            }
+            addField(R.string.connections_detail_host, hostLine)
+            addField(R.string.connections_detail_network, meta?.network?.uppercase())
+            addField(R.string.connections_detail_process, meta?.process)
+            addField(R.string.connections_detail_source, srcLine)
+            addField(R.string.connections_detail_start_time, item.startTimeDisplayText)
+            addField(R.string.connections_detail_traffic, item.trafficDisplayText)
+            addField(R.string.connections_detail_chain, conn.chains)
+            addField(R.string.connections_detail_rule, ruleText)
+        }
+        val message = detailLines.joinToString("\n")
+        val canAddRule = !item.isClosed && !isDeviceItem && meta != null
+
+        withContext(Dispatchers.Main) {
+            suspendCancellableCoroutine<Unit> { ctx ->
+                val builder = MaterialAlertDialogBuilder(context)
+                    .setTitle(R.string.connections_detail_title)
+                    .setMessage(message)
+                    .setPositiveButton(R.string.connections_detail_copy) { _, _ ->
+                        context.getSystemService<ClipboardManager>()?.setPrimaryClip(
+                            ClipData.newPlainText("connection_detail", message)
+                        )
+                        launch { showToast(R.string.copied, ToastDuration.Short) }
+                    }
+                    .setNegativeButton(R.string.ok, null)
+                    .setOnDismissListener {
+                        if (ctx.isActive) ctx.resume(Unit)
+                    }
+                if (canAddRule) {
+                    builder.setNeutralButton(R.string.connections_detail_add_rule) { _, _ ->
+                        showTemporaryRuleTypeDialog(conn)
+                    }
+                }
+                val dialog = builder.show()
+                ctx.invokeOnCancellation {
+                    dialog.dismiss()
+                }
+            }
+        }
     }
 
     private suspend fun showDeviceActionDialog(): DeviceAction {

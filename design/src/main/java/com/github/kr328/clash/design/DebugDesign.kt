@@ -3,15 +3,14 @@ package com.github.kr328.clash.design
 import android.content.Context
 import android.view.View
 import androidx.recyclerview.widget.LinearLayoutManager
-import androidx.recyclerview.widget.RecyclerView
+import androidx.recyclerview.widget.SimpleItemAnimator
 import com.github.kr328.clash.common.log.DebugLog
 import com.github.kr328.clash.design.adapter.DebugEntryAdapter
 import com.github.kr328.clash.design.databinding.DesignDebugBinding
 import com.github.kr328.clash.design.util.applyFrom
 import com.github.kr328.clash.design.util.layoutInflater
+import com.github.kr328.clash.design.util.patchDataSet
 import com.github.kr328.clash.design.util.root
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 
 class DebugDesign(context: Context) : Design<DebugDesign.Request>(context) {
 
@@ -32,18 +31,19 @@ class DebugDesign(context: Context) : Design<DebugDesign.Request>(context) {
         binding.self = this
         binding.activityBarLayout.applyFrom(context)
         binding.recyclerList.layoutManager = LinearLayoutManager(context)
+        (binding.recyclerList.itemAnimator as? SimpleItemAnimator)?.supportsChangeAnimations = false
         binding.recyclerList.adapter = adapter
     }
 
     suspend fun patchEntries(entries: List<DebugLog.Entry>) {
-        withContext(Dispatchers.Main) {
-            adapter.entries = entries
+        adapter.patchDataSet(adapter::entries, entries) {
+            "${it.timeMillis}:${it.level}:${it.tag}:${it.message}"
         }
     }
 
     fun clearEntries() {
         DebugLog.clear()
-        adapter.entries = emptyList()
+        adapter.replaceEntries(emptyList())
     }
 
     fun requestClear() {

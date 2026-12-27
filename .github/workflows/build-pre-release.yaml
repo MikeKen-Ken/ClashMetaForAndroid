@@ -171,7 +171,15 @@ jobs:
             exit 1
           fi
           RUN_NUMBER="${GITHUB_RUN_NUMBER:-0}"
-          APP_VERSION_CODE=$((BASE_VERSION_CODE + RUN_NUMBER))
+          if ! [[ "$RUN_NUMBER" =~ ^[0-9]+$ ]] || [ "$RUN_NUMBER" -ge 1000 ]; then
+            echo "RUN_NUMBER must be an integer in [0, 999] to avoid versionCode collisions (got '$RUN_NUMBER'). Bump baseVersionCode in build.gradle.kts if needed."
+            exit 1
+          fi
+          APP_VERSION_CODE=$((BASE_VERSION_CODE * 1000 + RUN_NUMBER))
+          if [ "$APP_VERSION_CODE" -gt 2147483647 ]; then
+            echo "Computed versionCode $APP_VERSION_CODE exceeds Android Int.MAX_VALUE."
+            exit 1
+          fi
           APP_VERSION_NAME="${BASE_VERSION_NAME}.${RUN_NUMBER}"
           echo "Resolved release version: versionName=${APP_VERSION_NAME}, versionCode=${APP_VERSION_CODE}"
           ./gradlew --no-daemon --no-build-cache app:assembleAlphaRelease \
@@ -197,6 +205,11 @@ jobs:
             echo "Missing release artifacts in $RELEASE_DIR (apks=${#apk_files[@]}, manifest=$( [ -f "$manifest_file" ] && echo yes || echo no ))"
             exit 1
           fi
+
+          # 生成 APK SHA-256 清单，供客户端 AppUpdateChecker 拉取并交由 ApkDownloader 校验
+          (cd "$RELEASE_DIR" && sha256sum ./*.apk | sed 's| \./| |' > checksums.txt)
+          cat "$RELEASE_DIR/checksums.txt"
+          all_files=("$RELEASE_DIR"/*)
 
           non_manifest_files=()
           keep_names=()

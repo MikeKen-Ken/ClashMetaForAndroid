@@ -14,9 +14,14 @@ class ConnectionAdapter(
     private val context: Context,
     private val scope: CoroutineScope? = null,
     private val onClose: (Connection) -> Unit,
+    private val onClick: ((ConnectionDisplayItem) -> Unit)? = null,
     private val onCopy: ((String) -> Unit)? = null,
     private val onAddTemporaryRule: ((Connection) -> Unit)? = null,
 ) : RecyclerView.Adapter<ConnectionAdapter.Holder>() {
+    companion object {
+        val PAYLOAD_TRAFFIC = Any()
+    }
+
     class Holder(val binding: AdapterConnectionItemBinding) : RecyclerView.ViewHolder(binding.root) {
         var item: ConnectionDisplayItem? = null
     }
@@ -45,11 +50,24 @@ class ConnectionAdapter(
             holder.binding.temporaryRuleView.setOnClickListener {
                 holder.item?.let { onAddTemporaryRule?.invoke(it.connection) }
             }
+            holder.binding.root.setOnClickListener {
+                holder.item?.let { onClick?.invoke(it) }
+            }
             holder.binding.root.setOnLongClickListener {
                 holder.item?.let { onCopy?.invoke(formatCopyText(it)) }
                 true
             }
         }
+    }
+
+    override fun onBindViewHolder(holder: Holder, position: Int, payloads: MutableList<Any>) {
+        if (payloads.isNotEmpty() && payloads.all { it === PAYLOAD_TRAFFIC }) {
+            val item = displayItems[position]
+            holder.item = item
+            holder.binding.trafficDisplayText = item.trafficDisplayText
+            return
+        }
+        super.onBindViewHolder(holder, position, payloads)
     }
 
     override fun onBindViewHolder(holder: Holder, position: Int) {

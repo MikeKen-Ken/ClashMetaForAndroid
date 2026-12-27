@@ -603,4 +603,19 @@
     <string name="access_control_mode_deny">排除已选</string>
     <string name="access_control_restarting_vpn">分应用代理已变更，正在重启服务…</string>
     <string name="access_control_packages_summary_with_mode">%1$s · 已选 %2$d 个</string>
+    <string name="connections_clear_closed_confirm">确定清空所有已关闭的连接记录吗？此操作无法撤销。</string>
+    <string name="connections_detail_title">连接详情</string>
+    <string name="connections_detail_copy">复制</string>
+    <string name="connections_detail_add_rule">添加临时规则</string>
+    <string name="connections_detail_host">目标地址</string>
+    <string name="connections_detail_network">协议</string>
+    <string name="connections_detail_process">来源进程</string>
+    <string name="connections_detail_source">源地址</string>
+    <string name="connections_detail_start_time">时间 / 标识</string>
+    <string name="connections_detail_traffic">流量</string>
+    <string name="connections_detail_chain">代理链路</string>
+    <string name="connections_detail_rule">命中规则</string>
+    <string name="log_search_hint">搜索日志内容…</string>
+    <string name="log_filter_all">全部</string>
+    <string name="log_empty_search">无匹配日志</string>
 </resources>

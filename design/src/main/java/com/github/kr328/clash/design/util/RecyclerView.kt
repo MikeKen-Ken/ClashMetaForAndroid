@@ -48,17 +48,37 @@ suspend fun <H : RecyclerView.ViewHolder, T> RecyclerView.Adapter<H>.patchDataSe
     property: KMutableProperty0<List<T>>,
     newDataset: List<T>,
     detectMove: Boolean = false,
-    id: (T) -> Any? = { it }
+    id: (T) -> Any? = { it },
+) {
+    patchDataSetImpl(property, newDataset, detectMove, null, id)
+}
+
+suspend fun <H : RecyclerView.ViewHolder, T> RecyclerView.Adapter<H>.patchDataSet(
+    property: KMutableProperty0<List<T>>,
+    newDataset: List<T>,
+    detectMove: Boolean = false,
+    getChangePayload: (oldItem: T, newItem: T) -> Any?,
+    id: (T) -> Any? = { it },
+) {
+    patchDataSetImpl(property, newDataset, detectMove, getChangePayload, id)
+}
+
+private suspend fun <H : RecyclerView.ViewHolder, T> RecyclerView.Adapter<H>.patchDataSetImpl(
+    property: KMutableProperty0<List<T>>,
+    newDataset: List<T>,
+    detectMove: Boolean,
+    getChangePayload: ((oldItem: T, newItem: T) -> Any?)?,
+    id: (T) -> Any?,
 ) {
     val oldList = withContext(Dispatchers.Main) { property.get() }
     val result = withContext(Dispatchers.Default) {
-        oldList.diffWith(newDataset, detectMove, id)
+        oldList.diffWith(newDataset, detectMove, id, getChangePayload)
     }
 
     withContext(Dispatchers.Main) {
         if (property.get() === oldList) {
             property.set(newDataset)
-            result.dispatchUpdatesTo(this@patchDataSet)
+            result.dispatchUpdatesTo(this@patchDataSetImpl)
         } else {
             property.set(newDataset)
             notifyDataSetChanged()

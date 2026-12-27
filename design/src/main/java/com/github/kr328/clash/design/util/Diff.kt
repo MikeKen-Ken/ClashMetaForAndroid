@@ -5,7 +5,8 @@ import androidx.recyclerview.widget.DiffUtil
 fun <T> List<T>.diffWith(
     newList: List<T>,
     detectMove: Boolean = false,
-    id: (T) -> Any? = { it }
+    id: (T) -> Any? = { it },
+    getChangePayload: ((oldItem: T, newItem: T) -> Any?)? = null,
 ): DiffUtil.DiffResult {
     val oldList = this
 
@@ -24,6 +25,10 @@ fun <T> List<T>.diffWith(
 
         override fun areContentsTheSame(oldItemPosition: Int, newItemPosition: Int): Boolean {
             return oldList[oldItemPosition] == newList[newItemPosition]
+        }
+
+        override fun getChangePayload(oldItemPosition: Int, newItemPosition: Int): Any? {
+            return getChangePayload?.invoke(oldList[oldItemPosition], newList[newItemPosition])
         }
     }, detectMove)
 }

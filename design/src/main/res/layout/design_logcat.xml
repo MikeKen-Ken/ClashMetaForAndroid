@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<layout xmlns:android="http://schemas.android.com/apk/res/android">
+<layout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto">
     <data>
         <variable
             name="self"
@@ -16,95 +17,225 @@
         android:paddingStart="@{self.surface.insets.start}"
         android:paddingEnd="@{self.surface.insets.end}">
 
-        <com.github.kr328.clash.design.view.AppRecyclerView
-            android:id="@+id/recycler_list"
+        <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="match_parent"
-            android:clipToPadding="false"
-            android:paddingTop="@{(float) self.surface.insets.top + @dimen/toolbar_height}"
-            android:paddingBottom="@{(float) self.surface.insets.bottom + @dimen/page_bottom_padding}" />
+            android:orientation="vertical">
 
-        <com.github.kr328.clash.design.view.ActivityBarLayout
-            android:id="@+id/activity_bar_layout"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:paddingTop="@{self.surface.insets.top}">
-
-            <RelativeLayout
+            <com.github.kr328.clash.design.view.ActivityBarLayout
+                android:id="@+id/activity_bar_layout"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:paddingEnd="@dimen/space_sm">
+                android:paddingTop="@{self.surface.insets.top}">
 
-                <include
-                    layout="@layout/common_activity_bar"
-                    android:layout_width="wrap_content"
+                <RelativeLayout
+                    android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_alignParentStart="true"
-                    android:layout_centerVertical="true"
-                    android:layout_toStartOf="@id/action_layout" />
+                    android:paddingEnd="@dimen/space_sm">
+
+                    <include
+                        layout="@layout/common_activity_bar"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_alignParentStart="true"
+                        android:layout_centerVertical="true"
+                        android:layout_toStartOf="@id/action_layout" />
+
+                    <LinearLayout
+                        android:id="@+id/action_layout"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_alignParentEnd="true"
+                        android:layout_centerVertical="true"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal">
+
+                        <ImageView
+                            android:id="@+id/delete_view"
+                            android:layout_width="@dimen/toolbar_action_size"
+                            android:layout_height="@dimen/toolbar_action_size"
+                            android:layout_marginStart="@dimen/toolbar_action_margin"
+                            android:background="?selectableItemBackgroundBorderless"
+                            android:clickable="true"
+                            android:contentDescription="@string/delete"
+                            android:focusable="true"
+                            android:padding="@dimen/toolbar_action_padding"
+                            android:src="@drawable/ic_baseline_delete"
+                            android:visibility="@{streaming ? View.GONE : View.VISIBLE}" />
+
+                        <ImageView
+                            android:id="@+id/export_view"
+                            android:layout_width="@dimen/toolbar_action_size"
+                            android:layout_height="@dimen/toolbar_action_size"
+                            android:layout_marginStart="@dimen/toolbar_action_margin"
+                            android:background="?selectableItemBackgroundBorderless"
+                            android:clickable="true"
+                            android:contentDescription="@string/export"
+                            android:focusable="true"
+                            android:padding="@dimen/toolbar_action_padding"
+                            android:src="@drawable/ic_baseline_publish"
+                            android:visibility="@{streaming ? View.GONE : View.VISIBLE}" />
+
+                        <ImageView
+                            android:id="@+id/sort_order_view"
+                            android:layout_width="@dimen/toolbar_action_size"
+                            android:layout_height="@dimen/toolbar_action_size"
+                            android:layout_marginStart="@dimen/toolbar_action_margin"
+                            android:background="?selectableItemBackgroundBorderless"
+                            android:clickable="true"
+                            android:contentDescription="@string/log_reverse_order"
+                            android:focusable="true"
+                            android:padding="@dimen/toolbar_action_padding"
+                            android:src="@drawable/ic_baseline_swap_vert" />
+
+                        <ImageView
+                            android:id="@+id/close_view"
+                            android:layout_width="@dimen/toolbar_action_size"
+                            android:layout_height="@dimen/toolbar_action_size"
+                            android:layout_marginStart="@dimen/toolbar_action_margin"
+                            android:background="?selectableItemBackgroundBorderless"
+                            android:clickable="true"
+                            android:contentDescription="@string/close"
+                            android:focusable="true"
+                            android:padding="@dimen/toolbar_action_padding"
+                            android:src="@drawable/ic_baseline_stop"
+                            android:visibility="@{streaming ? View.VISIBLE : View.GONE}" />
+                    </LinearLayout>
+
+                </RelativeLayout>
+            </com.github.kr328.clash.design.view.ActivityBarLayout>
+
+            <com.google.android.material.card.MaterialCardView
+                android:layout_width="match_parent"
+                android:layout_height="40dp"
+                android:layout_marginHorizontal="12dp"
+                android:layout_marginTop="8dp"
+                android:layout_marginBottom="4dp"
+                app:cardBackgroundColor="?attr/colorSurface"
+                app:cardCornerRadius="12dp"
+                app:cardElevation="0dp"
+                app:strokeColor="?attr/colorCardStroke"
+                app:strokeWidth="1dp">
 
                 <LinearLayout
-                    android:id="@+id/action_layout"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_alignParentEnd="true"
-                    android:layout_centerVertical="true"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
                     android:gravity="center_vertical"
-                    android:orientation="horizontal">
+                    android:orientation="horizontal"
+                    android:paddingStart="12dp"
+                    android:paddingEnd="4dp">
 
                     <ImageView
-                        android:id="@+id/delete_view"
+                        android:layout_width="18dp"
+                        android:layout_height="18dp"
+                        android:alpha="0.55"
+                        android:contentDescription="@null"
+                        android:src="@drawable/ic_baseline_search" />
+
+                    <EditText
+                        android:id="@+id/log_search_input"
+                        android:layout_width="0dp"
+                        android:layout_height="match_parent"
+                        android:layout_marginStart="8dp"
+                        android:layout_weight="1"
+                        android:background="@android:color/transparent"
+                        android:hint="@string/log_search_hint"
+                        android:imeOptions="actionSearch"
+                        android:importantForAutofill="no"
+                        android:inputType="text"
+                        android:maxLines="1"
+                        android:textSize="14sp" />
+
+                    <ImageView
+                        android:id="@+id/log_search_clear_view"
                         android:layout_width="@dimen/toolbar_action_size"
                         android:layout_height="@dimen/toolbar_action_size"
-                        android:layout_marginStart="@dimen/toolbar_action_margin"
-                        android:background="?selectableItemBackgroundBorderless"
+                        android:background="?attr/selectableItemBackgroundBorderless"
                         android:clickable="true"
                         android:contentDescription="@string/delete"
                         android:focusable="true"
                         android:padding="@dimen/toolbar_action_padding"
-                        android:src="@drawable/ic_baseline_delete"
-                        android:visibility="@{streaming ? View.GONE : View.VISIBLE}" />
-
-                    <ImageView
-                        android:id="@+id/export_view"
-                        android:layout_width="@dimen/toolbar_action_size"
-                        android:layout_height="@dimen/toolbar_action_size"
-                        android:layout_marginStart="@dimen/toolbar_action_margin"
-                        android:background="?selectableItemBackgroundBorderless"
-                        android:clickable="true"
-                        android:contentDescription="@string/export"
-                        android:focusable="true"
-                        android:padding="@dimen/toolbar_action_padding"
-                        android:src="@drawable/ic_baseline_publish"
-                        android:visibility="@{streaming ? View.GONE : View.VISIBLE}" />
-
-                    <ImageView
-                        android:id="@+id/sort_order_view"
-                        android:layout_width="@dimen/toolbar_action_size"
-                        android:layout_height="@dimen/toolbar_action_size"
-                        android:layout_marginStart="@dimen/toolbar_action_margin"
-                        android:background="?selectableItemBackgroundBorderless"
-                        android:clickable="true"
-                        android:contentDescription="@string/log_reverse_order"
-                        android:focusable="true"
-                        android:padding="@dimen/toolbar_action_padding"
-                        android:src="@drawable/ic_baseline_swap_vert" />
-
-                    <ImageView
-                        android:id="@+id/close_view"
-                        android:layout_width="@dimen/toolbar_action_size"
-                        android:layout_height="@dimen/toolbar_action_size"
-                        android:layout_marginStart="@dimen/toolbar_action_margin"
-                        android:background="?selectableItemBackgroundBorderless"
-                        android:clickable="true"
-                        android:contentDescription="@string/close"
-                        android:focusable="true"
-                        android:padding="@dimen/toolbar_action_padding"
-                        android:src="@drawable/ic_baseline_stop"
-                        android:visibility="@{streaming ? View.VISIBLE : View.GONE}" />
+                        android:src="@drawable/ic_baseline_close"
+                        android:visibility="gone" />
                 </LinearLayout>
+            </com.google.android.material.card.MaterialCardView>
 
-            </RelativeLayout>
-        </com.github.kr328.clash.design.view.ActivityBarLayout>
+            <HorizontalScrollView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:scrollbars="none">
+
+                <com.google.android.material.chip.ChipGroup
+                    android:id="@+id/log_level_chip_group"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:paddingHorizontal="12dp"
+                    android:paddingBottom="4dp"
+                    app:selectionRequired="true"
+                    app:singleLine="true"
+                    app:singleSelection="true">
+
+                    <com.google.android.material.chip.Chip
+                        android:id="@+id/log_level_all"
+                        style="@style/Widget.MaterialComponents.Chip.Choice"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:checked="true"
+                        android:text="@string/log_filter_all" />
+
+                    <com.google.android.material.chip.Chip
+                        android:id="@+id/log_level_error"
+                        style="@style/Widget.MaterialComponents.Chip.Choice"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="ERROR" />
+
+                    <com.google.android.material.chip.Chip
+                        android:id="@+id/log_level_warn"
+                        style="@style/Widget.MaterialComponents.Chip.Choice"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="WARN" />
+
+                    <com.google.android.material.chip.Chip
+                        android:id="@+id/log_level_info"
+                        style="@style/Widget.MaterialComponents.Chip.Choice"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="INFO" />
+
+                    <com.google.android.material.chip.Chip
+                        android:id="@+id/log_level_debug"
+                        style="@style/Widget.MaterialComponents.Chip.Choice"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="DEBUG" />
+                </com.google.android.material.chip.ChipGroup>
+            </HorizontalScrollView>
+
+            <FrameLayout
+                android:layout_width="match_parent"
+                android:layout_height="0dp"
+                android:layout_weight="1">
+
+                <com.github.kr328.clash.design.view.AppRecyclerView
+                    android:id="@+id/recycler_list"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:clipToPadding="false"
+                    android:paddingBottom="@{(float) self.surface.insets.bottom + @dimen/page_bottom_padding}" />
+
+                <TextView
+                    android:id="@+id/log_empty_view"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_gravity="center"
+                    android:alpha="0.6"
+                    android:padding="24dp"
+                    android:text="@string/log_empty_search"
+                    android:textAppearance="@style/TextAppearance.MaterialComponents.Body1"
+                    android:visibility="gone" />
+            </FrameLayout>
+        </LinearLayout>
     </androidx.coordinatorlayout.widget.CoordinatorLayout>
 </layout>

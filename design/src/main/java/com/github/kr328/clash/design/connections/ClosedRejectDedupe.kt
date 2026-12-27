@@ -121,3 +121,23 @@ fun List<ClosedEntry>.compactRejectClosedEntries(): List<ClosedEntry> {
     }
     return out
 }
+
+/**
+ * 纯函数：若 [entries] 超出 [max]，在后台线程排序（保持 closedAt 升序）并淘汰头部最旧条目。
+ * 返回 null 表示未超限，无需裁剪或重建索引。
+ */
+fun trimClosedEntriesToMax(entries: List<ClosedEntry>, max: Int): List<ClosedEntry>? {
+    val limit = max.coerceAtLeast(0)
+    val excess = entries.size - limit
+    if (excess <= 0) return null
+    if (limit == 0) return emptyList()
+    var monotonic = true
+    for (i in 1 until entries.size) {
+        if (entries[i].closedAt < entries[i - 1].closedAt) {
+            monotonic = false
+            break
+        }
+    }
+    val ordered = if (monotonic) entries else entries.sortedBy { it.closedAt }
+    return ArrayList(ordered.subList(excess, ordered.size))
+}

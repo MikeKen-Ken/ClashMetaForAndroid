@@ -41,15 +41,18 @@ internal object AppUpdateChecker {
     private const val RELEASE_API =
         "https://api.github.com/repos/$OWNER/$REPO/releases/tags/$RELEASE_TAG"
 
+    private const val CHECKSUMS_URL =
+        "$RELEASE_DOWNLOAD_BASE/checksums.txt"
+
     /** 直连优先，镜像用于绕过 GitHub API/直连限流或网络阻断 */
     private val METADATA_URLS = listOf(
-        "$RELEASE_DOWNLOAD_BASE/output-metadata.json",
-        "https://gh-proxy.com/$RELEASE_DOWNLOAD_BASE/output-metadata.json",
+        "$RELEASE_DOWNLOAD_BASE/output-metadata.json" to true,
+        "https://gh-proxy.com/$RELEASE_DOWNLOAD_BASE/output-metadata.json" to false,
     )
 
     private val API_URLS = listOf(
-        RELEASE_API,
-        "https://gh-proxy.com/$RELEASE_API",
+        RELEASE_API to true,
+        "https://gh-proxy.com/$RELEASE_API" to false,
     )
 
     private val json = Json {
@@ -120,14 +123,23 @@ internal object AppUpdateChecker {
      */
     private suspend fun resolveRemoteApk(): RemoteApk? {
         val metadataErrors = mutableListOf<SourceFailure>()
-        for (url in METADATA_URLS) {
+        for ((url, trusted) in METADATA_URLS) {
             try {
-                Log.i(TAG, "Fetching Release metadata: $url")
+                Log.i(TAG, "Fetching Release metadata: $url (trusted=$trusted)")
                 val fetched = fetchOutputMetadataWithHeaders(url)
                 val remote = pickApkFromMetadata(fetched)
                 if (remote != null) {
-                    Log.i(TAG, "Update check completed via Release asset URL, updatedAt=${remote.updatedAtMillis}")
-                    return remote
+                    val expectedSha256 = if (trusted) {
+                        fetchExpectedSha256FromChecksums(remote.fileName)
+                    } else {
+                        Log.w(TAG, "Skipping checksums from untrusted mirror source; SHA-256 unavailable for ${remote.fileName}")
+                        null
+                    }
+                    Log.i(
+                        TAG,
+                        "Update check completed via Release asset URL, updatedAt=${remote.updatedAtMillis}, sha256Present=${expectedSha256 != null}",
+                    )
+                    return remote.copy(expectedSha256 = expectedSha256)
                 }
                 metadataErrors.add(SourceFailure("$url → 元数据中无可用 APK"))
             } catch (e: CancellationException) {
@@ -146,13 +158,16 @@ internal object AppUpdateChecker {
 
         Log.i(TAG, "All Release asset URLs failed; falling back to the GitHub API")
         val apiErrors = mutableListOf<SourceFailure>()
-        for (url in API_URLS) {
+        for ((url, trusted) in API_URLS) {
             try {
-                Log.i(TAG, "Trying GitHub API: $url")
+                Log.i(TAG, "Trying GitHub API: $url (trusted=$trusted)")
                 val release = fetchReleaseApi(url)
-                val remote = pickApkFromApiAssets(release)
+                val remote = pickApkFromApiAssets(release, trusted)
                 if (remote != null) {
-                    Log.i(TAG, "Update check completed via GitHub API")
+                    Log.i(
+                        TAG,
+                        "Update check completed via GitHub API, sha256Present=${remote.expectedSha256 != null}",
+                    )
                     return remote
                 }
                 apiErrors.add(SourceFailure("$url → API 响应中无可用 APK"))
@@ -253,7 +268,7 @@ internal object AppUpdateChecker {
         }
     }
 
-    private suspend fun pickApkFromApiAssets(release: GitHubRelease): RemoteApk? {
+    private suspend fun pickApkFromApiAssets(release: GitHubRelease, trusted: Boolean): RemoteApk? {
         val apkAssets = release.assets.filter { it.name.endsWith(".apk", ignoreCase = true) }
         if (apkAssets.isEmpty()) return null
 
@@ -275,6 +290,12 @@ internal object AppUpdateChecker {
                     matched.name.contains(element.outputFile, ignoreCase = true)
             }
 
+        val expectedSha256 = if (trusted) {
+            normalizeAssetDigest(matched.digest) ?: fetchExpectedSha256FromChecksums(matched.name)
+        } else {
+            null
+        }
+
         val fallback = parseVersionFromFileName(matched.name)
         return RemoteApk(
             versionName = metaElement?.versionName?.takeIf { it.isNotBlank() } ?: fallback.versionName,
@@ -283,8 +304,61 @@ internal object AppUpdateChecker {
             downloadUrl = matched.browserDownloadUrl.ifBlank { buildDownloadUrl(matched.name) },
             updatedAtMillis = parseGithubTime(matched.updatedAt),
             assetId = matched.id,
+            expectedSha256 = expectedSha256,
         )
     }
+
+    private suspend fun fetchExpectedSha256FromChecksums(fileName: String): String? {
+        val request = Request.Builder()
+            .url(CHECKSUMS_URL)
+            .header("User-Agent", USER_AGENT)
+            .header("Cache-Control", "no-cache")
+            .get()
+            .build()
+        return try {
+            http.newCall(request).useCancellable { response ->
+                if (!response.isSuccessful) {
+                    Log.w(TAG, "Official checksums.txt unavailable (HTTP ${response.code}); proceeding without SHA-256")
+                    return@useCancellable null
+                }
+                val body = response.body?.string().orEmpty()
+                parseSha256FromChecksums(body, fileName).also { digest ->
+                    if (digest == null) {
+                        Log.w(TAG, "No SHA-256 entry for $fileName in checksums.txt")
+                    }
+                }
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "Failed to fetch checksums.txt: ${e.message}")
+            null
+        }
+    }
+
+    internal fun normalizeAssetDigest(raw: String?): String? {
+        if (raw.isNullOrBlank()) return null
+        val trimmed = raw.trim().lowercase(Locale.ROOT)
+        val hex = if (trimmed.startsWith("sha256:")) trimmed.removePrefix("sha256:") else trimmed
+        return hex.takeIf { SHA256_HEX_REGEX.matches(it) }
+    }
+
+    internal fun parseSha256FromChecksums(content: String, targetFileName: String): String? {
+        if (content.isBlank() || targetFileName.isBlank()) return null
+        val expectedName = targetFileName.removePrefix("./").trim()
+        for (line in content.lineSequence()) {
+            val trimmed = line.trim()
+            if (trimmed.isEmpty() || trimmed.startsWith("#")) continue
+            val match = Regex("""^([0-9a-fA-F]{64})\s+\*?(.+)$""").find(trimmed) ?: continue
+            val file = match.groupValues[2].removePrefix("./").trim()
+            if (file.equals(expectedName, ignoreCase = false)) {
+                return match.groupValues[1].lowercase(Locale.ROOT)
+            }
+        }
+        return null
+    }
+
+    private val SHA256_HEX_REGEX = Regex("^[0-9a-f]{64}$")
 
     private fun buildDownloadUrl(fileName: String): String {
         return "$RELEASE_DOWNLOAD_BASE/$fileName"
@@ -440,7 +514,7 @@ internal object AppUpdateChecker {
         val versionCode = match?.groupValues?.getOrNull(1)?.let { base ->
             val parts = base.split('.').mapNotNull { it.toIntOrNull() }
             when {
-                parts.size >= 4 -> parts[0] * 100000L + parts[1] * 1000L + parts[2] + parts[3]
+                parts.size >= 4 -> (parts[0] * 100000L + parts[1] * 1000L + parts[2]) * 1000L + parts[3]
                 parts.size == 3 -> parts[0] * 100000L + parts[1] * 1000L + parts[2]
                 parts.size == 2 -> parts[0] * 100000L + parts[1] * 1000L
                 parts.size == 1 -> parts[0] * 100000L
@@ -510,6 +584,7 @@ internal object AppUpdateChecker {
         val name: String = "",
         @SerialName("browser_download_url") val browserDownloadUrl: String = "",
         @SerialName("updated_at") val updatedAt: String = "",
+        val digest: String = "",
     )
 
     @Serializable
