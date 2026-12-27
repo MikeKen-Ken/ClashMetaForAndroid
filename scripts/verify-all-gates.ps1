@@ -159,8 +159,13 @@ Write-Host '[6/8] Running isolated JVM/PowerShell scripts & connection row bench
 if ($LASTEXITCODE -ne 0) { throw 'test-connection-rows.ps1 failed.' }
 & pwsh -NoProfile -File (Join-Path $PSScriptRoot 'test-network-health.ps1') -Java $javaExe -DownloadDependencies
 if ($LASTEXITCODE -ne 0) { throw 'test-network-health.ps1 failed.' }
-& pwsh -NoProfile -File (Join-Path $PSScriptRoot 'test-desktop-network-policy.ps1')
-if ($LASTEXITCODE -ne 0) { throw 'test-desktop-network-policy.ps1 failed.' }
+if ($SkipRust) {
+    $skippedItems.Add('test-desktop-network-policy.ps1 (requires cargo, -SkipRust)')
+    Write-Host 'SKIPPED (unverified): test-desktop-network-policy.ps1 (-SkipRust).' -ForegroundColor Yellow
+} else {
+    & pwsh -NoProfile -File (Join-Path $PSScriptRoot 'test-desktop-network-policy.ps1')
+    if ($LASTEXITCODE -ne 0) { throw 'test-desktop-network-policy.ps1 failed.' }
+}
 
 Write-Host '[7/8] Running desktop submodule (clash-verge-rev) TS/Node/Vendored-Parity/Rust gates...' -ForegroundColor Cyan
 Push-Location (Join-Path $root 'clash-verge-rev')
