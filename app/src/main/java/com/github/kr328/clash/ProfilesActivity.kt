@@ -1,9 +1,10 @@
 package com.github.kr328.clash
 
+import android.content.Context
 import com.github.kr328.clash.common.util.intent
-import com.github.kr328.clash.connectivitysync.ConnectivitySyncSettingsMirror
 import com.github.kr328.clash.common.util.setUUID
 import com.github.kr328.clash.common.util.ticker
+import com.github.kr328.clash.connectivitysync.ConnectivitySyncSettingsMirror
 import com.github.kr328.clash.design.ProfilesDesign
 import com.github.kr328.clash.design.R
 import com.github.kr328.clash.design.ui.ToastDuration
@@ -16,6 +17,7 @@ import com.github.kr328.clash.util.withClash
 import com.github.kr328.clash.util.withProfile
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -26,10 +28,39 @@ import java.util.*
 import java.util.concurrent.TimeUnit
 
 class ProfilesActivity : BaseActivity<ProfilesDesign>() {
+    private val errorPrefs by lazy {
+        getSharedPreferences(ERROR_PREFS_NAME, Context.MODE_PRIVATE)
+    }
+    private val updateErrors = linkedMapOf<UUID, String>()
+    private var updateAllJob: Job? = null
+    private var webDavJob: Job? = null
+
+    companion object {
+        private const val ERROR_PREFS_NAME = "profile_update_errors"
+
+        internal fun classifyUpdateError(rawReason: String?, fallback: String): String {
+            val clean = rawReason?.trim().orEmpty()
+            if (clean.isEmpty()) return fallback
+            return when {
+                clean.contains("403") || clean.contains("Forbidden", ignoreCase = true) ->
+                    "访问被拒绝（403）：$clean"
+                clean.contains("404") || clean.contains("Not Found", ignoreCase = true) ->
+                    "订阅地址不存在（404）：$clean"
+                clean.contains("timeout", ignoreCase = true) || clean.contains("timed out", ignoreCase = true) ->
+                    "连接超时：$clean"
+                clean.contains("SSL", ignoreCase = true) || clean.contains("Cert", ignoreCase = true) ->
+                    "TLS 证书校验失败：$clean"
+                else -> clean
+            }
+        }
+    }
+
     override suspend fun main() {
+        loadPersistedErrors()
         val design = ProfilesDesign(this)
 
         setContentDesign(design)
+        design.setUpdateErrors(updateErrors.toMap())
 
         val ticker = ticker(TimeUnit.MINUTES.toMillis(1))
 
@@ -48,36 +79,28 @@ class ProfilesActivity : BaseActivity<ProfilesDesign>() {
                         ProfilesDesign.Request.Create ->
                             startActivity(NewProfileActivity::class.intent)
                         ProfilesDesign.Request.UploadRuntimeYaml ->
-                            uploadRuntimeYaml(design)
+                            launchWebDavJob(design) { uploadRuntimeYaml(design) }
                         ProfilesDesign.Request.DownloadRuntimeYaml ->
-                            downloadRuntimeYaml(design)
+                            launchWebDavJob(design) { downloadRuntimeYaml(design) }
                         ProfilesDesign.Request.RuntimeYamlAutoDownloadChanged ->
                             ConnectivitySyncSettingsMirror.push(this@ProfilesActivity)
                         is ProfilesDesign.Request.RuntimeYamlFilterUdpChanged ->
                             handleRuntimeYamlFilterUdpChanged(design, it.enabled)
                         ProfilesDesign.Request.UpdateAll ->
-                            withProfile {
-                                try {
-                                    queryAll().forEach { p ->
-                                        if (p.imported && p.type != Profile.Type.File)
-                                            update(p.uuid)
-                                    }
-                                }
-                                finally {
-                                    withContext(Dispatchers.Main) {
-                                        design.finishUpdateAll();
-                                    }
-                                }
-                            }
+                            launchUpdateAll(design)
                         is ProfilesDesign.Request.Update ->
-                            withProfile { update(it.profile.uuid) }
+                            launchSingleUpdate(design, it.profile.uuid)
                         is ProfilesDesign.Request.Delete ->
                             withProfile {
                                 delete(it.profile.uuid)
+                                clearUpdateError(it.profile.uuid, design)
                                 if (RuntimeYamlProfileSlot.isManagedPrimary(it.profile.source)) {
                                     queryAll()
                                         .firstOrNull { p -> RuntimeYamlProfileSlot.isHiddenCompanion(p.source) }
-                                        ?.let { companion -> delete(companion.uuid) }
+                                        ?.let { companion ->
+                                            delete(companion.uuid)
+                                            clearUpdateError(companion.uuid, design)
+                                        }
                                 }
                             }
                         is ProfilesDesign.Request.Edit ->
@@ -115,6 +138,88 @@ class ProfilesActivity : BaseActivity<ProfilesDesign>() {
         }
     }
 
+    private fun launchUpdateAll(design: ProfilesDesign) {
+        if (updateAllJob?.isActive == true) {
+            launch { design.showToast(R.string.profile_update_all_running, ToastDuration.Short) }
+            return
+        }
+        updateAllJob = launch {
+            try {
+                val targets = withProfile {
+                    queryAll().filter { it.imported && it.type != Profile.Type.File }
+                }
+                for (profile in targets) {
+                    try {
+                        withProfile { update(profile.uuid) }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        recordUpdateError(profile.uuid, e.message, design)
+                    }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                design.showExceptionToast(e)
+            } finally {
+                withContext(NonCancellable + Dispatchers.Main) {
+                    design.finishUpdateAll()
+                }
+            }
+        }
+    }
+
+    private fun launchSingleUpdate(design: ProfilesDesign, uuid: UUID) {
+        launch {
+            clearUpdateError(uuid, design)
+            try {
+                withProfile { update(uuid) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                recordUpdateError(uuid, e.message, design)
+                design.showExceptionToast(e)
+            }
+        }
+    }
+
+    private fun launchWebDavJob(design: ProfilesDesign, block: suspend () -> Unit) {
+        if (webDavJob?.isActive == true) {
+            launch { design.showToast(R.string.profile_webdav_busy, ToastDuration.Short) }
+            return
+        }
+        webDavJob = launch {
+            block()
+        }
+    }
+
+    private fun loadPersistedErrors() {
+        updateErrors.clear()
+        for ((k, v) in errorPrefs.all) {
+            val uuid = runCatching { UUID.fromString(k) }.getOrNull() ?: continue
+            val msg = v as? String ?: continue
+            if (msg.isNotBlank()) updateErrors[uuid] = msg
+        }
+    }
+
+    private suspend fun recordUpdateError(uuid: UUID, rawReason: String?, targetDesign: ProfilesDesign?) {
+        val formatted = classifyUpdateError(rawReason, getString(R.string.profile_update_failed_default))
+        withContext(Dispatchers.Main) {
+            updateErrors[uuid] = formatted
+            errorPrefs.edit().putString(uuid.toString(), formatted).apply()
+            targetDesign?.setUpdateErrors(updateErrors.toMap())
+        }
+    }
+
+    private suspend fun clearUpdateError(uuid: UUID, targetDesign: ProfilesDesign?) {
+        withContext(Dispatchers.Main) {
+            if (updateErrors.remove(uuid) != null) {
+                errorPrefs.edit().remove(uuid.toString()).apply()
+                targetDesign?.setUpdateErrors(updateErrors.toMap())
+            }
+        }
+    }
+
     private suspend fun ProfilesDesign.fetch() {
         withProfile {
             val all = queryAll()
@@ -130,6 +235,17 @@ class ProfilesActivity : BaseActivity<ProfilesDesign>() {
                         profile
                     }
                 }
+            val existingIds = all.mapTo(HashSet()) { it.uuid }
+            val staleKeys = updateErrors.keys.filter { it !in existingIds }
+            if (staleKeys.isNotEmpty()) {
+                val editor = errorPrefs.edit()
+                staleKeys.forEach {
+                    updateErrors.remove(it)
+                    editor.remove(it.toString())
+                }
+                editor.apply()
+                setUpdateErrors(updateErrors.toMap())
+            }
             patchProfiles(visible)
         }
     }
@@ -263,10 +379,10 @@ class ProfilesActivity : BaseActivity<ProfilesDesign>() {
     }
 
     override fun onProfileUpdateCompleted(uuid: UUID?) {
-        if(uuid == null)
-            return;
+        if (uuid == null) return
         launch {
-            var name: String? = null;
+            clearUpdateError(uuid, design)
+            var name: String? = null
             withProfile {
                 name = queryByUUID(uuid)?.name
             }
@@ -276,18 +392,19 @@ class ProfilesActivity : BaseActivity<ProfilesDesign>() {
             )
         }
     }
+
     override fun onProfileUpdateFailed(uuid: UUID?, reason: String?) {
-        if(uuid == null)
-            return;
+        if (uuid == null) return
         launch {
-            var name: String? = null;
+            recordUpdateError(uuid, reason, design)
+            var name: String? = null
             withProfile {
                 name = queryByUUID(uuid)?.name
             }
             design?.showToast(
                 getString(R.string.toast_profile_updated_failed, name, reason),
                 ToastDuration.Long
-            ){
+            ) {
                 setAction(R.string.edit) {
                     startActivity(PropertiesActivity::class.intent.setUUID(uuid))
                 }

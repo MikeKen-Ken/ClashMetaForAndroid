@@ -183,6 +183,7 @@ test("TAILSCALE_MODE desktop-official excludes LAN/Tailscale in TUN & sniffer, p
     assert.ok(config.tun["route-exclude-address"].includes("fd7a:115c:a1e0::/48"));
     assert.ok(config.sniffer["skip-dst-address"].includes("100.64.0.0/10"));
     assert.ok(config.sniffer["skip-dst-address"].includes("fd7a:115c:a1e0::/48"));
+    assert.deepEqual([...config.dns["nameserver-policy"]["+.ts.net"]], ["100.100.100.100#DIRECT"]);
     assert.ok(!logs.some((l) => l.level === "warn" && String(l.args[0]).includes("未在 proxies")));
 
     const report = auditConfigObject(config, "tailscale-desktop-official");

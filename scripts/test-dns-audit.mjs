@@ -236,3 +236,16 @@ test("negative 15: fake-ip-filter-mode rule requires real-ip or fake-ip suffix",
     assert.equal(hits.length, 1);
     assert.equal(report.ok, false);
 });
+
+test("warn: desktop-official Tailscale rules without +.ts.net nameserver-policy emits Warn", () => {
+    const cfg = makeCleanRenderedConfig();
+    cfg.dns["fake-ip-filter"] = ["DOMAIN-SUFFIX,ts.net,real-ip", "MATCH,fake-ip"];
+    cfg.rules = ["IP-CIDR,100.64.0.0/10,DIRECT,no-resolve", "MATCH,DIRECT"];
+    const report = auditConfigObject(cfg);
+    assert.ok(
+        report.findings.some(
+            (f) => f.severity === "Warn" && f.code === "tailscale-missing-magicdns-policy"
+        )
+    );
+    assert.equal(report.ok, true);
+});

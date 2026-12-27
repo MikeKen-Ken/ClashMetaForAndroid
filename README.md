@@ -9,9 +9,9 @@
 | Android 应用 | [MikeKen-Ken/ClashMetaForAndroid](https://github.com/MikeKen-Ken/ClashMetaForAndroid) | 本仓 |
 | 内核 Mihomo | [MikeKen-Ken/mihomo](https://github.com/MikeKen-Ken/mihomo) | `b1aa3940`（以父仓 gitlink 为准） |
 | 桌面客户端 | [MikeKen-Ken/clash-verge-rev](https://github.com/MikeKen-Ken/clash-verge-rev) | submodule |
-| 桌面特权服务 | [MikeKen-Ken/clash-verge-service-ipc](https://github.com/MikeKen-Ken/clash-verge-service-ipc) | `pin/v2.1.2` (`dc7238ef`) |
+| 桌面特权服务 | [MikeKen-Ken/clash-verge-service-ipc](https://github.com/MikeKen-Ken/clash-verge-service-ipc) | `pin/v2.1.2` (`442f1e5`) |
 
-升级内核时须更新父仓 gitlink；桌面 sidecar 在 prebuild 时跟随 `Prerelease-Alpha/version.txt`。详见 `docs/own-repo-docking.md`。
+升级内核时须更新父仓 gitlink；桌面 sidecar 在 prebuild 时跟随 `Prerelease-Alpha/version.txt`。详见 `docs/own-repo-docking.md` 与 [请求链路与DNS说明.md](请求链路与DNS说明.md)。
 
 ### Feature
 
@@ -21,7 +21,7 @@ Feature of Clash.Meta / Mihomo（本 fork 内核）。
 
 - Android 5.0+ (minimum)
 - Android 7.0+ (recommend)
-- `armeabi-v7a` , `arm64-v8a`, `x86` or `x86_64` Architecture
+- `arm64-v8a` Architecture（当前 `build.gradle.kts` 仅配置 `abiFilters("arm64-v8a")`）
 
 ### Build
 
@@ -48,14 +48,15 @@ Feature of Clash.Meta / Mihomo（本 fork 内核）。
    remove.suffix=true
    ```
 
-5. Create `signing.properties` in project root with
+5. Place `release.keystore` in project root (hardcoded by `build.gradle.kts`) and create `signing.properties` in project root with
 
    ```properties
-   keystore.path=/path/to/keystore/file
-   keystore.password=<key store password>
-   key.alias=<key alias>
-   key.password=<key password>
+   keystore.password=REPLACE_WITH_STORE_PASSWORD
+   key.alias=REPLACE_WITH_KEY_ALIAS
+   key.password=REPLACE_WITH_KEY_PASSWORD
    ```
+
+   若不存在 `signing.properties`，`release` 构建会回退到 `debug` 签名配置。
 
 6. Build
 
@@ -65,7 +66,7 @@ Feature of Clash.Meta / Mihomo（本 fork 内核）。
 
 ### Automation
 
-APP package name defaults to `com.github.metacubex.clash.meta`（可按 `local.properties` 覆盖）。Intent action 须与实际 `applicationId` 一致。
+默认 flavor 为 `alpha`，包名默认为 `com.github.metacubex.clash.alpha`（可按 `local.properties` 覆盖；另有 `meta` flavor 对应 `.meta` 后缀）。Intent action 须与实际 `applicationId` 一致。
 
 - Toggle Clash.Meta service status
   - Send intent to activity `com.github.kr328.clash.ExternalControlActivity` with action `<applicationId>.action.TOGGLE_CLASH`

@@ -1,25 +1,30 @@
 package com.github.kr328.clash.design
 
 import android.app.Dialog
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.view.View
 import android.view.ViewGroup
 import android.view.animation.Animation
 import android.view.animation.AnimationUtils
 import androidx.appcompat.widget.TooltipCompat
+import androidx.core.content.getSystemService
 import com.github.kr328.clash.design.adapter.ProfileAdapter
 import com.github.kr328.clash.design.databinding.DesignProfilesBinding
 import com.github.kr328.clash.design.databinding.DialogProfilesMenuBinding
 import com.github.kr328.clash.design.databinding.DialogRuntimeYamlMenuBinding
 import com.github.kr328.clash.design.dialog.AppBottomSheetDialog
-import com.github.kr328.clash.design.ui.ToastDuration
 import com.github.kr328.clash.design.store.UiStore
+import com.github.kr328.clash.design.ui.ToastDuration
 import com.github.kr328.clash.design.util.*
 import com.github.kr328.clash.service.model.Profile
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import java.util.UUID
 import kotlin.coroutines.resume
 
 class ProfilesDesign(context: Context) : Design<ProfilesDesign.Request>(context) {
@@ -39,7 +44,20 @@ class ProfilesDesign(context: Context) : Design<ProfilesDesign.Request>(context)
 
     private val binding = DesignProfilesBinding
         .inflate(context.layoutInflater, context.root, false)
-    private val adapter = ProfileAdapter(context, this::requestActive, this::showMenu)
+    private val adapter = ProfileAdapter(
+        context = context,
+        onClicked = this::requestActive,
+        onMenuClicked = this::showMenu,
+        onRetryClicked = { profile -> requests.trySend(Request.Update(profile)) },
+        onCopyErrorClicked = { message ->
+            launch {
+                context.getSystemService<ClipboardManager>()?.setPrimaryClip(
+                    ClipData.newPlainText("profile_update_error", message)
+                )
+                showToast(R.string.copied, ToastDuration.Short)
+            }
+        },
+    )
 
     private var allUpdating: Boolean
         get() = adapter.states.allUpdating;
@@ -62,6 +80,12 @@ class ProfilesDesign(context: Context) : Design<ProfilesDesign.Request>(context)
 
         withContext(Dispatchers.Main) {
             binding.updateView.visibility = if (updatable) View.VISIBLE else View.GONE
+        }
+    }
+
+    suspend fun setUpdateErrors(errors: Map<UUID, String>) {
+        withContext(Dispatchers.Main) {
+            adapter.setUpdateErrors(errors)
         }
     }
 
@@ -112,7 +136,7 @@ class ProfilesDesign(context: Context) : Design<ProfilesDesign.Request>(context)
         binding.profile = profile
 
         dialog.setContentView(binding.root)
-        dialog.show()
+        showManagedDialog(dialog)
     }
 
     fun showRuntimeYamlMenu() {
@@ -135,7 +159,7 @@ class ProfilesDesign(context: Context) : Design<ProfilesDesign.Request>(context)
             },
         )
         dialog.setContentView(menu.root)
-        dialog.show()
+        showManagedDialog(dialog)
     }
 
     fun toggleRuntimeYamlFilterUdp(dialog: Dialog) {
@@ -152,15 +176,16 @@ class ProfilesDesign(context: Context) : Design<ProfilesDesign.Request>(context)
         val values = intArrayOf(0, 1, 6, 12, 24)
         val labels = values.map { runtimeYamlIntervalLabel(it) }.toTypedArray()
         val selected = values.indexOf(store.runtimeYamlAutoDownloadIntervalHours).coerceAtLeast(0)
-        MaterialAlertDialogBuilder(context)
-            .setTitle(R.string.runtime_yaml_auto_download)
-            .setSingleChoiceItems(labels, selected) { picker, index ->
-                store.runtimeYamlAutoDownloadIntervalHours = values[index]
-                requests.trySend(Request.RuntimeYamlAutoDownloadChanged)
-                picker.dismiss()
-            }
-            .setNegativeButton(R.string.cancel, null)
-            .show()
+        showManagedDialog(
+            MaterialAlertDialogBuilder(context)
+                .setTitle(R.string.runtime_yaml_auto_download)
+                .setSingleChoiceItems(labels, selected) { picker, index ->
+                    store.runtimeYamlAutoDownloadIntervalHours = values[index]
+                    requests.trySend(Request.RuntimeYamlAutoDownloadChanged)
+                    picker.dismiss()
+                }
+                .setNegativeButton(R.string.cancel, null)
+        )
     }
 
     private fun runtimeYamlIntervalLabel(hours: Int): String = when (hours) {
@@ -198,12 +223,13 @@ class ProfilesDesign(context: Context) : Design<ProfilesDesign.Request>(context)
         message: Int,
         positiveButton: Int,
     ): Boolean = suspendCancellableCoroutine { continuation ->
-        val dialog = MaterialAlertDialogBuilder(context)
-            .setTitle(title)
-            .setMessage(message)
-            .setPositiveButton(positiveButton) { _, _ -> continuation.resume(true) }
-            .setNegativeButton(R.string.cancel, null)
-            .show()
+        val dialog = showManagedDialog(
+            MaterialAlertDialogBuilder(context)
+                .setTitle(title)
+                .setMessage(message)
+                .setPositiveButton(positiveButton) { _, _ -> continuation.resume(true) }
+                .setNegativeButton(R.string.cancel, null)
+        )
 
         dialog.setOnDismissListener {
             if (!continuation.isCompleted) continuation.resume(false)

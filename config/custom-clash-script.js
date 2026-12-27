@@ -1029,6 +1029,23 @@ function main(config) {
                     );
                 });
                 finalRules.unshift(...desktopTailscaleRules);
+                if (config.dns && typeof config.dns === "object" && !Array.isArray(config.dns)) {
+                    const existingPolicy =
+                        config.dns["nameserver-policy"] &&
+                        typeof config.dns["nameserver-policy"] === "object" &&
+                        !Array.isArray(config.dns["nameserver-policy"])
+                            ? config.dns["nameserver-policy"]
+                            : {};
+                    const hasTsNetPolicy = Object.keys(existingPolicy).some((selector) =>
+                        selector.toLowerCase().includes("ts.net")
+                    );
+                    if (!hasTsNetPolicy) {
+                        config.dns["nameserver-policy"] = {
+                            "+.ts.net": ["100.100.100.100#DIRECT"],
+                            ...existingPolicy,
+                        };
+                    }
+                }
             } else if (TAILSCALE_MODE === "builtin") {
                 if (Array.isArray(config.proxies)) {
                     for (const p of config.proxies) {

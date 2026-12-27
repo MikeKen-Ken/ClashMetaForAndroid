@@ -72,19 +72,20 @@ class NetworkSettingsDesign(
                 hint = context.getString(R.string.tailscale_auth_key_hint)
                 setSingleLine(true)
             }
-            val dialog = MaterialAlertDialogBuilder(context)
-                .setTitle(R.string.tailscale_auth_key)
-                .setView(input)
-                .setPositiveButton(R.string.ok) { _, _ ->
-                    if (ctx.isActive) ctx.resume(input.text?.toString()?.trim().orEmpty())
-                }
-                .setNeutralButton(R.string.tailscale_auth_key_clear) { _, _ ->
-                    if (ctx.isActive) ctx.resume("")
-                }
-                .setNegativeButton(R.string.cancel) { _, _ ->
-                    if (ctx.isActive) ctx.resume(null)
-                }
-                .show()
+            val dialog = showManagedDialog(
+                MaterialAlertDialogBuilder(context)
+                    .setTitle(R.string.tailscale_auth_key)
+                    .setView(input)
+                    .setPositiveButton(R.string.ok) { _, _ ->
+                        if (ctx.isActive) ctx.resume(input.text?.toString()?.trim().orEmpty())
+                    }
+                    .setNeutralButton(R.string.tailscale_auth_key_clear) { _, _ ->
+                        if (ctx.isActive) ctx.resume("")
+                    }
+                    .setNegativeButton(R.string.cancel) { _, _ ->
+                        if (ctx.isActive) ctx.resume(null)
+                    }
+            )
 
             dialog.setOnDismissListener {
                 if (ctx.isActive) ctx.resume(null)
@@ -103,18 +104,19 @@ class NetworkSettingsDesign(
                 setSingleLine(true)
                 setSelection(text?.length ?: 0)
             }
-            val dialog = MaterialAlertDialogBuilder(context)
-                .setTitle(R.string.tailscale_hostname)
-                .setMessage(R.string.tailscale_hostname_summary)
-                .setView(input)
-                .setPositiveButton(R.string.ok) { _, _ ->
-                    val next = input.text?.toString()?.trim().orEmpty().ifEmpty { "mihomo-client" }
-                    if (ctx.isActive) ctx.resume(next)
-                }
-                .setNegativeButton(R.string.cancel) { _, _ ->
-                    if (ctx.isActive) ctx.resume(null)
-                }
-                .show()
+            val dialog = showManagedDialog(
+                MaterialAlertDialogBuilder(context)
+                    .setTitle(R.string.tailscale_hostname)
+                    .setMessage(R.string.tailscale_hostname_summary)
+                    .setView(input)
+                    .setPositiveButton(R.string.ok) { _, _ ->
+                        val next = input.text?.toString()?.trim().orEmpty().ifEmpty { "mihomo-client" }
+                        if (ctx.isActive) ctx.resume(next)
+                    }
+                    .setNegativeButton(R.string.cancel) { _, _ ->
+                        if (ctx.isActive) ctx.resume(null)
+                    }
+            )
 
             dialog.setOnDismissListener {
                 if (ctx.isActive) ctx.resume(null)

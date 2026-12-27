@@ -14,6 +14,15 @@
         <variable
             name="menu"
             type="android.view.View.OnClickListener" />
+        <variable
+            name="errorMessage"
+            type="String" />
+        <variable
+            name="retryClicked"
+            type="android.view.View.OnClickListener" />
+        <variable
+            name="copyErrorClicked"
+            type="android.view.View.OnClickListener" />
         <import type="android.view.View" />
         <import type="com.github.kr328.clash.design.util.I18nKt" />
         <import type="com.github.kr328.clash.design.util.IntervalKt" />
@@ -99,6 +108,56 @@
                 android:progress="@{I18nKt.calculateProfileProgress(profile.upload, profile.download, profile.total, 1000)}"
                 app:trackCornerRadius="4dp"
                 app:trackThickness="4dp" />
+
+            <LinearLayout
+                android:id="@+id/error_container"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:orientation="vertical"
+                android:visibility="@{errorMessage != null &amp;&amp; errorMessage.length() > 0 ? View.VISIBLE : View.GONE}">
+
+                <TextView
+                    android:id="@+id/error_text"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:ellipsize="end"
+                    android:maxLines="3"
+                    android:text="@{errorMessage}"
+                    android:textColor="?attr/colorError"
+                    android:textSize="12sp" />
+
+                <LinearLayout
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:orientation="horizontal">
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/retry_error_button"
+                        style="@style/Widget.MaterialComponents.Button.TextButton"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:minWidth="0dp"
+                        android:minHeight="40dp"
+                        android:onClick="@{retryClicked}"
+                        android:paddingHorizontal="8dp"
+                        android:text="@string/profile_update_retry"
+                        android:textColor="?attr/colorError"
+                        android:textSize="12sp" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/copy_error_button"
+                        style="@style/Widget.MaterialComponents.Button.TextButton"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:minWidth="0dp"
+                        android:minHeight="40dp"
+                        android:onClick="@{copyErrorClicked}"
+                        android:paddingHorizontal="8dp"
+                        android:text="@string/copy"
+                        android:textSize="12sp" />
+                </LinearLayout>
+            </LinearLayout>
         </LinearLayout>
 
         <View

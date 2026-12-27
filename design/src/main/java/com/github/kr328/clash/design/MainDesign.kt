@@ -94,9 +94,11 @@ class MainDesign(context: Context) : Design<MainDesign.Request>(context) {
                 this.coreVersion = coreVersion
             }
 
-            AlertDialog.Builder(context)
-                .setView(binding.root)
-                .show()
+            showManagedDialog(
+                AlertDialog.Builder(context)
+                    .setView(binding.root)
+                    .create()
+            )
         }
     }
 

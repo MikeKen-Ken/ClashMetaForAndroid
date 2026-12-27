@@ -558,26 +558,28 @@ class ConnectionsDesign(
 
     fun onClearClosedClick() {
         if (closedCount <= 0) return
-        MaterialAlertDialogBuilder(context)
-            .setTitle(R.string.connections_clear_closed)
-            .setMessage(R.string.connections_clear_closed_confirm)
-            .setPositiveButton(R.string.ok) { _, _ ->
-                requests.trySend(Request.ClearClosedConnections)
-            }
-            .setNegativeButton(R.string.cancel, null)
-            .show()
+        showManagedDialog(
+            MaterialAlertDialogBuilder(context)
+                .setTitle(R.string.connections_clear_closed)
+                .setMessage(R.string.connections_clear_closed_confirm)
+                .setPositiveButton(R.string.ok) { _, _ ->
+                    requests.trySend(Request.ClearClosedConnections)
+                }
+                .setNegativeButton(R.string.cancel, null)
+        )
     }
 
     fun onCloseAllConnectionsClick() {
         if (activeCount <= 0) return
-        MaterialAlertDialogBuilder(context)
-            .setTitle(R.string.connections_close_all)
-            .setMessage(R.string.connections_close_all_confirm)
-            .setPositiveButton(R.string.connections_close_all) { _, _ ->
-                requests.trySend(Request.CloseAllConnections)
-            }
-            .setNegativeButton(R.string.cancel, null)
-            .show()
+        showManagedDialog(
+            MaterialAlertDialogBuilder(context)
+                .setTitle(R.string.connections_close_all)
+                .setMessage(R.string.connections_close_all_confirm)
+                .setPositiveButton(R.string.connections_close_all) { _, _ ->
+                    requests.trySend(Request.CloseAllConnections)
+                }
+                .setNegativeButton(R.string.cancel, null)
+        )
     }
 
     fun onCloseConnectionsExcludingDirectClick() {
@@ -597,22 +599,24 @@ class ConnectionsDesign(
 
     fun showTemporaryRules(rules: List<TemporaryRule>) {
         if (rules.isEmpty()) {
-            MaterialAlertDialogBuilder(context)
-                .setTitle(R.string.temporary_rules)
-                .setMessage(R.string.temporary_rules_empty)
-                .setPositiveButton(R.string.ok, null)
-                .show()
+            showManagedDialog(
+                MaterialAlertDialogBuilder(context)
+                    .setTitle(R.string.temporary_rules)
+                    .setMessage(R.string.temporary_rules_empty)
+                    .setPositiveButton(R.string.ok, null)
+            )
             return
         }
         val labels = rules.map { "${it.ruleType}, ${it.payload} → ${it.target}" }.toTypedArray()
-        MaterialAlertDialogBuilder(context)
-            .setTitle(R.string.temporary_rules)
-            .setItems(labels) { _, index -> requests.trySend(Request.RemoveTemporaryRule(rules[index].id)) }
-            .setNeutralButton(R.string.temporary_rules_clear) { _, _ ->
-                requests.trySend(Request.ClearTemporaryRules)
-            }
-            .setNegativeButton(R.string.cancel, null)
-            .show()
+        showManagedDialog(
+            MaterialAlertDialogBuilder(context)
+                .setTitle(R.string.temporary_rules)
+                .setItems(labels) { _, index -> requests.trySend(Request.RemoveTemporaryRule(rules[index].id)) }
+                .setNeutralButton(R.string.temporary_rules_clear) { _, _ ->
+                    requests.trySend(Request.ClearTemporaryRules)
+                }
+                .setNegativeButton(R.string.cancel, null)
+        )
     }
 
     private fun showTemporaryRuleTypeDialog(connection: Connection) {
@@ -629,39 +633,41 @@ class ConnectionsDesign(
             }
         }
         if (candidates.isEmpty()) return
-        MaterialAlertDialogBuilder(context)
-            .setTitle(R.string.temporary_rules_rule_type)
-            .setItems(candidates.map { "${it.ruleType}: ${it.label}" }.toTypedArray()) { _, index ->
-                showTemporaryRuleTargetDialog(candidates[index], connection.id)
-            }
-            .setNegativeButton(R.string.cancel, null)
-            .show()
+        showManagedDialog(
+            MaterialAlertDialogBuilder(context)
+                .setTitle(R.string.temporary_rules_rule_type)
+                .setItems(candidates.map { "${it.ruleType}: ${it.label}" }.toTypedArray()) { _, index ->
+                    showTemporaryRuleTargetDialog(candidates[index], connection.id)
+                }
+                .setNegativeButton(R.string.cancel, null)
+        )
     }
 
     private fun showTemporaryRuleTargetDialog(candidate: TemporaryRuleCandidate, connectionId: String) {
-        MaterialAlertDialogBuilder(context)
-            .setTitle(R.string.temporary_rules_target)
-            .setItems(temporaryRuleTargets.toTypedArray()) { _, index ->
-                val target = temporaryRuleTargets[index]
-                if (target.any { it == ',' || it == '\n' || it == '\r' }) {
-                    return@setItems
-                }
-                requests.trySend(
-                    Request.AddTemporaryRule(
-                        TemporaryRule(
-                            id = java.util.UUID.randomUUID().toString(),
-                            ruleType = candidate.ruleType,
-                            payload = candidate.payload,
-                            target = target,
-                            label = candidate.label,
-                            createdAt = System.currentTimeMillis(),
-                        ),
-                        connectionId,
+        showManagedDialog(
+            MaterialAlertDialogBuilder(context)
+                .setTitle(R.string.temporary_rules_target)
+                .setItems(temporaryRuleTargets.toTypedArray()) { _, index ->
+                    val target = temporaryRuleTargets[index]
+                    if (target.any { it == ',' || it == '\n' || it == '\r' }) {
+                        return@setItems
+                    }
+                    requests.trySend(
+                        Request.AddTemporaryRule(
+                            TemporaryRule(
+                                id = java.util.UUID.randomUUID().toString(),
+                                ruleType = candidate.ruleType,
+                                payload = candidate.payload,
+                                target = target,
+                                label = candidate.label,
+                                createdAt = System.currentTimeMillis(),
+                            ),
+                            connectionId,
+                        )
                     )
-                )
-            }
-            .setNegativeButton(R.string.cancel, null)
-            .show()
+                }
+                .setNegativeButton(R.string.cancel, null)
+        )
     }
 
     private fun isSafeTemporaryRulePayload(value: String): Boolean {
@@ -808,14 +814,15 @@ class ConnectionsDesign(
     fun onRetentionButtonClick() {
         val labels = closedLimitOptions.map { retentionLabel(it) }.toTypedArray()
         val currentIndex = closedLimitOptions.indexOf(closedLimit).coerceAtLeast(0)
-        MaterialAlertDialogBuilder(context)
-            .setSingleChoiceItems(labels, currentIndex) { dialog, which ->
-                closedLimit = closedLimitOptions.getOrNull(which) ?: closedLimit
-                updateRetentionButtonText()
-                dialog.dismiss()
-            }
-            .setNegativeButton(R.string.cancel, null)
-            .show()
+        showManagedDialog(
+            MaterialAlertDialogBuilder(context)
+                .setSingleChoiceItems(labels, currentIndex) { dialog, which ->
+                    closedLimit = closedLimitOptions.getOrNull(which) ?: closedLimit
+                    updateRetentionButtonText()
+                    dialog.dismiss()
+                }
+                .setNegativeButton(R.string.cancel, null)
+        )
     }
 
     private fun updateRetentionButtonText() {
@@ -904,7 +911,7 @@ class ConnectionsDesign(
                         showTemporaryRuleTypeDialog(conn)
                     }
                 }
-                val dialog = builder.show()
+                val dialog = showManagedDialog(builder)
                 ctx.invokeOnCancellation {
                     dialog.dismiss()
                 }
@@ -915,22 +922,23 @@ class ConnectionsDesign(
     private suspend fun showDeviceActionDialog(): DeviceAction {
         return withContext(Dispatchers.Main) {
             suspendCancellableCoroutine { ctx ->
-                val dialog = MaterialAlertDialogBuilder(context)
-                    .setTitle(R.string.connections_device_action_title)
-                    .setMessage(R.string.connections_device_action_message)
-                    .setPositiveButton(R.string.connections_disconnect_device) { _, _ ->
-                        if (ctx.isActive) ctx.resume(DeviceAction.Disconnect)
-                    }
-                    .setNeutralButton(R.string.connections_disable_device) { _, _ ->
-                        if (ctx.isActive) ctx.resume(DeviceAction.Disable)
-                    }
-                    .setNegativeButton(R.string.cancel) { _, _ ->
-                        if (ctx.isActive) ctx.resume(DeviceAction.Cancel)
-                    }
-                    .setOnDismissListener {
-                        if (ctx.isActive) ctx.resume(DeviceAction.Cancel)
-                    }
-                    .show()
+                val dialog = showManagedDialog(
+                    MaterialAlertDialogBuilder(context)
+                        .setTitle(R.string.connections_device_action_title)
+                        .setMessage(R.string.connections_device_action_message)
+                        .setPositiveButton(R.string.connections_disconnect_device) { _, _ ->
+                            if (ctx.isActive) ctx.resume(DeviceAction.Disconnect)
+                        }
+                        .setNeutralButton(R.string.connections_disable_device) { _, _ ->
+                            if (ctx.isActive) ctx.resume(DeviceAction.Disable)
+                        }
+                        .setNegativeButton(R.string.cancel) { _, _ ->
+                            if (ctx.isActive) ctx.resume(DeviceAction.Cancel)
+                        }
+                        .setOnDismissListener {
+                            if (ctx.isActive) ctx.resume(DeviceAction.Cancel)
+                        }
+                )
                 ctx.invokeOnCancellation {
                     dialog.dismiss()
                 }

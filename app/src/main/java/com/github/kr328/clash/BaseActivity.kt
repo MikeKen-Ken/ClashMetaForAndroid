@@ -47,6 +47,9 @@ abstract class BaseActivity<D : Design<*>> : AppCompatActivity(),
         get() = Remote.broadcasts.clashRunning
     protected var design: D? = null
         set(value) {
+            if (field !== value) {
+                field?.destroy()
+            }
             field = value
             if (value != null) {
                 setContentView(value.root)
@@ -201,7 +204,7 @@ abstract class BaseActivity<D : Design<*>> : AppCompatActivity(),
     }
 
     override fun onDestroy() {
-        design?.cancel()
+        design?.destroy()
         cancel()
         super.onDestroy()
     }

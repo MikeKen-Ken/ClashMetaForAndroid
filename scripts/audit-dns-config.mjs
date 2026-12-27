@@ -592,6 +592,33 @@ export function auditConfigObject(config, label = "<memory>") {
                 auditSingleRule(rule, { isLeaf: false, providers, hasProviders, validTargets, addFinding });
             }
         }
+        const hasDesktopTailscaleDirect = config.rules.some(
+            (r) => typeof r === "string" && /^IP-CIDR,\s*100\.64\.0\.0\/10,\s*DIRECT(?:\s*,.*)?$/i.test(r.trim())
+        );
+        const bypassesTsNet =
+            dns &&
+            Array.isArray(dns["fake-ip-filter"]) &&
+            dns["fake-ip-filter"].some(
+                (entry) => typeof entry === "string" && /\bts\.net\b/i.test(entry)
+            );
+        if (hasDesktopTailscaleDirect && bypassesTsNet) {
+            const policyObj =
+                dns["nameserver-policy"] &&
+                typeof dns["nameserver-policy"] === "object" &&
+                !Array.isArray(dns["nameserver-policy"])
+                    ? dns["nameserver-policy"]
+                    : {};
+            const hasTsNetPolicy = Object.keys(policyObj).some((selector) =>
+                selector.toLowerCase().includes("ts.net")
+            );
+            if (!hasTsNetPolicy) {
+                addFinding(
+                    "Warn",
+                    "tailscale-missing-magicdns-policy",
+                    'desktop-official Tailscale rules detected without "+.ts.net" in dns.nameserver-policy (MagicDNS may leak to public DoH)'
+                );
+            }
+        }
     }
 
     return summarizeFindings(label, findings);

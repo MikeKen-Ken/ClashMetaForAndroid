@@ -42,14 +42,15 @@ class LogsDesign(
     suspend fun requestDeleteAll(): Boolean {
         return withContext(Dispatchers.Main) {
             suspendCancellableCoroutine { ctx ->
-                val dialog = MaterialAlertDialogBuilder(context)
-                    .setTitle(R.string.delete_all_logs)
-                    .setMessage(R.string.delete_all_logs_warn)
-                    .setPositiveButton(R.string.ok) { _, _ ->
-                        if (ctx.isActive) ctx.resume(true)
-                    }
-                    .setNegativeButton(R.string.cancel) { _, _ -> }
-                    .show()
+                val dialog = showManagedDialog(
+                    MaterialAlertDialogBuilder(context)
+                        .setTitle(R.string.delete_all_logs)
+                        .setMessage(R.string.delete_all_logs_warn)
+                        .setPositiveButton(R.string.ok) { _, _ ->
+                            if (ctx.isActive) ctx.resume(true)
+                        }
+                        .setNegativeButton(R.string.cancel) { _, _ -> }
+                )
                 dialog.setOnDismissListener {
                     if (ctx.isActive) ctx.resume(false)
                 }

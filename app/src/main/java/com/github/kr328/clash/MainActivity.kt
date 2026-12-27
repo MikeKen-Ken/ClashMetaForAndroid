@@ -40,6 +40,17 @@ class MainActivity : BaseActivity<MainDesign>() {
     @Volatile
     private var pendingInstallStagedUpdate: Boolean = false
 
+    /** 冷启首帧已完成 fetch 的单调时间戳，避免紧接而来的 Event.ActivityStart 重复双拉取。 */
+    private var lastStartupFetchAtMs: Long = 0L
+
+    internal object StartupFetchGate {
+        const val DUPLICATE_WINDOW_MS = 800L
+
+        fun shouldSkipActivityStartFetch(lastFetchAtMs: Long, nowMs: Long): Boolean {
+            return lastFetchAtMs > 0L && nowMs >= lastFetchAtMs && (nowMs - lastFetchAtMs) < DUPLICATE_WINDOW_MS
+        }
+    }
+
     override suspend fun main() {
         val createdAt = android.os.SystemClock.elapsedRealtime()
         val design = MainDesign(this)
@@ -47,6 +58,7 @@ class MainActivity : BaseActivity<MainDesign>() {
         setContentDesign(design)
 
         design.fetch()
+        lastStartupFetchAtMs = android.os.SystemClock.elapsedRealtime()
         design.setHasAppUpdate(AppUpdateFlow.hasCachedUpdate(uiStore))
         launch {
             design.setHasAppUpdate(AppUpdateFlow.refreshHasCachedUpdate(this@MainActivity, uiStore))
@@ -107,10 +119,14 @@ class MainActivity : BaseActivity<MainDesign>() {
                             design.fetch()
                         }
                         Event.ActivityStart -> {
-                            design.fetch()
-                            design.setHasAppUpdate(AppUpdateFlow.hasCachedUpdate(uiStore))
-                            launch {
-                                design.setHasAppUpdate(AppUpdateFlow.refreshHasCachedUpdate(this@MainActivity, uiStore))
+                            val nowMs = android.os.SystemClock.elapsedRealtime()
+                            if (!StartupFetchGate.shouldSkipActivityStartFetch(lastStartupFetchAtMs, nowMs)) {
+                                design.fetch()
+                                lastStartupFetchAtMs = nowMs
+                                design.setHasAppUpdate(AppUpdateFlow.hasCachedUpdate(uiStore))
+                                launch {
+                                    design.setHasAppUpdate(AppUpdateFlow.refreshHasCachedUpdate(this@MainActivity, uiStore))
+                                }
                             }
                             if (pendingInstallStagedUpdate) {
                                 pendingInstallStagedUpdate = false
@@ -127,7 +143,7 @@ class MainActivity : BaseActivity<MainDesign>() {
                                     )
                                 }
                             }
-                            if (android.os.SystemClock.elapsedRealtime() - createdAt >= AppUpdatePolicy.AUTO_CHECK_STARTUP_DELAY_MS) {
+                            if (nowMs - createdAt >= AppUpdatePolicy.AUTO_CHECK_STARTUP_DELAY_MS) {
                                 launch {
                                     AppUpdateFlow.runSilentIfDue(
                                         activity = this@MainActivity,
